@@ -19,6 +19,7 @@ import { ApprovalProgressController } from "./approval-progress.controller";
 import { ApprovalProgressService } from "./approval-progress.service";
 import {
   ApprovalWithdrawalDispatcherService,
+  isEligibleWithdrawalActor,
   resolveApprovalWithdrawHint,
   SUPPORTED_WITHDRAW_BUSINESS_TYPES
 } from "./approval-withdrawal-dispatcher.service";
@@ -541,6 +542,52 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
     ).toBe("撤回后本次零采付款申请将回到草稿，可修改后重新提交。");
     expect(resolveApprovalWithdrawHint("spot_procurement_payment", null)).toBe(
       "撤回后本次零采付款申请将回到草稿，可修改后重新提交。"
+    );
+  });
+
+  it("P1-G: allows both proxy-submitting director and original staff applicant in isEligibleWithdrawalActor for external_contract_application", () => {
+    const inst = {
+      businessType: "external_contract_application",
+      applicantUserId: "director-1"
+    };
+    const business = { applicantUserId: "staff-1" };
+    expect(isEligibleWithdrawalActor(inst, business, "director-1")).toBe(true);
+    expect(isEligibleWithdrawalActor(inst, business, "staff-1")).toBe(true);
+    expect(isEligibleWithdrawalActor(inst, business, "outsider-1")).toBe(false);
+  });
+
+  it("P1-G: forwards server-side archive filter params (keyword/docType/projectId/applicant/dateFrom/dateTo) from ApprovalProgressController.list", () => {
+    const progress = { list: jest.fn().mockResolvedValue({ items: [], nextCursor: null }) };
+    const controller = new ApprovalProgressController(progress as never);
+    controller.list(
+      { id: "u-1" } as never,
+      "cursor-1",
+      undefined,
+      undefined,
+      "ended",
+      undefined,
+      "approved",
+      "混凝土",
+      "contract_version",
+      "proj-1",
+      "张经办",
+      "2026-12-01",
+      "2026-12-30"
+    );
+    expect(progress.list).toHaveBeenCalledWith(
+      "u-1",
+      "cursor-1",
+      "contract_version",
+      undefined,
+      "ended",
+      {
+        outcome: "approved",
+        keyword: "混凝土",
+        projectId: "proj-1",
+        applicant: "张经办",
+        dateFrom: "2026-12-01",
+        dateTo: "2026-12-30"
+      }
     );
   });
 });

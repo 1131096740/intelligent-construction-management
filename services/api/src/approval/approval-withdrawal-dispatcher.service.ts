@@ -98,6 +98,11 @@ export function isEligibleWithdrawalActor(
       handlerId === actorId
     );
   }
+  if (instance.businessType === "external_contract_application") {
+    const applicantId =
+      typeof business?.applicantUserId === "string" ? business.applicantUserId : null;
+    return instance.applicantUserId === actorId || applicantId === actorId;
+  }
   if (instance.businessType === "project_fund_plan") {
     const submitterId =
       (typeof business?.submittedByUserId === "string" && business.submittedByUserId) ||

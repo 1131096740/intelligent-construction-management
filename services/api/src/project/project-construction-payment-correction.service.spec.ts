@@ -600,4 +600,191 @@ describe("ProjectConstructionPaymentCorrectionService regressions (Wave 4B Item 
       })
     );
   });
+
+  it("P1-G: resolveDownstreamCorrection supports affiliate_settlement_fact/signed_settlement/affiliate_direct_payment, allows paid same-request corrections, and blocks cross-contract rebinding or over-capacity", async () => {
+    const makeServiceTx = (overrides: {
+      paymentKind: "normal" | "direct_contract";
+      originalRequestId: string;
+      targetRequestId?: string;
+      requestRow: Record<string, unknown>;
+      existingPaymentFacts?: Array<{ amountCents: bigint; effectDirection: string }>;
+    }) => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        projectAffiliateContractFact: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "cl-1",
+            ledgerId: "cl-1",
+            externalContractReference: "HT-AFF-01",
+            counterpartyName: "乙方单位",
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1",
+            affiliateNameSnapshot: "施工企业甲"
+          })
+        },
+        projectAffiliateSettlementFact: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "sf-1",
+            ledgerId: "sl-1",
+            periodLabel: "2026年10月",
+            contractLedgerId: "cl-1",
+            counterpartyName: "乙方单位",
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1"
+          }),
+          findUnique: jest.fn().mockResolvedValue({ ledgerId: "sl-1" })
+        },
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue(overrides.requestRow)
+        },
+        projectAffiliatePaymentFact: {
+          findMany: jest.fn().mockResolvedValue(
+            overrides.existingPaymentFacts ?? [{ amountCents: 100_000n, effectDirection: "increase" }]
+          )
+        },
+        fileObject: {
+          findUnique: jest.fn().mockResolvedValue({ id: "file-1", contentSha256: "a".repeat(64) })
+        }
+      };
+      const service = new ProjectConstructionPaymentCorrectionService({} as never) as unknown as {
+        resolveDownstreamCorrection(
+          client: unknown,
+          projectId: string,
+          actorId: string,
+          original: Record<string, unknown>,
+          input: Record<string, unknown>
+        ): Promise<Record<string, unknown>>;
+      };
+      const original = {
+        id: "orig-1",
+        contractLedgerId: "cl-1",
+        settlementLedgerId: overrides.paymentKind === "normal" ? "sl-1" : null,
+        paymentRequestId: overrides.originalRequestId,
+        counterpartyName: "乙方单位",
+        paidAt: new Date("2026-10-15T00:00:00Z"),
+        amountCents: 100_000n,
+        paymentKind: overrides.paymentKind,
+        basisType: "written",
+        evidenceFileId: "file-1",
+        documentVersion: 1,
+        fileContentSha256Snapshot: "a".repeat(64)
+      };
+      return { tx, service, original };
+    };
+
+    // 1. Fully-paid normal request with sourceType="affiliate_settlement_fact" -> allowed when keeping same request and within capacity
+    const paidNormal = makeServiceTx({
+      paymentKind: "normal",
+      originalRequestId: "pr-paid-1",
+      requestRow: {
+        id: "pr-paid-1",
+        status: "paid",
+        paymentSubjectType: "affiliate",
+        sourceType: "affiliate_settlement_fact",
+        contractId: null,
+        contractVersionId: null,
+        settlementId: null,
+        affiliateContractLedgerId: "cl-1",
+        affiliateSettlementFactId: "sf-1",
+        approvedAmountCents: 100_000n,
+        requestedAmountCents: 100_000n,
+        remainingWithdrawnCents: null
+      }
+    });
+    const resolvedNormal = await paidNormal.service.resolveDownstreamCorrection(
+      paidNormal.tx,
+      PROJECT_ID,
+      ACTOR_ID,
+      paidNormal.original,
+      { amountCents: "90000" }
+    );
+    expect(resolvedNormal.amountCents).toBe(90_000n);
+    expect(resolvedNormal.paymentRequestId).toBe("pr-paid-1");
+
+    // 2. Direct contract with sourceType="affiliate_direct_payment" & status="paid" -> allowed
+    const paidDirect = makeServiceTx({
+      paymentKind: "direct_contract",
+      originalRequestId: "pr-direct-1",
+      requestRow: {
+        id: "pr-direct-1",
+        status: "paid",
+        paymentSubjectType: "affiliate",
+        sourceType: "affiliate_direct_payment",
+        contractId: null,
+        contractVersionId: null,
+        settlementId: null,
+        affiliateContractLedgerId: "cl-1",
+        affiliateSettlementFactId: null,
+        approvedAmountCents: 100_000n,
+        requestedAmountCents: 100_000n,
+        remainingWithdrawnCents: null
+      }
+    });
+    const resolvedDirect = await paidDirect.service.resolveDownstreamCorrection(
+      paidDirect.tx,
+      PROJECT_ID,
+      ACTOR_ID,
+      paidDirect.original,
+      { amountCents: "80000" }
+    );
+    expect(resolvedDirect.amountCents).toBe(80_000n);
+
+    // 3. Rebinding to a paymentRequest belonging to ANOTHER contract -> rejected
+    const wrongContract = makeServiceTx({
+      paymentKind: "normal",
+      originalRequestId: "pr-old",
+      requestRow: {
+        id: "pr-other-contract",
+        status: "approved_pending_payment",
+        paymentSubjectType: "affiliate",
+        sourceType: "affiliate_settlement_fact",
+        contractId: null,
+        contractVersionId: null,
+        settlementId: null,
+        affiliateContractLedgerId: "cl-OTHER",
+        affiliateSettlementFactId: "sf-1",
+        approvedAmountCents: 500_000n,
+        requestedAmountCents: 500_000n,
+        remainingWithdrawnCents: null
+      }
+    });
+    await expect(
+      wrongContract.service.resolveDownstreamCorrection(
+        wrongContract.tx,
+        PROJECT_ID,
+        ACTOR_ID,
+        wrongContract.original,
+        { paymentRequestId: "pr-other-contract", amountCents: "50000" }
+      )
+    ).rejects.toThrow("与当前施工企业合同不一致");
+
+    // 4. Increasing amount past approved capacity -> rejected
+    const overCapacity = makeServiceTx({
+      paymentKind: "normal",
+      originalRequestId: "pr-cap",
+      requestRow: {
+        id: "pr-cap",
+        status: "paid",
+        paymentSubjectType: "affiliate",
+        sourceType: "affiliate_settlement_fact",
+        contractId: null,
+        contractVersionId: null,
+        settlementId: null,
+        affiliateContractLedgerId: "cl-1",
+        affiliateSettlementFactId: "sf-1",
+        approvedAmountCents: 100_000n,
+        requestedAmountCents: 100_000n,
+        remainingWithdrawnCents: null
+      }
+    });
+    await expect(
+      overCapacity.service.resolveDownstreamCorrection(
+        overCapacity.tx,
+        PROJECT_ID,
+        ACTOR_ID,
+        overCapacity.original,
+        { amountCents: "150000" }
+      )
+    ).rejects.toThrow("超过已审批付款申请剩余金额");
+  });
 });

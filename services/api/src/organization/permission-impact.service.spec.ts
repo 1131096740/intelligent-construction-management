@@ -1434,4 +1434,112 @@ describe("PermissionImpactService snapshot hash", () => {
       })
     );
   });
+
+  it("P1-G: covers all 9 newly whitelisted approval types plus company-level expense claims without blocking unrelated project removals", async () => {
+    const fixture = baseFixture();
+    fixture.userPositions.push({
+      id: "global-fd-target",
+      userId: "target",
+      positionId: "position-finance",
+      projectId: null
+    });
+    fixture.expenseClaims = [{ id: "ec-company-1", projectId: null as unknown as string }];
+    fixture.contracts = [{ id: "c-wc-1", projectId: "project-1" }];
+    fixture.contractVersions = [{ id: "cv-wc-1", contractId: "c-wc-1" }];
+    const nodeForFd = [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"] }];
+    const nodeForPm = [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"] }];
+    fixture.instances = [
+      { id: "ap-ec-co", businessType: "expense_claim", businessId: "ec-company-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-cwc", businessType: "contract_work_completion", businessId: "cwc-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForPm },
+      { id: "ap-tca", businessType: "temporary_contract_advance", businessId: "tca-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForPm },
+      { id: "ap-tca-conv", businessType: "temporary_contract_advance_expense_conversion", businessId: "tca-conv-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-ext", businessType: "external_contract_application", businessId: "ext-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForPm },
+      { id: "ap-loan", businessType: "outbound_loan", businessId: "loan-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-loan-wo", businessType: "outbound_loan_write_off", businessId: "loan-wo-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-ct", businessType: "company_transfer", businessId: "ct-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-bal", businessType: "fund_account_balance_registration", businessId: "bal-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd },
+      { id: "ap-pr", businessType: "registered_principal_return", businessId: "pr-1", applicantUserId: "applicant", currentNodeIndex: 0, frozenNodes: nodeForFd }
+    ];
+
+    const prisma = {
+      ...createPrisma(fixture),
+      paymentPlan: { findMany: jest.fn().mockResolvedValue([]) },
+      contractWorkCompletion: { findMany: jest.fn().mockResolvedValue([{ id: "cwc-1", contractVersionId: "cv-wc-1" }]) },
+      temporaryContractAdvance: { findMany: jest.fn().mockResolvedValue([{ id: "tca-1", projectId: "project-1" }]) },
+      temporaryContractAdvanceExpenseConversion: { findMany: jest.fn().mockResolvedValue([{ id: "tca-conv-1", temporaryAdvanceId: "tca-1" }]) },
+      externalContractApplication: { findMany: jest.fn().mockResolvedValue([{ id: "ext-1", projectId: "project-1" }]) },
+      outboundLoan: { findMany: jest.fn().mockResolvedValue([{ id: "loan-1", projectId: null }]) },
+      outboundLoanWriteOff: { findMany: jest.fn().mockResolvedValue([{ id: "loan-wo-1", projectId: null }]) },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([{ id: "ct-1", sourceProjectId: null, destinationProjectId: null }]) },
+      fundAccountBalanceRegistration: { findMany: jest.fn().mockResolvedValue([{ id: "bal-1" }]) },
+      registeredPrincipalReturnApplication: { findMany: jest.fn().mockResolvedValue([{ id: "pr-1", projectId: null }]) }
+    };
+    const service = new PermissionImpactService(prisma as never);
+
+    // Removing sole global finance_director blocks ALL 7 finance-gated approvals (including company-level expense_claim, company_transfer, outbound_loan, write_off, balance_reg, principal_return, temp_advance_conversion)
+    const fdRemoval = await service.previewRoleRemoval(
+      { operation: "remove", userId: "target", scope: "global", roleKey: "finance_director" },
+      EVALUATED_AT
+    );
+    expect(fdRemoval.canApply).toBe(false);
+    const blockedFdIds = fdRemoval.impacts.filter((i) => i.blocking && i.reasonCode === "no_executable_current_approver").map((i) => i.approvalInstanceId).sort();
+    expect(blockedFdIds).toEqual(["ap-bal", "ap-ct", "ap-ec-co", "ap-loan", "ap-loan-wo", "ap-pr", "ap-tca-conv"]);
+
+    // Removing sole project-1 project_manager blocks project-1 cwc/tca/ext, and NEVER falsely flags company-level approvals as invalid_approval_instance_data
+    const pmRemoval = await service.previewRoleRemoval(
+      { operation: "remove", userId: "target", scope: "project", projectId: "project-1", roleKey: "project_manager" },
+      EVALUATED_AT
+    );
+    expect(pmRemoval.canApply).toBe(false);
+    const blockedPmIds = pmRemoval.impacts.filter((i) => i.blocking && i.reasonCode === "no_executable_current_approver").map((i) => i.approvalInstanceId).sort();
+    expect(blockedPmIds).toEqual(["ap-cwc", "ap-ext", "ap-tca"]);
+    expect(pmRemoval.impacts.some((i) => i.reasonCode === "invalid_approval_instance_data")).toBe(false);
+  });
+
+  it("P1-G: forwards paymentPlan delegate in batch removal wrappers so in-progress project_fund_plan does not falsely lock site-wide batch removals", async () => {
+    const fixture = baseFixture();
+    fixture.users.push({ id: "target-2", isActive: true }, { id: "backup-pm", isActive: true });
+    fixture.projectMembers.push(
+      { id: "member-backup-pm", userId: "backup-pm", projectId: "project-1", positionKey: "project_manager" },
+      { id: "member-target-2", userId: "target-2", projectId: "project-2", positionKey: "project_manager" }
+    );
+    fixture.instances = [
+      {
+        id: "ap-plan-1",
+        businessType: "project_fund_plan",
+        businessId: "plan-1",
+        applicantUserId: "applicant",
+        currentNodeIndex: 0,
+        frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"] }]
+      }
+    ];
+    const tx = {
+      ...createPrisma(fixture),
+      paymentPlan: { findMany: jest.fn().mockResolvedValue([{ id: "plan-1", projectId: "project-1" }]) }
+    };
+    const service = new PermissionImpactService(tx as never);
+
+    const batch = await service.evaluateRoleRemovalBatch(
+      tx as never,
+      {
+        targets: [
+          { operation: "remove", userId: "target", scope: "project", projectId: "project-1", roleKey: "project_manager" },
+          { operation: "remove", userId: "target-2", scope: "project", projectId: "project-2", roleKey: "project_manager" }
+        ]
+      },
+      EVALUATED_AT
+    );
+
+    expect(batch.canApply).toBe(true);
+    expect(tx.paymentPlan.findMany).toHaveBeenCalled();
+    expect(batch.steps.every((step) => step.canApply)).toBe(true);
+    expect(batch.steps[0]?.impacts).toEqual([
+      expect.objectContaining({
+        approvalInstanceId: "ap-plan-1",
+        projectId: "project-1",
+        blocking: false,
+        reasonCode: null
+      })
+    ]);
+  });
 });

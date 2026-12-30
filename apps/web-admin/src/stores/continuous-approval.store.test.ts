@@ -221,10 +221,11 @@ describe("useContinuousApprovalStore", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(router.push).not.toHaveBeenCalled();
 
-    // Resume then trigger download activity -> cancels countdown completely
+    // Resume then trigger download activity -> cancels countdown and lands in viewing_completed (wi-2 is completed)
     store.resumeCountdown();
     notifyApprovalDownloadActivity();
-    expect(store.phase).toBe("reviewing");
+    expect(store.phase).toBe("viewing_completed");
+    expect(store.viewingEntryId).toBe("wi-2");
     expect(store.countdownTarget).toBeNull();
     expect(store.statusMessage).toContain("下载");
 
@@ -232,7 +233,7 @@ describe("useContinuousApprovalStore", () => {
     store.startCountdown(items[2]! as never);
     expect(store.phase).toBe("countdown");
     store.handleScreenLockOrSessionExpired();
-    expect(store.phase).toBe("reviewing");
+    expect(store.phase).toBe("viewing_completed");
     expect(store.countdownTarget).toBeNull();
   });
 
@@ -814,14 +815,16 @@ describe("useContinuousApprovalStore", () => {
     await expect(p2).resolves.toBe(false);
 
     // Clicking "留在本页" (cancelCountdown) while router.push is still pending aborts post-push state transition
+    // and keeps completed wi-1 in viewing_completed so the "前往下一条" CTA stays visible
     store.cancelCountdown("已留在本页");
-    expect(store.phase).toBe("reviewing");
+    expect(store.phase).toBe("viewing_completed");
+    expect(store.viewingEntryId).toBe("wi-1");
     expect(store.countdownTarget).toBeNull();
 
     resolvePush();
     await expect(p1).resolves.toBe(false);
     expect(store.currentId).toBe("wi-1");
-    expect(store.phase).toBe("reviewing");
+    expect(store.phase).toBe("viewing_completed");
   });
 
   it("holds countdown while modal is open via acquireModalCountdownHold, short-circuits password errors without fresh fetch, and refreshes stale pause copy on closeDrawer", async () => {
@@ -1007,5 +1010,59 @@ describe("useContinuousApprovalStore", () => {
     // Must go directly to completed, NOT stale deferred_summary!
     expect(store.phase).toBe("completed");
     expect(store.autoSkippedCount).toBe(2);
+  });
+
+  it("prevents startDeferredReview from reviving an exited session after async navigation and converges reviewing phase on cross-tab last-item completion", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "race-1", targetPath: "/付款管理/race-1" }),
+      makeItem({ id: "race-2", targetPath: "/付款管理/race-2" })
+    ];
+    await store.startBatch({ items, userId: "user-1", router });
+
+    // Defer race-1, move to race-2, complete race-2 -> deferred_summary
+    await store.skipCurrentToDeferred({ router });
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[0]!]));
+    await store.notifyActionCompleted({ workItemId: "race-2" });
+    expect(store.phase).toBe("deferred_summary");
+
+    // Start deferred review -> hangs on router.push; user exits batch mid-navigation
+    let resolvePush!: () => void;
+    let notifyPushStarted!: () => void;
+    const pushStarted = new Promise<void>((resolve) => {
+      notifyPushStarted = resolve;
+    });
+    router.push.mockImplementationOnce(() => {
+      notifyPushStarted();
+      return new Promise<undefined>((resolve) => {
+        resolvePush = () => resolve(undefined);
+      });
+    });
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[0]!]));
+    const deferredP = store.startDeferredReview({ router });
+    await pushStarted;
+    await store.exitBatch({ router });
+    expect(store.active).toBe(false);
+
+    resolvePush();
+    await expect(deferredP).resolves.toBe(false);
+    expect(store.active).toBe(false);
+    expect(store.phase).toBe("idle");
+    expect(readContinuousApprovalSession("user-1")).toBeNull();
+
+    // Cross-tab completes the last remaining item while phase === "reviewing" -> converges to completed
+    const simpleRouter = createMockRouter();
+    store.bindRouter(simpleRouter, scrollResetSpy);
+    const soloItem = makeItem({ id: "solo-1", targetPath: "/付款管理/solo-1" });
+    await store.startBatch({ items: [soloItem], userId: "user-1", router: simpleRouter });
+    expect(store.phase).toBe("reviewing");
+
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([]));
+    await store.handleCrossTabWorkItemsMutated();
+    expect(store.phase).toBe("completed");
+    expect(store.remainingActiveCount).toBe(0);
   });
 });

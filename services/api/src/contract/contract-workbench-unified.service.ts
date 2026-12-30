@@ -718,7 +718,9 @@ export class ContractWorkbenchUnifiedService {
                   contractName: true,
                   ownerName: true,
                   generalContractorNameSnapshot: true,
-                  affiliateNameSnapshot: true
+                  affiliateNameSnapshot: true,
+                  status: true,
+                  voidedAt: true
                 }
               }
             },
@@ -1898,9 +1900,13 @@ export class ContractWorkbenchUnifiedService {
         continue;
       }
 
+      const parentVoided = Boolean(
+        sup.ownerContract &&
+          (sup.ownerContract.voidedAt != null || sup.ownerContract.status === "voided")
+      );
       const classification = classifyOwnerContractForWorkbench({
-        status: sup.status,
-        voidedAt: sup.voidedAt,
+        status: parentVoided ? "voided" : sup.status,
+        voidedAt: parentVoided ? (sup.voidedAt ?? sup.ownerContract?.voidedAt ?? sup.updatedAt) : sup.voidedAt,
         withdrawnAt: sup.withdrawnAt
       });
       if (!classification.includeInWorkbench || !classification.bucket || !classification.stage) {

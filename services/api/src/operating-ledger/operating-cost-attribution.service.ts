@@ -331,9 +331,17 @@ export class OperatingCostAttributionService {
       if (row === null) throw new NotFoundException("成本归属确认不存在");
       if (row) {
         if (row.status === "confirmed") {
-          if (row.expenseCashCostLinkId && (input.decision !== "confirm" || actor !== row.reviewedByUserId ||
-              input.revision !== row.revision - 1 || (input.reason?.trim() || null) !== row.reviewReason)) {
-            throw new ConflictException("已确认归属的复核凭据与本次提交不同");
+          if (
+            input.decision !== "confirm" ||
+            actor !== row.reviewedByUserId ||
+            input.revision !== row.revision - 1 ||
+            (input.reason?.trim() || null) !== row.reviewReason
+          ) {
+            throw new ConflictException(
+              input.decision !== "confirm"
+                ? "该成本归属已确认，不能退回"
+                : "已确认归属的复核凭据与本次提交不同"
+            );
           }
           shouldCheckSelfReviewPassword = false;
         } else if (row.status !== "pending_review") {
@@ -376,9 +384,17 @@ export class OperatingCostAttributionService {
         if (!row) throw new NotFoundException("成本归属确认不存在");
         linked = Boolean(row.expenseCashCostLinkId);
         if (row.status === "confirmed") {
-          if (row.expenseCashCostLinkId && (input.decision !== "confirm" || actor !== row.reviewedByUserId ||
-              input.revision !== row.revision - 1 || (input.reason?.trim() || null) !== row.reviewReason)) {
-            throw new ConflictException("已确认归属的复核凭据与本次提交不同");
+          if (
+            input.decision !== "confirm" ||
+            actor !== row.reviewedByUserId ||
+            input.revision !== row.revision - 1 ||
+            (input.reason?.trim() || null) !== row.reviewReason
+          ) {
+            throw new ConflictException(
+              input.decision !== "confirm"
+                ? "该成本归属已确认，不能退回"
+                : "已确认归属的复核凭据与本次提交不同"
+            );
           }
           return this.readModel(row, actor);
         }
@@ -461,6 +477,26 @@ export class OperatingCostAttributionService {
           row.companyEntityVersionId,
           linked ? expenseCashCostDay(fact.occurredAt) : fact.occurredAt
         );
+        if (row.sourceDedupKey) {
+          if (typeof tx.$executeRaw === "function") {
+            const dedupLockKey = `operating-cost-attribution:${projectId}:${row.sourceDedupKey}`;
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${dedupLockKey}, 0))`;
+          }
+          const duplicateConfirmed = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: {
+              projectId,
+              sourceDedupKey: row.sourceDedupKey,
+              status: "confirmed",
+              operatingFactId: { not: row.operatingFactId }
+            },
+            select: { id: true }
+          });
+          if (duplicateConfirmed) {
+            throw new ConflictException(
+              "同一合同版本的同一结算期次已确认归属到其他成本事实，请先核对"
+            );
+          }
+        }
         const updated = await tx.operatingCostAttributionConfirmation.updateMany({
           where: {
             id: confirmationId,

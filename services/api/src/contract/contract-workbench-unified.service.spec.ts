@@ -1600,4 +1600,48 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
         (cross.inProgressUnclassifiedCount ?? 0)
     ).toBe(cross.inProgressTotal);
   });
+
+  it("P1-G: routes pending owner contract supplement with voided parent ownerContract to ended instead of in_progress", async () => {
+    const t1 = new Date("2026-12-01T02:00:00.000Z");
+    const harness = buildHarness({
+      projects: [{ id: "p-aff", name: "联营项目", contractingMode: "affiliated" }],
+      actorRolesByProject: new Map([["p-aff", ["contract_director"]]]),
+      ownerSupplements: [
+        {
+          id: "ows-orphan-1",
+          projectId: "p-aff",
+          ownerContractId: "ow-voided-1",
+          supplementCode: "YZ-SUP-ORPHAN",
+          supplementName: "孤儿补充协议",
+          changeDirection: "increase",
+          amountDeltaCents: 50000n,
+          status: "pending_confirm",
+          recordedByUserId: "u-staff",
+          voidedAt: null,
+          withdrawnAt: null,
+          createdAt: t1,
+          updatedAt: t1,
+          ownerContract: {
+            contractCode: "YZ-VOID-1",
+            contractName: "已作废业主主合同",
+            ownerName: "业主甲",
+            affiliateNameSnapshot: "施工企业",
+            status: "voided",
+            voidedAt: t1
+          }
+        }
+      ]
+    });
+
+    const inProgress = await harness.service.listUnified("u-dir", { view: "in_progress" });
+    expect(inProgress.items).toHaveLength(0);
+
+    const ended = await harness.service.listUnified("u-dir", { view: "ended" });
+    expect(ended.items).toHaveLength(1);
+    expect(ended.items[0]).toMatchObject({
+      entityId: "ows-orphan-1",
+      isMyTurn: false,
+      primaryActionLabel: "查看详情"
+    });
+  });
 });

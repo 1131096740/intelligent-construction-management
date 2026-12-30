@@ -1851,6 +1851,39 @@ describe("ExternalContractApplicationService", () => {
     expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
   });
 
+  it("P1-G: allows both proxy-submitting contract_director and original staff applicant to withdraw before first approval, while blocking third parties", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "主管代提撤回测试合同",
+      counterpartyName: "协作单位甲",
+      amountNature: "fixed",
+      amountCents: "2000000",
+      summary: "验证主管代提后撤回权限一致",
+      draftFileIds: ["draft-proxy-wd-1"]
+    });
+
+    // Director submits on behalf of staff-1 -> ApprovalInstance.applicantUserId = "director-1", app.applicantUserId = "staff-1"
+    const submitted = await h.service.submit(created.id, "director-1");
+    expect(h.approvalInstances.get(submitted.approvalInstanceId!)?.applicantUserId).toBe("director-1");
+
+    // Unrelated user -> 403
+    await expect(h.service.withdraw(created.id, "pm-1")).rejects.toThrow(
+      "只有原申请人或本次提交审批人可以撤回审批中的申请"
+    );
+
+    // Director who submitted on behalf CAN withdraw without 403
+    const withdrawnByDirector = await h.service.withdraw(created.id, "director-1", "条款需调整");
+    expect(withdrawnByDirector.status).toBe("draft");
+
+    // Director submits again -> original staff applicant CAN ALSO withdraw without 403
+    await h.service.submit(created.id, "director-1");
+    const withdrawnByStaff = await h.service.withdraw(created.id, "staff-1", "经办人撤回补充");
+    expect(withdrawnByStaff.status).toBe("draft");
+  });
+
   it("P2-9: clears approvedRoleKeys on both targetNodeIndex - 1 and targetNodeIndex when executing return_to_previous", async () => {
     const h = createMockHarness();
     const created = await h.service.create("staff-1", {

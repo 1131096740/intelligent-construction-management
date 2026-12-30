@@ -3582,4 +3582,116 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
     const activeView = await service.detail('flow', 'active-delegate');
     expect(activeView.myQueueStage).toBe('pending_me');
   });
+
+  it('P1-G: filters ended approvals server-side beyond the first 30 rows by keyword, projectId, applicant, date range, and docType alias', async () => {
+    const { service, db } = fixture();
+    const baseTime = Date.parse('2026-12-30T10:00:00.000Z');
+    const allRows = Array.from({ length: 35 }, (_, idx) => {
+      const updatedAt = new Date(baseTime - idx * 60_000);
+      return {
+        id: `ended-${String(idx).padStart(2, '0')}`,
+        businessType: 'payment_request',
+        businessId: `pay-${idx}`,
+        flowType: 'payment.approve',
+        status: 'approved',
+        currentNodeIndex: 0,
+        applicantUserId: idx === 33 ? 'special-owner' : 'owner',
+        createdAt: new Date(updatedAt.getTime() - 10_000),
+        updatedAt,
+        frozenNodes: [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: ['project_manager'] }]
+      };
+    });
+    db.user.findMany.mockResolvedValue([
+      { id: 'owner', name: '普通提交人', isActive: true, phone: '13800000001' },
+      { id: 'special-owner', name: '目标提交人', isActive: true, phone: '13800000002' }
+    ]);
+    db.position.findMany.mockResolvedValue([{ id: 'p-chair', key: 'chairman' }]);
+    db.userPosition.findMany.mockResolvedValue([{ userId: 'owner', positionId: 'p-chair', projectId: null }]);
+    (db.project.findUnique as jest.Mock).mockImplementation(async ({ where }: { where: { id: string } }) => ({
+      id: where.id,
+      name: where.id === 'proj-target' ? '目标重点项目' : '普通项目',
+      isActive: true
+    }));
+    db.approvalInstance.findMany.mockResolvedValue(allRows);
+    Object.assign(db, {
+      paymentRequest: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          projectId: where.id === 'pay-33' ? 'proj-target' : 'project',
+          contractId: null,
+          contractVersionId: null,
+          settlementId: null,
+          affiliateContractFactId: null,
+          sourceType: 'contract_advance',
+          paymentSubjectType: 'our_company',
+          code: where.id === 'pay-33' ? 'FK-TARGET-033' : `FK-NORM-${where.id}`,
+          status: 'approved_pending_payment',
+          paymentMatter: where.id === 'pay-33' ? '深层历史审批目标款项' : '常规付款',
+          amountCalculationExplanation: null,
+          requestedAmountCents: 10000n,
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      }
+    });
+
+    // Item #33 (beyond page 1's 30 rows) is found directly on page 1 when filtered server-side
+    const filtered = await service.list('owner', undefined, 'payment_request', undefined, 'ended', {
+      outcome: 'approved',
+      keyword: 'FK-TARGET-033',
+      projectId: 'proj-target',
+      applicant: '目标提交人',
+      dateFrom: '2026-12-30',
+      dateTo: '2026-12-30'
+    });
+    expect(filtered.items.map((item) => item.id)).toEqual(['ended-33']);
+
+    // Invalid date range rejects cleanly with BadRequestException
+    await expect(
+      service.list('owner', undefined, undefined, undefined, 'ended', {
+        outcome: 'approved',
+        dateFrom: '2026-12-31',
+        dateTo: '2026-12-01'
+      })
+    ).rejects.toThrow('开始日期不能晚于结束日期');
+
+    // Independent docType aliases (no_invoice_confirmation -> no_invoice, contract_company_correction -> takeover_correction)
+    // route to independent.listForMerge with filters instead of falling through to empty ApprovalInstance queries
+    const independentMock = {
+      supports: jest.fn((kind: string) => kind === 'no_invoice' || kind === 'takeover_correction'),
+      listForMerge: jest.fn().mockResolvedValue({ items: [], hasMore: false, scanWatermark: null })
+    };
+    const serviceWithIndependent = new ApprovalProgressService(
+      db as never,
+      { send: jest.fn() } as never,
+      independentMock as never
+    );
+    await serviceWithIndependent.list('owner', undefined, 'no_invoice_confirmation', undefined, 'ended', {
+      outcome: 'approved',
+      keyword: '无票'
+    });
+    expect(independentMock.listForMerge).toHaveBeenCalledWith(
+      'owner',
+      expect.objectContaining({
+        kind: 'no_invoice',
+        statusScope: 'ended',
+        outcome: 'approved',
+        filters: expect.objectContaining({ keyword: '无票' })
+      })
+    );
+
+    independentMock.listForMerge.mockClear();
+    await serviceWithIndependent.list('owner', undefined, 'contract_company_correction', undefined, 'ended', {
+      outcome: 'approved',
+      keyword: '主体更正'
+    });
+    expect(independentMock.listForMerge).toHaveBeenCalledWith(
+      'owner',
+      expect.objectContaining({
+        kind: 'takeover_correction',
+        statusScope: 'ended',
+        outcome: 'approved',
+        filters: expect.objectContaining({ keyword: '主体更正' })
+      })
+    );
+  });
 });

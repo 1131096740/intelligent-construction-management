@@ -927,5 +927,91 @@ describe("ProjectOwnerContractService", () => {
       const staffRetDetail = await service.getDetail("proj-1", "oc-other-ret", "staff-1");
       expect(staffRetDetail.contract.id).toBe("oc-other-ret");
     });
+
+    it("P1-G: voidOwnerContract cascades non-terminal supplements to voided, strips actions on voided parent, and voidSupplement prevents negative net amount", async () => {
+      const { service, tx } = buildHarness();
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const prisma = {
+        ...tx,
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx))
+      };
+      const serviceWithAuth = new ProjectOwnerContractService(
+        prisma as never,
+        audit as never,
+        auth as never
+      );
+
+      tx.projectOwnerContract.findFirst.mockResolvedValue({ id: "oc-1" });
+      tx.projectOwnerContract.updateMany.mockResolvedValue({ count: 1 });
+      tx.projectOwnerContractSupplement.updateMany.mockResolvedValue({ count: 2 });
+      tx.projectOwnerContract.findUniqueOrThrow.mockResolvedValue({
+        id: "oc-1",
+        status: "voided",
+        voidedAt: new Date("2026-12-30T00:00:00Z")
+      });
+
+      await serviceWithAuth.voidOwnerContract("proj-1", "oc-1", "director-1", {
+        confirmationPassword: "Password123!",
+        reason: "合同重复录入作废"
+      });
+
+      expect(tx.projectOwnerContractSupplement.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            ownerContractId: "oc-1",
+            projectId: "proj-1",
+            voidedAt: null,
+            status: { in: ["draft", "pending_confirm", "returned", "withdrawn"] }
+          },
+          data: expect.objectContaining({
+            status: "voided",
+            voidedByUserId: "director-1"
+          })
+        })
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          action: "project.owner_contract.void",
+          metadata: expect.objectContaining({ cascadedNonTerminalSupplementCount: 2 })
+        })
+      );
+
+      // voidSupplement rejects voiding an increase supplement when remaining decreases would push net below zero
+      tx.projectOwnerContractSupplement.findFirst.mockResolvedValue({
+        id: "supp-inc",
+        changeDirection: "increase",
+        amountDeltaCents: 60_000_000n
+      });
+      tx.projectOwnerContract.findFirst.mockResolvedValue({
+        id: "oc-1",
+        amountNature: "fixed",
+        amountCents: 100_000_000n,
+        estimatedAmountCents: null
+      });
+      tx.projectOwnerContractSupplement.findMany.mockResolvedValue([
+        { changeDirection: "decrease", amountDeltaCents: 120_000_000n }
+      ]);
+
+      await expect(
+        serviceWithAuth.voidSupplement("proj-1", "oc-1", "supp-inc", "director-1", {
+          confirmationPassword: "Password123!",
+          reason: "误作废增项"
+        })
+      ).rejects.toThrow("有效金额将为负数");
+
+      // formatOwnerContractItem (via listByProject) strips all supplement actions when parent contract is voided
+      const baseContracts = (await buildHarness().tx.projectOwnerContract.findMany()) as Array<Record<string, unknown>>;
+      const baseSupps = (await buildHarness().tx.projectOwnerContractSupplement.findMany()) as Array<Record<string, unknown>>;
+      tx.projectOwnerContract.findMany.mockResolvedValue([
+        { ...baseContracts[0], status: "voided", voidedAt: new Date("2026-12-30T00:00:00Z") }
+      ]);
+      tx.projectOwnerContractSupplement.findMany.mockResolvedValue([
+        { ...baseSupps[0], status: "pending_confirm", voidedAt: null }
+      ]);
+      const listed = await service.listByProject("proj-1", "director-1");
+      expect(listed.contracts[0]?.supplements[0]?.availableActions).toEqual([]);
+    });
   });
 });

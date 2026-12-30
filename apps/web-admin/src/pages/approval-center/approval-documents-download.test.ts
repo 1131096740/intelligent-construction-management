@@ -148,17 +148,40 @@ describe("retained approval PDF delivery", () => {
     const empTypes = buildVisibleApprovalDocTypeOptions(["employee"], ["employee"]);
     expect(empTypes.map((o) => o.value)).toEqual([
       "expense_claim",
+      "general_procurement",
       "spot_procurement_version",
-      "spot_procurement_payment"
+      "spot_procurement_payment",
+      "spot_procurement_receipt"
     ]);
     expect(empTypes.some((o) => o.value === "contract_version" || o.value === "settlement")).toBe(false);
 
     const chairTypes = buildVisibleApprovalDocTypeOptions(["chairman"], ["chairman"]);
-    expect(chairTypes.map((o) => o.value)).toContain("contract_version");
-    expect(chairTypes.map((o) => o.value)).toContain("contract_work_completion");
-    expect(chairTypes.map((o) => o.value)).toContain("settlement");
-    expect(chairTypes.map((o) => o.value)).toContain("payment_request");
-    expect(chairTypes.map((o) => o.value)).toContain("expense_claim");
+    expect(chairTypes).toHaveLength(32);
+    expect(chairTypes.map((o) => o.value)).toEqual(
+      expect.arrayContaining([
+        "contract_version",
+        "contract_work_completion",
+        "external_contract_application",
+        "contract_seal",
+        "settlement",
+        "project_settlement_exception_quota",
+        "payment_request",
+        "project_fund_plan",
+        "temporary_contract_advance",
+        "temporary_contract_advance_expense_conversion",
+        "expense_claim",
+        "general_procurement",
+        "spot_procurement_version",
+        "spot_procurement_payment",
+        "spot_procurement_receipt",
+        "company_transfer",
+        "outbound_loan",
+        "outbound_loan_write_off",
+        "registered_principal_return",
+        "fund_account_balance_registration",
+        "employee_registration"
+      ])
+    );
 
     const pageSource = readFileSync(
       fileURLToPath(new URL("./ApprovalDocumentsPage.vue", import.meta.url)),

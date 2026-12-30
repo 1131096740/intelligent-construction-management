@@ -1048,8 +1048,19 @@ export async function independentPendingWorkItems(
       const rows = await prisma.projectOwnerContractSupplement.findMany({
         where:
           mode === "pending"
-            ? { projectId: { in: contractDirectorProjects }, status: "pending_confirm", voidedAt: null }
-            : { projectId: { in: visibleProjectIds }, recordedByUserId: userId, status: "pending_confirm", voidedAt: null },
+            ? {
+                projectId: { in: contractDirectorProjects },
+                status: "pending_confirm",
+                voidedAt: null,
+                ownerContract: { voidedAt: null, status: { in: ["effective", "confirmed"] } }
+              }
+            : {
+                projectId: { in: visibleProjectIds },
+                recordedByUserId: userId,
+                status: "pending_confirm",
+                voidedAt: null,
+                ownerContract: { voidedAt: null, status: { in: ["effective", "confirmed"] } }
+              },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -1061,11 +1072,24 @@ export async function independentPendingWorkItems(
           status: true,
           voidedAt: true,
           createdAt: true,
-          updatedAt: true
+          updatedAt: true,
+          ownerContract: {
+            select: {
+              status: true,
+              voidedAt: true
+            }
+          }
         }
       });
       for (const row of rows) {
         if (row.status !== "pending_confirm" || row.voidedAt) continue;
+        if (
+          row.ownerContract &&
+          (row.ownerContract.voidedAt ||
+            !["effective", "confirmed"].includes(row.ownerContract.status))
+        ) {
+          continue;
+        }
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}project-owner-contract-supplement:${row.id}`,

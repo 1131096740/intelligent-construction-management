@@ -2171,8 +2171,22 @@ export class MeService {
           take
         }))
       : [];
+    const expenseRefundByClaimId = await loadExpenseClaimRefundTotalsByClaimId(
+      tx,
+      expenseExecutionRows
+    );
     const pendingExpenseClaimIds = expenseExecutionRows
-      .filter((row) => Boolean(expenseClaimFundingDuty(row, true)))
+      .filter((row) =>
+        Boolean(
+          expenseClaimFundingDuty(
+            {
+              ...row,
+              refundedAmountCents: expenseRefundByClaimId.get(row.id) ?? 0n
+            },
+            true
+          )
+        )
+      )
       .map((row) => row.id);
     const approvalPayments = visibleProjectIds.length
       ? await read((take) => tx.paymentRequest.findMany({
@@ -3814,8 +3828,18 @@ export class MeService {
         reason: true, applicantNameSnapshot: true, handledByNameSnapshot: true, payeeNameSnapshot: true, submittedAt: true, createdAt: true,
         requestedAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, approvedAt: true, updatedAt: true }
     });
+    const refundByClaimId = await loadExpenseClaimRefundTotalsByClaimId(
+      this.prisma,
+      claims
+    );
     return claims.flatMap(claim => {
-      const duty = expenseClaimFundingDuty(claim, true);
+      const duty = expenseClaimFundingDuty(
+        {
+          ...claim,
+          refundedAmountCents: refundByClaimId.get(claim.id) ?? 0n
+        },
+        true
+      );
       if (!duty) return [];
       const projectId = claim.projectId;
       if (duty.duty === "payment") {
@@ -8542,4 +8566,53 @@ async function runBounded<T>(
   };
   await Promise.all(Array.from({ length: limit }, () => worker()));
   return results;
+}
+
+async function loadExpenseClaimRefundTotalsByClaimId(
+  db: Pick<Prisma.TransactionClient, "expenseClaimPaymentExecution" | "paymentExecutionRefund">,
+  claims: ReadonlyArray<{ id: string; claimType: string; fundedAmountCents: bigint }>
+): Promise<Map<string, bigint>> {
+  const totals = new Map<string, bigint>();
+  const claimIds = [
+    ...new Set(
+      claims
+        .filter((claim) => claim.claimType !== "loan" && claim.fundedAmountCents > 0n)
+        .map((claim) => claim.id)
+    )
+  ];
+  if (
+    !claimIds.length ||
+    typeof db.expenseClaimPaymentExecution?.findMany !== "function" ||
+    typeof db.paymentExecutionRefund?.findMany !== "function"
+  ) {
+    return totals;
+  }
+  const executions = await db.expenseClaimPaymentExecution.findMany({
+    where: {
+      expenseClaimId: { in: claimIds },
+      status: "confirmed"
+    },
+    select: { id: true, expenseClaimId: true }
+  });
+  if (!executions.length) return totals;
+  const claimIdByExecutionId = new Map(
+    executions.map((execution) => [execution.id, execution.expenseClaimId])
+  );
+  const refunds = await db.paymentExecutionRefund.findMany({
+    where: {
+      executionType: "expense_claim_payment_execution",
+      expenseClaimPaymentExecutionId: { in: executions.map((execution) => execution.id) }
+    },
+    select: { expenseClaimPaymentExecutionId: true, amountCents: true }
+  });
+  for (const refund of refunds) {
+    if (!refund.expenseClaimPaymentExecutionId) continue;
+    const claimId = claimIdByExecutionId.get(refund.expenseClaimPaymentExecutionId);
+    if (!claimId) continue;
+    totals.set(
+      claimId,
+      (totals.get(claimId) ?? 0n) + dbMoneyToBigInt(refund.amountCents, "费用实付退款金额")
+    );
+  }
+  return totals;
 }

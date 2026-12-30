@@ -1861,14 +1861,17 @@ export class ExternalContractApplicationService {
       if (app.status !== "in_approval" || !app.approvalInstanceId) {
         throw new BadRequestException("只有审批中的申请可以撤回");
       }
-      if (app.applicantUserId !== actorUserId) {
-        throw new ForbiddenException("只有原申请人可以撤回审批中的申请");
-      }
       const approvalInstance = await tx.approvalInstance.findUnique({
         where: { id: app.approvalInstanceId }
       });
       if (!approvalInstance || approvalInstance.status !== "in_progress") {
         throw new ConflictException("当前审批轮次已结束，无法撤回");
+      }
+      if (
+        app.applicantUserId !== actorUserId &&
+        approvalInstance.applicantUserId !== actorUserId
+      ) {
+        throw new ForbiddenException("只有原申请人或本次提交审批人可以撤回审批中的申请");
       }
       await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approvalInstance);
       await tx.approvalInstance.update({

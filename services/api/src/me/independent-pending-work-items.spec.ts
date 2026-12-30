@@ -1335,4 +1335,55 @@ describe("independentPendingWorkItems", () => {
       "/项目经营?projectId=p-1&tab=operations&recordId=uff-orig-single"
     );
   });
+
+  it("P1-G: filters out pending ProjectOwnerContractSupplement whose parent ownerContract is voided", async () => {
+    const findMany = jest.fn(async () => [
+      {
+        id: "supp-live",
+        projectId: "p-1",
+        supplementCode: "YZ-B1",
+        supplementName: "有效主合同补协",
+        amountDeltaCents: 10000n,
+        recordedByUserId: "u-staff",
+        status: "pending_confirm",
+        voidedAt: null,
+        createdAt: T1,
+        updatedAt: T1,
+        ownerContract: { status: "effective", voidedAt: null }
+      },
+      {
+        id: "supp-orphan",
+        projectId: "p-1",
+        supplementCode: "YZ-B2",
+        supplementName: "已作废主合同孤儿补协",
+        amountDeltaCents: 20000n,
+        recordedByUserId: "u-staff",
+        status: "pending_confirm",
+        voidedAt: null,
+        createdAt: T1,
+        updatedAt: T1,
+        ownerContract: { status: "voided", voidedAt: T1 }
+      }
+    ]);
+    const prisma = { projectOwnerContractSupplement: { findMany } };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-cd",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_director"] }],
+      globalRoleKeys: ["contract_director"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          ownerContract: { voidedAt: null, status: { in: ["effective", "confirmed"] } }
+        })
+      })
+    );
+    expect(items.map((item) => item.businessId)).toEqual(["supp-live"]);
+  });
 });
