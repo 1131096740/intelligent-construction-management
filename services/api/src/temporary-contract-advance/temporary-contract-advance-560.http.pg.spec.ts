@@ -6,11 +6,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  TemporaryContractAdvanceDetailReadModel,
-  TemporaryContractAdvanceListResponseReadModel
+import {
+  chinaDateOnly,
+  type TemporaryContractAdvanceDetailReadModel,
+  type TemporaryContractAdvanceListResponseReadModel
 } from "@jiangkong/shared-domain";
 import { apiJsonReplacer } from "../api-json-replacer";
+
+const FUTURE_SIGN_DATE = chinaDateOnly(new Date(Date.now() + 15 * 86_400_000));
 import { AppModule } from "../app.module";
 import { PrivateFileStorage } from "../file/file.service";
 import { loadSignedSettlementPaymentBasis } from "../payment/signed-settlement-payment-capacity";
@@ -411,7 +414,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               payeeName: supplierParty.name,
               expectedContractSummary: "抢工钢材紧急采购拟签合同",
               urgencyReason: "钢厂锁价当天必须打款",
-              expectedSignDate: "2026-12-30",
+              expectedSignDate: FUTURE_SIGN_DATE,
               requestedAmountCents: "15000000",
               attachmentFileIds: []
             }
@@ -446,7 +449,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               payeeBankAccount: "6227003800012345678",
               expectedContractSummary: "抢工钢材紧急采购拟签合同",
               urgencyReason: "钢厂锁价当天必须打款，合同走盖章中",
-              expectedSignDate: "2026-12-30",
+              expectedSignDate: FUTURE_SIGN_DATE,
               requestedAmountCents: "15000000",
               attachmentFileIds: [attUpload.body.id!]
             }
@@ -631,7 +634,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               payeeName: "贵州 恒兴（建材）有限公司",
               expectedContractSummary: "企图绕过超期拦截的第二笔",
               urgencyReason: "再次急付",
-              expectedSignDate: "2026-12-30",
+              expectedSignDate: FUTURE_SIGN_DATE,
               requestedAmountCents: "5000000",
               attachmentFileIds: [att2P1.body.id!]
             }
@@ -662,7 +665,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               payeeName: supplierParty.name,
               expectedContractSummary: "项目B独立钢材急付",
               urgencyReason: "独立项目施工需要",
-              expectedSignDate: "2026-12-30",
+              expectedSignDate: FUTURE_SIGN_DATE,
               requestedAmountCents: "4000000",
               attachmentFileIds: [attP2.body.id!]
             }
@@ -963,7 +966,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               payeeName: supplierParty.name,
               expectedContractSummary: "核销闭环后的新一笔急付",
               urgencyReason: "历史超期已全部核销闭环",
-              expectedSignDate: "2026-12-30",
+              expectedSignDate: FUTURE_SIGN_DATE,
               requestedAmountCents: "3000000",
               attachmentFileIds: [att3P1.body.id!]
             }
@@ -1194,7 +1197,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
                 payeeCreditCode: "91520100SUP560001",
                 expectedContractSummary: opts.summary,
                 urgencyReason: `验收测试：${opts.summary}`,
-                expectedSignDate: "2026-12-30",
+                expectedSignDate: FUTURE_SIGN_DATE,
                 requestedAmountCents: opts.amountCents,
                 attachmentFileIds: [att.body.id!]
               }

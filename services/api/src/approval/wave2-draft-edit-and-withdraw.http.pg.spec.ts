@@ -5,7 +5,11 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { createHash, randomUUID } from "node:crypto";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { AppModule } from "../app.module";
+
+const FUTURE_SIGN_DATE = chinaDateOnly(new Date(Date.now() + 15 * 86_400_000));
+const FUTURE_SIGN_DATE_NEXT = chinaDateOnly(new Date(Date.now() + 20 * 86_400_000));
 import { apiJsonReplacer } from "../api-json-replacer";
 import { PrismaService } from "../database/prisma.service";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -720,7 +724,7 @@ acceptance(
           payeeName: "临时急付收款方",
           expectedContractSummary: "待补消防工程合同",
           urgencyReason: "紧急进场材料垫付",
-          expectedSignDate: "2026-12-30",
+          expectedSignDate: FUTURE_SIGN_DATE,
           requestedAmountCents: "50000",
           attachmentFileIds: [tcaFileId]
         },
@@ -753,7 +757,7 @@ acceptance(
           payeeName: "临时急付收款方B",
           expectedContractSummary: "待补消防工程合同（修订）",
           urgencyReason: "紧急进场材料垫付（修订）",
-          expectedSignDate: "2026-12-31",
+          expectedSignDate: FUTURE_SIGN_DATE_NEXT,
           requestedAmountCents: "60000",
           attachmentFileIds: [tcaFileId]
         },
@@ -775,7 +779,7 @@ acceptance(
           payeeName: "临时急付收款方B",
           expectedContractSummary: "待补消防工程合同（重提）",
           urgencyReason: "重提审批",
-          expectedSignDate: "2026-12-31",
+          expectedSignDate: FUTURE_SIGN_DATE_NEXT,
           requestedAmountCents: "60000",
           attachmentFileIds: [tcaFileId]
         },
