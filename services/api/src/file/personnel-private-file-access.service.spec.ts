@@ -23,7 +23,7 @@ function fixture(kind:"settlement"|"payment",role:string,participant=false, ownP
  const service=new FileService(db as never,new AuditService(db as never),{} as never);
  return {read:()=>service.assertCanDownloadFile(db as never,file.id,"reader")};
 }
-it.each(["employee","material_staff","budget_staff","engineering_tech","engineering_foreman","material_director"])("普通或非本职岗位%s不能下载他人结算付款私有附件",async role=>{
+it.each(["employee","material_staff","budget_staff","engineering_foreman","material_director"])("普通或非本职岗位%s不能下载他人结算付款私有附件",async role=>{
  for(const kind of ["settlement","payment"] as const) await expect(fixture(kind,role).read()).rejects.toThrow("无权下载");
 });
 it.each(["settlement","payment"] as const)("实际参与者可下载相关%s附件，不因同项目自动授权",async kind=>{

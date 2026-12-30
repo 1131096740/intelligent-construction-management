@@ -1013,7 +1013,7 @@ export class TemplateSyntheticStore {
       }
       // Evaluate only the exact approval-assignment SQL emitted by the real route.
       const projectProjection = (count: number, actor: boolean) => `WITH members AS MATERIALIZED ( SELECT pm."projectId", pm."userId", pm."positionKey" AS "roleKey", u."isActive" AS "userIsActive" FROM "ProjectMember" pm INNER JOIN "User" u ON u."id" = pm."userId" WHERE pm."projectId" = ? AND u."isActive" = TRUE AND pm."positionKey" IN (${Array(count).fill("?").join(",")}) ${actor ? 'AND pm."userId" = ? ' : ''}FOR SHARE OF pm, u ), positions AS MATERIALIZED ( SELECT up."projectId", up."userId", p."key" AS "roleKey", u."isActive" AS "userIsActive" FROM "UserPosition" up INNER JOIN "Position" p ON p."id" = up."positionId" INNER JOIN "User" u ON u."id" = up."userId" WHERE up."projectId" = ? AND u."isActive" = TRUE AND p."key" IN (${Array(count).fill("?").join(",")}) ${actor ? 'AND up."userId" = ? ' : ''}FOR SHARE OF up, p, u ) SELECT * FROM members UNION SELECT * FROM positions`;
-      const projectShape = [[1, true], [2, false]].find(([count, actor]) => {
+      const projectShape = [[1, true], [1, false], [2, false]].find(([count, actor]) => {
         const locked = projectProjection(Number(count), Boolean(actor));
         return text === locked || text === locked.replace("FOR SHARE OF pm, u ", "").replace("FOR SHARE OF up, p, u ", "");
       });

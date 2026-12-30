@@ -5,10 +5,14 @@ import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
 import {
   CONTRACT_PARALLEL_DUTY_RESOURCE,
+  MATERIAL_CONTRACT_TYPE_KEYS,
   contractApprovalFormHasReaderRole,
   contractParallelDutyId,
   contractPendingApprovalSnapshot,
   contractRoundSubmissionSnapshot,
+  hasActiveContractVersionDelegation,
+  hasEffectiveContractPaymentReadAccess,
+  hasScopedContractApprovalFileRole,
   pendingContractApprovalFormHasReaderRole
 } from "../contract/contract-parallel-duty-access";
 import {
@@ -22,7 +26,8 @@ import { ModuleRef } from "@nestjs/core";
 import { assertGeneratedContractFileAccess } from "../contract-document/contract-generated-file-access";
 import {
   SENSITIVE_LEDGER_READ_ROLE_KEYS,
-  sensitiveBusinessReadAllowed
+  sensitiveBusinessReadAllowed,
+  sensitiveBusinessReadAllowedBatch
 } from "../auth/sensitive-business-read";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES } from "../approval/approval-business-facts";
 import { resolveLayoutTemplateFileAccess } from "../contract-template/layout-template-file-access";
@@ -361,7 +366,6 @@ const APPROVAL_FORM_FALLBACK_ROLES: readonly RoleKey[] = [
   "engineering_department_member",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "project_manager",
   "chairman",
   "general_manager",
@@ -3894,7 +3898,7 @@ export class FileService {
       });
       const contract = version ? await tx.contract.findUnique({
         where: { id: version.contractId },
-        select: { projectId: true, ownerUserId: true, voidedAt: true }
+        select: { id: true, projectId: true, ownerUserId: true, voidedAt: true, contractTypeKey: true }
       }) : null;
       if (!version || !contract || contract.voidedAt) {
         throw new ForbiddenException("当前账号无权下载该合同审批单");
@@ -3939,8 +3943,28 @@ export class FileService {
         if (await this.hasActivePendingContractFormDelegation(tx, visibility, instance, contract.projectId, actorUserId, scopes)) {
           return;
         }
-      } else if (contractApprovalFormHasReaderRole(await this.loadActorRoleKeys(tx, actorUserId, contract.projectId))) {
-        return;
+      } else {
+        const visibility = new ProjectVisibilityService(this.prisma);
+        const scopes = await visibility.effectiveRoleScopesInTransaction(tx, actorUserId, contract.projectId);
+        const effectiveRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+        if (contractApprovalFormHasReaderRole(effectiveRoles)) {
+          return;
+        }
+        if (
+          version.status !== "draft" &&
+          hasScopedContractApprovalFileRole(contract.contractTypeKey, scopes)
+        ) {
+          const project = typeof tx.project?.findUnique === "function"
+            ? await tx.project.findUnique({ where: { id: contract.projectId }, select: { isActive: true } })
+            : { isActive: true };
+          if (project?.isActive !== false) return;
+        }
+        if (
+          version.status === "effective" &&
+          (await hasEffectiveContractPaymentReadAccess(tx, contract.id, actorUserId, effectiveRoles))
+        ) {
+          return;
+        }
       }
       throw new ForbiddenException("当前账号无权下载该合同审批单");
     });
@@ -4793,7 +4817,19 @@ export class FileService {
     const denied = () => new ForbiddenException("当前账号无权读取该已签结算附件");
     const attachment = await tx.signedContractSettlementAttachment.findUnique({
       where: { fileId: file.id },
-      select: { sha256: true, settlement: { select: { projectId: true, ownerUserId: true, state: true } } }
+      select: {
+        sha256: true,
+        settlement: {
+          select: {
+            id: true,
+            projectId: true,
+            contractKind: true,
+            contractId: true,
+            ownerUserId: true,
+            state: true
+          }
+        }
+      }
     });
     if (!attachment) {
       // 未绑定已签结算临时件：仅允许原上传人本人在对应启用项目仍具备合同岗时即时预览。
@@ -4819,15 +4855,125 @@ export class FileService {
       !file.objectKey.startsWith(signedSettlementUploadPrefix(attachment.settlement.projectId))) throw denied();
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (actor?.isActive !== true) throw denied();
-    const { projectId, ownerUserId, state } = attachment.settlement;
+    const { id: settlementId, projectId, contractKind, contractId, ownerUserId, state } = attachment.settlement;
     const visibility = new ProjectVisibilityService(this.prisma);
-    if (!(await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(projectId)) throw denied();
-    const roles = (await visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId])).get(projectId) ?? [];
+    const visibleProjectIds = await visibility.visibleProjectIdsInTransaction(tx, actorUserId);
+    const projectVisible = visibleProjectIds.includes(projectId);
+    const scopes = await visibility.effectiveRoleScopesInTransaction(tx, actorUserId, projectId);
+    const roles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+    const isSuperAdmin =
+      scopes.globalRoleKeys.includes("super_admin") ||
+      scopes.projectRoleKeys.includes("super_admin");
     const sensitiveRoleSet = new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS);
     if (
-      roles.some((role) => sensitiveRoleSet.has(role)) ||
-      (roles.includes("contract_staff") && (ownerUserId === actorUserId || state === "confirmed"))
+      projectVisible &&
+      (roles.some((role) => sensitiveRoleSet.has(role)) ||
+        (roles.includes("contract_staff") && (ownerUserId === actorUserId || state === "confirmed")))
     ) return;
+
+    if (state === "confirmed" && !isSuperAdmin) {
+      // 轨 1：全局物资部主管可只读材料采购/机械租赁合同对应的已确认已签结算原件。
+      if (projectVisible && scopes.globalRoleKeys.includes("material_director") && contractId) {
+        let resolvedContractTypeKey: string | null = null;
+        if (contractKind === "downstream" && typeof tx.contract?.findUnique === "function") {
+          const contract = await tx.contract.findUnique({
+            where: { id: contractId },
+            select: { contractTypeKey: true }
+          });
+          resolvedContractTypeKey = contract?.contractTypeKey ?? null;
+        } else if (contractKind === "outside_fact") {
+          const affiliateFactClient = (tx as unknown as {
+            projectAffiliateContractFact?: {
+              findUnique?: (args: Record<string, unknown>) => Promise<{ contractType?: string | null } | null>;
+            };
+          }).projectAffiliateContractFact;
+          if (typeof affiliateFactClient?.findUnique === "function") {
+            const fact = await affiliateFactClient.findUnique({
+              where: { id: contractId },
+              select: { contractType: true }
+            });
+            resolvedContractTypeKey = fact?.contractType ?? null;
+          }
+        }
+        if (resolvedContractTypeKey && MATERIAL_CONTRACT_TYPE_KEYS.has(resolvedContractTypeKey)) {
+          return;
+        }
+      }
+
+      // 轨 2：关联该已确认已签结算单的非草稿付款申请（含挂接资金计划）的有效审批人/被委托人/敏感读取人可只读（支持跨项目被委托人）。
+      if (
+        settlementId &&
+        typeof tx.paymentRequest?.findMany === "function" &&
+        typeof tx.$queryRaw === "function"
+      ) {
+        const linkedPayments = await tx.paymentRequest.findMany({
+          where: { signedSettlementId: settlementId, status: { not: "draft" } },
+          select: { id: true, status: true, paymentPlanId: true },
+          take: 50
+        });
+        const nonDraftPayments = (Array.isArray(linkedPayments) ? linkedPayments : []).filter(
+          (payment) => payment && typeof payment.id === "string" && payment.status !== "draft"
+        );
+        if (nonDraftPayments.length) {
+          const linkedPaymentRoles: RoleKey[] = projectVisible ? roles : [];
+          const allowedPayments = await sensitiveBusinessReadAllowedBatch(
+            tx,
+            "payment_request",
+            actorUserId,
+            nonDraftPayments.map((payment) => ({
+              businessId: payment.id,
+              roleKeys: linkedPaymentRoles
+            }))
+          );
+          if (allowedPayments.size > 0) return;
+
+          const paymentPlanIds = [
+            ...new Set(
+              nonDraftPayments
+                .map((payment) => payment.paymentPlanId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          if (paymentPlanIds.length) {
+            const planClient = (tx as unknown as {
+              paymentPlan?: {
+                findMany?: (args: Record<string, unknown>) => Promise<
+                  Array<{ id: string; createdByUserId?: string | null; submittedByUserId?: string | null }>
+                >;
+              };
+            }).paymentPlan;
+            const planRows = typeof planClient?.findMany === "function"
+              ? await planClient.findMany({
+                  where: { id: { in: paymentPlanIds } },
+                  select: { id: true, createdByUserId: true, submittedByUserId: true }
+                })
+              : [];
+            const planById = new Map(
+              (Array.isArray(planRows) ? planRows : []).map((plan) => [plan.id, plan])
+            );
+            const allowedPlans = await sensitiveBusinessReadAllowedBatch(
+              tx,
+              "project_fund_plan",
+              actorUserId,
+              paymentPlanIds.map((planId) => {
+                const plan = planById.get(planId);
+                const preparedByUserId =
+                  plan &&
+                  (plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId)
+                    ? actorUserId
+                    : null;
+                return {
+                  businessId: planId,
+                  roleKeys: linkedPaymentRoles,
+                  preparedByUserId
+                };
+              })
+            );
+            if (allowedPlans.size > 0) return;
+          }
+        }
+      }
+    }
     throw denied();
   }
 
@@ -4863,8 +5009,19 @@ export class FileService {
         throw new ForbiddenException("付款凭证正式来源或内容校验不一致，暂不能下载");
       }
       const payment = await tx.paymentRequest.findUnique({where:{id:binding.paymentRequestId}});
-      if (!payment || !(await new ProjectVisibilityService(this.prisma).visibleProjectIdsInTransaction(tx,actorUserId)).includes(payment.projectId) ||
-        !(await sensitiveBusinessReadAllowed(tx,"payment_request",payment.id,actorUserId,await this.loadActorRoleKeys(tx,actorUserId,payment.projectId)))) {
+      if (!payment) {
+        throw new ForbiddenException("当前账号无权读取该付款凭证");
+      }
+      const visibility = new ProjectVisibilityService(this.prisma);
+      const projectVisible = (await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(payment.projectId);
+      const actorRoleKeys = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
+      const isSuperAdmin = actorRoleKeys.includes("super_admin");
+      const effectiveRoleKeysForRead: RoleKey[] = projectVisible
+        ? actorRoleKeys
+        : isSuperAdmin
+          ? ["super_admin"]
+          : [];
+      if (!(await sensitiveBusinessReadAllowed(tx, "payment_request", payment.id, actorUserId, effectiveRoleKeysForRead))) {
         throw new ForbiddenException("当前账号无权读取该付款凭证");
       }
       if (await hasNonReceiptBusinessFileBinding(tx, [file.id], [{ table: "RegisteredPaymentVoucher", column: "fileId" }],
@@ -6061,7 +6218,9 @@ export class FileService {
 
       if (
         contract &&
-        (await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES))
+        version &&
+        ((await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) ||
+          (await this.canActorReadContractScopedOrDynamicFile(tx, contract, version, actorUserId)))
       ) {
         return;
       }
@@ -6399,7 +6558,12 @@ export class FileService {
       }
       const version = await tx.contractVersion.findUnique({ where: { id: parent.contractVersionId } });
       const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
-      if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
+      if (
+        contract &&
+        version &&
+        ((await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) ||
+          (await this.canActorReadContractScopedOrDynamicFile(tx, contract, version, actorUserId)))
+      ) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
@@ -6697,6 +6861,21 @@ export class FileService {
           (await this.hasProjectRole(tx, actorUserId, projectId, allowedArchiveRoles))
         ) {
           return;
+        }
+        if (archiveRecord.businessType === "contract_version") {
+          const version = typeof tx.contractVersion?.findUnique === "function"
+            ? await tx.contractVersion.findUnique({ where: { id: archiveRecord.businessId } })
+            : null;
+          const contract = version && typeof tx.contract?.findUnique === "function"
+            ? await tx.contract.findUnique({ where: { id: version.contractId } })
+            : null;
+          if (
+            contract &&
+            version &&
+            (await this.canActorReadContractScopedOrDynamicFile(tx, contract, version, actorUserId))
+          ) {
+            return;
+          }
         }
       }
       throw new ForbiddenException("当前账号无权下载该资料");
@@ -7503,7 +7682,7 @@ export class FileService {
     });
     const contract = version ? await tx.contract.findUnique({
       where: { id: version.contractId },
-      select: { projectId: true, ownerUserId: true, voidedAt: true }
+      select: { id: true, projectId: true, ownerUserId: true, voidedAt: true, contractTypeKey: true }
     }) : null;
     if (!contract || contract.voidedAt) return false;
     if (contract.ownerUserId === actorUserId) return true;
@@ -7547,7 +7726,113 @@ export class FileService {
       "general_manager",
       "deputy_general_manager"
     ]);
-    return roles.some((role) => exactReaders.has(role));
+    if (roles.some((role) => exactReaders.has(role))) {
+      return true;
+    }
+    if (version!.status === "draft") {
+      return false;
+    }
+    return this.canActorReadContractScopedOrDynamicFile(tx, contract, version!, actorUserId, {
+      preloadedInstance: instance
+    });
+  }
+
+  /**
+   * 合同归档件与正式签署文件的轨 1 + 轨 2 最小安全放行（严格排除草稿与 super_admin）：
+   * - 轨 1：`material_director`（全局）仅材料/机械合同；`engineering_director`（本项目且项目启用）仅劳务/专业合同；
+   * - 轨 2：合同经办人、审批参与人/待审/后续节点及实时有效被委托人、以及已生效合同关联非草稿付款的审批/读取人。
+   */
+  private async canActorReadContractScopedOrDynamicFile(
+    tx: Prisma.TransactionClient,
+    contract: {
+      id: string;
+      projectId: string;
+      ownerUserId?: string | null;
+      voidedAt?: Date | null;
+      contractTypeKey?: string | null;
+    },
+    version: { id: string; status: string },
+    actorUserId: string,
+    options?: {
+      preloadedInstance?: {
+        id: string;
+        businessType?: string;
+        businessId?: string;
+        applicantUserId: string;
+        status: string;
+        currentNodeIndex?: number | null;
+        frozenNodes?: unknown;
+      } | null;
+    }
+  ): Promise<boolean> {
+    if (contract.voidedAt) return false;
+
+    const userClient = (tx as unknown as {
+      user?: {
+        findUnique?: (args: { where: { id: string }; select: { isActive: true } }) => Promise<{ isActive: boolean } | null>;
+      };
+    }).user;
+    if (typeof userClient?.findUnique === "function") {
+      const actor = await userClient.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+      if (actor && actor.isActive === false) return false;
+    }
+
+    const visibility = new ProjectVisibilityService(this.prisma);
+    const scopes = await visibility.effectiveRoleScopesInTransaction(tx, actorUserId, contract.projectId);
+    if (
+      scopes.globalRoleKeys.includes("super_admin") ||
+      scopes.projectRoleKeys.includes("super_admin")
+    ) {
+      return false;
+    }
+
+    if (contract.ownerUserId === actorUserId) return true;
+    if (version.status === "draft") return false;
+
+    if (hasScopedContractApprovalFileRole(contract.contractTypeKey, scopes)) {
+      const projectClient = (tx as unknown as {
+        project?: { findUnique?: (args: Record<string, unknown>) => Promise<{ isActive: boolean } | null> };
+      }).project;
+      const project = typeof projectClient?.findUnique === "function"
+        ? await projectClient.findUnique({ where: { id: contract.projectId }, select: { isActive: true } })
+        : { isActive: true };
+      if (project?.isActive !== false) {
+        return true;
+      }
+    }
+
+    const instance =
+      options && "preloadedInstance" in options
+        ? options.preloadedInstance ?? null
+        : typeof tx.approvalInstance?.findFirst === "function"
+          ? await tx.approvalInstance.findFirst({
+              where: { businessType: "contract_version", businessId: version.id },
+              orderBy: version.status === "in_approval"
+                ? [{ createdAt: "desc" }, { id: "desc" }]
+                : [{ updatedAt: "desc" }, { id: "desc" }]
+            })
+          : null;
+    if (instance) {
+      if (instance.applicantUserId === actorUserId) return true;
+      if (await this.isApprovalParticipantOrPending(tx, instance, contract.projectId, actorUserId)) {
+        return true;
+      }
+      if (await hasActiveContractVersionDelegation(tx, instance, contract.projectId, actorUserId)) {
+        return true;
+      }
+    }
+
+    if (version.status === "effective") {
+      const projectVisible = (await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(contract.projectId);
+      const effectiveRoles = projectVisible
+        ? resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys)
+        : [];
+      if (await hasEffectiveContractPaymentReadAccess(tx, contract.id, actorUserId, effectiveRoles)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   private async isApprovalParticipantOrPending(
@@ -7984,6 +8269,9 @@ export class FileService {
     // 扫描从当前节点起的未完成节点（含未到达的后续串联节点），确保后续审批人与按业务白名单授权的有效受托人可查看办理中审批单与附件。
     for (let nodeIndex = startIndex; nodeIndex < nodes.length; nodeIndex += 1) {
       const node = nodes[nodeIndex];
+      if (!node || node.skipped === true) {
+        continue;
+      }
       if (
         Array.isArray(node.roleKeys) &&
         node.roleKeys.length > 0 &&

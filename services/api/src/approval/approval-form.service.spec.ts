@@ -4829,4 +4829,46 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
       expect(auditRecords.at(-1)?.metadata).toMatchObject({ marker: "建工智管审批单V6" });
     });
   });
+
+  describe("skipped node omission in V3 PDF mapper", () => {
+    it("omits skipped nodes from incompleteContract and incompleteRound approval rows without blank pending slots", () => {
+      const nodes = [
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+        { name: "项目技术总工", mode: "any", roleKeys: ["engineering_director"], skipped: true },
+        { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] }
+      ];
+      const base = {
+        businessType: "contract_version",
+        title: "合同审批单",
+        companyName: "测试公司",
+        businessCode: "HT-2026-100",
+        applicantName: "经办人",
+        summary: [{ label: "合同名称", value: "劳务分包合同" }],
+        nodes,
+        logs: [
+          {
+            approvedRoleKey: "project_manager",
+            name: "孙经理",
+            position: "项目经理",
+            signedAt: "2026-12-30 10:00",
+            comment: "同意",
+            relationship: "",
+            signature: null
+          }
+        ]
+      };
+
+      const incompleteContractDoc = buildV3DocumentFromRenderInput({ ...base, incompleteContract: true });
+      expect(incompleteContractDoc.approvals.map((row) => [row.role, row.pending])).toEqual([
+        ["项目经理", false],
+        ["合同部主管", true]
+      ]);
+
+      const incompleteRoundDoc = buildV3DocumentFromRenderInput({ ...base, incompleteRound: true });
+      expect(incompleteRoundDoc.approvals.map((row) => [row.role, row.pending])).toEqual([
+        ["项目经理", false],
+        ["合同部主管", true]
+      ]);
+    });
+  });
 });

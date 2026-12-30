@@ -206,7 +206,7 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         "mat-dir": { global: ["material_director"] },
         "bud-dir": { global: ["budget_director"] },
         "sa-dual": { global: ["super_admin", "material_director"] },
-        "outsider": { projects: { "proj-1": ["engineering_tech"] } }
+        "outsider": { projects: { "proj-1": ["engineering_foreman"] } }
       };
       const tx = buildExpenseTx({ roles, currentNodeIndex: 0 });
       const svc = makeService(tx);
@@ -1069,7 +1069,7 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         "u-proj-fd": { projects: { "proj-1": ["finance_director"] } },
         "u-proj-acc": { projects: { "proj-1": ["finance_accountant"] } },
         "u-proj-pm": { projects: { "proj-1": ["project_manager"] } },
-        "u-proj-eng": { projects: { "proj-1": ["engineering_tech"] } },
+        "u-proj-eng": { projects: { "proj-1": ["engineering_foreman"] } },
         "u-creator": { projects: { "proj-1": ["employee"] } },
         "u-reviewer": { projects: { "proj-1": ["employee"] } }
       };

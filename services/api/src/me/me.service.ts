@@ -8394,7 +8394,7 @@ export class MeService {
       withdraw: "撤回",
       void: "作废",
       remind: "催办",
-      node_skipped: "自动跳过",
+      node_skipped: "已跳过",
       payer_changed_reapproval: "变更付款主体重审"
     };
     return labels[action] ?? sanitizeApprovalDisplayText(action, "已办理");

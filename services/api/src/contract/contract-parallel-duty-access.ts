@@ -1,12 +1,64 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
-import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { task12NativeApprovalAssignments, task12NativeSealAssignments } from "../file/task12-native-review-readiness";
 import { loadProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { resolveApprovalReviewIdentity, type ApprovalActorRoleScopes } from "../approval/approval-review-identity";
+import {
+  isFrozenDelegateAssignmentLive,
+  isGovernedFrozenApprovalNode,
+  loadFrozenDelegateAssignmentVerification,
+  resolveApprovalReviewIdentity,
+  type ApprovalActorRoleScopes,
+  type FrozenApprovalAssignment,
+  type FrozenApprovalNode
+} from "../approval/approval-review-identity";
+import { sensitiveBusinessReadAllowedBatch } from "../auth/sensitive-business-read";
 import { isLegacyContractParallelRound } from "./contract-approval-cutover";
+
+export const MATERIAL_CONTRACT_TYPE_KEYS: ReadonlySet<string> = new Set([
+  "material_purchase",
+  "equipment_rental"
+]);
+
+export const ENGINEERING_CONTRACT_TYPE_KEYS: ReadonlySet<string> = new Set([
+  "labor_subcontract",
+  "professional_subcontract"
+]);
+
+/**
+ * 轨 1 最小授权（非草稿态）：
+ * - 物资部主管（全局）：仅限材料采购/机械租赁合同；
+ * - 项目技术总工（该项目内）：仅限所属项目的劳务分包/专业分包合同；
+ * - 始终排除 super_admin。
+ */
+export function hasScopedContractApprovalFileRole(
+  contractTypeKey: string | null | undefined,
+  roleScopes: { globalRoleKeys: readonly RoleKey[]; projectRoleKeys: readonly RoleKey[] } | undefined
+): boolean {
+  if (!roleScopes) return false;
+  if (
+    roleScopes.globalRoleKeys.includes("super_admin") ||
+    roleScopes.projectRoleKeys.includes("super_admin")
+  ) {
+    return false;
+  }
+  const normalizedType = contractTypeKey?.trim() ?? "";
+  if (
+    MATERIAL_CONTRACT_TYPE_KEYS.has(normalizedType) &&
+    roleScopes.globalRoleKeys.includes("material_director")
+  ) {
+    return true;
+  }
+  if (
+    ENGINEERING_CONTRACT_TYPE_KEYS.has(normalizedType) &&
+    roleScopes.projectRoleKeys.includes("engineering_director")
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const CONTRACT_PARALLEL_DUTY_RESOURCE = "contract_approval_duty";
 export const contractParallelDutyId = (instanceId: string, nodeIndex: number) => `${instanceId}:${nodeIndex}`;
@@ -71,7 +123,7 @@ export function contractParallelApprovalEpoch(
 
 const CONTRACT_APPROVAL_FORM_READER_ROLES = new Set<RoleKey>([
   "contract_staff", "contract_director", "project_manager", "finance_staff", "finance_accountant",
-  "finance_director", "comprehensive_director", "deputy_general_manager", "chairman", "general_manager"
+  "finance_director", "comprehensive_director", "comprehensive_staff", "deputy_general_manager", "chairman", "general_manager"
 ]);
 
 export function contractApprovalFormHasReaderRole(roles: readonly RoleKey[]) {
@@ -91,22 +143,380 @@ export function pendingContractApprovalFormHasReaderRole(nodes: unknown, scopes?
     if (!actorUserId || scopes.globalRoleKeys.includes("super_admin")) return false;
     const actorRoleKeys = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
     return nodes.some(node => {
+      if (node.skipped === true) return false;
       const identity = resolveApprovalReviewIdentity({ node: { ...node, approvedRoleKeys: [] }, actorUserId,
         actorRoleKeys, actorRoleScopes: scopes, legacyContractRoute: true });
       return identity?.representedUserId === actorUserId && !identity.viaAssignment;
     });
   }
-  const dutyRoles = new Set(nodes.flatMap(node => node.roleKeys as RoleKey[]));
+  const activeNodes = nodes.filter(node => node.skipped !== true);
+  const dutyRoles = new Set(activeNodes.flatMap(node => node.roleKeys as RoleKey[]));
   const independentRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys)
     .filter(role => !dutyRoles.has(role));
   if (contractApprovalFormHasReaderRole(independentRoles)) return true;
 
   if (scopes.globalRoleKeys.includes("super_admin")) return false;
-  return nodes.some(node => (node.roleKeys as RoleKey[]).some(role => {
+  return activeNodes.some(node => (node.roleKeys as RoleKey[]).some(role => {
     const scope = frozenContractDutyRoleScope(node, role);
     if (scope === "global") return scopes.globalRoleKeys.includes(role);
     return scope === "project" && scopes.projectRoleKeys.includes(role);
   }));
+}
+
+async function loadUserRoleScopesForContractAccess(
+  client: unknown,
+  userId: string,
+  projectId: string
+): Promise<ApprovalActorRoleScopes> {
+  const db = client as {
+    userPosition?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ positionId: string; projectId: string | null }>> };
+    position?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ id: string; key: string }>> };
+    projectMember?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ positionKey: string }>> };
+  };
+  if (typeof db.userPosition?.findMany !== "function" || typeof db.position?.findMany !== "function") {
+    return { globalRoleKeys: [], projectRoleKeys: [] };
+  }
+  const [userPositions, projectMembers] = await Promise.all([
+    db.userPosition.findMany({
+      where: { userId, OR: [{ projectId: null }, { projectId }] },
+      select: { positionId: true, projectId: true }
+    }),
+    typeof db.projectMember?.findMany === "function"
+      ? db.projectMember.findMany({
+          where: { userId, projectId },
+          select: { positionKey: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const posIds = [...new Set(userPositions.map((row) => row.positionId))];
+  const positions = posIds.length
+    ? await db.position.findMany({
+        where: { id: { in: posIds } },
+        select: { id: true, key: true }
+      })
+    : [];
+  const keyById = new Map(positions.map((pos) => [pos.id, pos.key as RoleKey]));
+  const globalRoleKeys = [
+    ...new Set(
+      userPositions
+        .filter((row) => row.projectId === null)
+        .map((row) => keyById.get(row.positionId))
+        .filter((role): role is RoleKey => Boolean(role))
+    )
+  ];
+  const projectRoleKeys = [
+    ...new Set([
+      ...userPositions
+        .filter((row) => row.projectId === projectId)
+        .map((row) => keyById.get(row.positionId))
+        .filter((role): role is RoleKey => Boolean(role)),
+      ...projectMembers.map((row) => row.positionKey as RoleKey)
+    ])
+  ];
+  return { globalRoleKeys, projectRoleKeys };
+}
+
+/**
+ * 轨 2（动态在途委托/转审）：判断活跃非 super_admin 账号是否为该合同在途审批轮中
+ * 任一当前/后续未完成未跳过节点的有效被委托人或转审受让人（支持跨项目被委托人）。
+ */
+export async function hasActiveContractVersionDelegation(
+  client: unknown,
+  instance: {
+    id: string;
+    businessId?: string;
+    status: string;
+    currentNodeIndex?: number | null;
+    frozenNodes?: unknown;
+  } | null | undefined,
+  projectId: string,
+  actorUserId: string
+): Promise<boolean> {
+  if (!instance || !["in_progress", "approval_pending"].includes(instance.status)) return false;
+  if (!Array.isArray(instance.frozenNodes) || !instance.frozenNodes.length) return false;
+  const db = client as {
+    user?: { findUnique?: (args: Record<string, unknown>) => Promise<{ isActive: boolean } | null> };
+    approvalDelegation?: {
+      findMany?: (args: Record<string, unknown>) => Promise<Array<{
+        fromUserId: string;
+        toUserId?: string;
+        enabled?: boolean;
+        startsAt?: Date;
+        endsAt?: Date;
+        actionKey?: string | null;
+        resourceType?: string | null;
+        resourceId?: string | null;
+      }>>;
+    };
+  };
+  if (typeof db.user?.findUnique === "function") {
+    const actor = await db.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+    if (actor && actor.isActive === false) return false;
+  }
+  const actorScopes = await loadUserRoleScopesForContractAccess(client, actorUserId, projectId);
+  if (
+    actorScopes.globalRoleKeys.includes("super_admin") ||
+    actorScopes.projectRoleKeys.includes("super_admin")
+  ) {
+    return false;
+  }
+
+  const nodes = instance.frozenNodes as FrozenApprovalNode[];
+  const isParallel = isParallelApprovalRound(nodes);
+  const isSerial = isSerialApprovalRound(nodes);
+  const isLegacyCutover = isLegacyContractParallelRound(nodes);
+  const isV2Round = (isParallel || isSerial) && !isLegacyCutover && contractRoundSubmissionSnapshot(nodes) !== null;
+  const startIndex = isParallel
+    ? 0
+    : Math.max(0, typeof instance.currentNodeIndex === "number" ? instance.currentNodeIndex : 0);
+  const now = new Date();
+
+  if (isV2Round) {
+    if (typeof db.approvalDelegation?.findMany !== "function") return false;
+    const allowedResourceIds = nodes
+      .map((node, idx) =>
+        idx >= startIndex &&
+        node.skipped !== true &&
+        !isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+          ? contractParallelDutyId(instance.id, idx)
+          : null
+      )
+      .filter((id): id is string => Boolean(id));
+    if (!allowedResourceIds.length) return false;
+    const rawDelegations = await db.approvalDelegation.findMany({
+      where: {
+        toUserId: actorUserId,
+        enabled: true,
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+        actionKey: "contract.approve",
+        resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE,
+        resourceId: { in: allowedResourceIds }
+      },
+      select: {
+        fromUserId: true,
+        toUserId: true,
+        enabled: true,
+        startsAt: true,
+        endsAt: true,
+        actionKey: true,
+        resourceType: true,
+        resourceId: true
+      }
+    });
+    const prefix = `${instance.id}:`;
+    for (const delegation of rawDelegations) {
+      if (delegation.enabled === false) continue;
+      if (delegation.toUserId && delegation.toUserId !== actorUserId) continue;
+      if (delegation.startsAt instanceof Date && delegation.startsAt.getTime() > now.getTime()) continue;
+      if (delegation.endsAt instanceof Date && delegation.endsAt.getTime() <= now.getTime()) continue;
+      if (
+        delegation.actionKey !== "contract.approve" ||
+        delegation.resourceType !== CONTRACT_PARALLEL_DUTY_RESOURCE ||
+        typeof delegation.resourceId !== "string" ||
+        !delegation.resourceId.startsWith(prefix)
+      ) {
+        continue;
+      }
+      const nodeIndex = Number(delegation.resourceId.slice(prefix.length));
+      if (!Number.isInteger(nodeIndex) || nodeIndex < startIndex || nodeIndex >= nodes.length) continue;
+      const node = nodes[nodeIndex] as unknown as Record<string, unknown>;
+      if (!node || node.skipped === true || isApprovalDutyComplete(node)) continue;
+      if (typeof db.user?.findUnique === "function") {
+        const principal = await db.user.findUnique({ where: { id: delegation.fromUserId }, select: { isActive: true } });
+        if (principal && principal.isActive === false) continue;
+      }
+      const principalScopes = await loadUserRoleScopesForContractAccess(client, delegation.fromUserId, projectId);
+      if (
+        principalScopes.globalRoleKeys.includes("super_admin") ||
+        principalScopes.projectRoleKeys.includes("super_admin")
+      ) {
+        continue;
+      }
+      const approved = Array.isArray(node.approvedRoleKeys) ? node.approvedRoleKeys : [];
+      const pendingRoles = (Array.isArray(node.roleKeys) ? (node.roleKeys as RoleKey[]) : []).filter(
+        (role) => !approved.includes(role)
+      );
+      const matchesDuty = pendingRoles.some((role) => {
+        const scope = frozenContractDutyRoleScope(node, role);
+        if (scope === "global") return principalScopes.globalRoleKeys.includes(role);
+        if (scope === "project") return principalScopes.projectRoleKeys.includes(role);
+        return false;
+      });
+      if (matchesDuty) return true;
+    }
+    return false;
+  }
+
+  // Legacy V1 round: check live transfer/delegate assignments and active standing global delegations
+  const verification = await loadFrozenDelegateAssignmentVerification(client, nodes, {
+    resourceType: "contract_version",
+    resourceId: instance.businessId
+  });
+  const standingDelegations =
+    !isLegacyCutover && typeof db.approvalDelegation?.findMany === "function"
+      ? await db.approvalDelegation.findMany({
+          where: {
+            toUserId: actorUserId,
+            enabled: true,
+            startsAt: { lte: now },
+            endsAt: { gt: now },
+            actionKey: null,
+            resourceType: null,
+            resourceId: null
+          },
+          select: { fromUserId: true, enabled: true, startsAt: true, endsAt: true, actionKey: true, resourceType: true, resourceId: true }
+        })
+      : [];
+  const activeDelegators: Array<{ userId: string; roleKeys: RoleKey[]; roleScopes: ApprovalActorRoleScopes }> = [];
+  for (const delegation of standingDelegations) {
+    if (delegation.enabled === false) continue;
+    if (delegation.startsAt instanceof Date && delegation.startsAt.getTime() > now.getTime()) continue;
+    if (delegation.endsAt instanceof Date && delegation.endsAt.getTime() <= now.getTime()) continue;
+    if (delegation.actionKey != null || delegation.resourceType != null || delegation.resourceId != null) continue;
+    if (typeof db.user?.findUnique === "function") {
+      const principal = await db.user.findUnique({ where: { id: delegation.fromUserId }, select: { isActive: true } });
+      if (principal && principal.isActive === false) continue;
+    }
+    const scopes = await loadUserRoleScopesForContractAccess(client, delegation.fromUserId, projectId);
+    if (scopes.globalRoleKeys.includes("super_admin") || scopes.projectRoleKeys.includes("super_admin")) continue;
+    activeDelegators.push({
+      userId: delegation.fromUserId,
+      roleKeys: resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys),
+      roleScopes: scopes
+    });
+  }
+  const actorRoleKeys = resolveEffectiveRoleKeys(actorScopes.globalRoleKeys, actorScopes.projectRoleKeys);
+  for (let idx = startIndex; idx < nodes.length; idx += 1) {
+    const node = nodes[idx];
+    if (!node || node.skipped === true) continue;
+    if (isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
+    const assignments = Array.isArray(node.assignments)
+      ? (node.assignments as FrozenApprovalAssignment[])
+      : [];
+    const hasLiveAssignment = assignments.some(
+      (assignment) =>
+        assignment.toUserId === actorUserId &&
+        isFrozenDelegateAssignmentLive(assignment, now, verification)
+    );
+    if (hasLiveAssignment) {
+      const identity = resolveApprovalReviewIdentity({
+        node,
+        actorUserId,
+        actorRoleKeys,
+        actorRoleScopes: actorScopes,
+        activeDelegators,
+        legacyContractRoute: true,
+        now,
+        delegateAssignmentVerification: verification
+      });
+      if (identity?.viaAssignment) return true;
+    }
+    if (activeDelegators.length > 0 && isGovernedFrozenApprovalNode(node)) {
+      const identity = resolveApprovalReviewIdentity({
+        node,
+        actorUserId,
+        actorRoleKeys,
+        actorRoleScopes: actorScopes,
+        activeDelegators,
+        legacyContractRoute: true,
+        now,
+        delegateAssignmentVerification: verification
+      });
+      if (identity && identity.representedUserId !== actorUserId) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 轨 2（关联合同生效版本联动）：若操作人对本合同下任一非草稿付款申请具备敏感读取/审批/委托权，
+ * 放行只读该合同已生效版本的正式文件与归档件（始终排除 super_admin 与停用用户）。
+ */
+export async function hasEffectiveContractPaymentReadAccess(
+  client: unknown,
+  contractId: string,
+  actorUserId: string,
+  actorRoleKeys: readonly RoleKey[]
+): Promise<boolean> {
+  if (actorRoleKeys.includes("super_admin")) return false;
+  const db = client as {
+    $queryRaw?: Prisma.TransactionClient["$queryRaw"];
+    user?: { findUnique?: (args: Record<string, unknown>) => Promise<{ isActive: boolean } | null> };
+    paymentRequest?: {
+      findMany?: (args: Record<string, unknown>) => Promise<
+        Array<{ id: string; status?: string; paymentPlanId?: string | null }>
+      >;
+    };
+    paymentPlan?: {
+      findMany?: (args: Record<string, unknown>) => Promise<
+        Array<{ id: string; createdByUserId?: string | null; submittedByUserId?: string | null }>
+      >;
+    };
+  };
+  if (typeof db.paymentRequest?.findMany !== "function" || typeof db.$queryRaw !== "function") {
+    return false;
+  }
+  if (typeof db.user?.findUnique === "function") {
+    const actor = await db.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+    if (actor && actor.isActive === false) return false;
+  }
+  const payments = await db.paymentRequest.findMany({
+    where: { contractId, status: { not: "draft" } },
+    select: { id: true, status: true, paymentPlanId: true },
+    take: 50
+  });
+  const nonDraftPayments = (Array.isArray(payments) ? payments : []).filter(
+    (payment) => payment && typeof payment.id === "string" && payment.status !== "draft"
+  );
+  if (!nonDraftPayments.length) return false;
+  const allowed = await sensitiveBusinessReadAllowedBatch(
+    db as Pick<Prisma.TransactionClient, "$queryRaw">,
+    "payment_request",
+    actorUserId,
+    nonDraftPayments.map((payment) => ({
+      businessId: payment.id,
+      roleKeys: actorRoleKeys
+    }))
+  );
+  if (allowed.size > 0) return true;
+
+  const paymentPlanIds = [
+    ...new Set(
+      nonDraftPayments
+        .map((payment) => payment.paymentPlanId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  ];
+  if (!paymentPlanIds.length) return false;
+  const planRows = typeof db.paymentPlan?.findMany === "function"
+    ? await db.paymentPlan.findMany({
+        where: { id: { in: paymentPlanIds } },
+        select: { id: true, createdByUserId: true, submittedByUserId: true }
+      })
+    : [];
+  const planById = new Map(
+    (Array.isArray(planRows) ? planRows : []).map((plan) => [plan.id, plan])
+  );
+  const allowedPlans = await sensitiveBusinessReadAllowedBatch(
+    db as Pick<Prisma.TransactionClient, "$queryRaw">,
+    "project_fund_plan",
+    actorUserId,
+    paymentPlanIds.map((planId) => {
+      const plan = planById.get(planId);
+      const preparedByUserId =
+        plan &&
+        (plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId)
+          ? actorUserId
+          : null;
+      return {
+        businessId: planId,
+        roleKeys: actorRoleKeys,
+        preparedByUserId
+      };
+    })
+  );
+  return allowedPlans.size > 0;
 }
 
 /** Frozen duties define scope; current active assignments define who may discharge them. */
@@ -115,6 +525,7 @@ export async function contractParallelDutyIdentity(tx: Prisma.TransactionClient,
 }, projectId: string, actorUserId: string, nodeIndex: number, lockAssignments = true) {
   if (round.status !== "in_progress" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(nodeIndex)) return null;
   const node = round.frozenNodes[nodeIndex];
+  if (node?.skipped === true) return null;
   const approved = Array.isArray(node.approvedRoleKeys) ? node.approvedRoleKeys : [];
   const pending = (node.roleKeys as RoleKey[]).filter(role => !approved.includes(role));
   if (pending.some(role => !frozenContractDutyRoleScope(node, role))) return null;

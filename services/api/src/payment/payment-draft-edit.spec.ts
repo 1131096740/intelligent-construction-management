@@ -285,7 +285,7 @@ describe("PaymentRequest Wave 2 full-field draft edit & saveDraft", () => {
 
   it("saveDraft rejects cross-project switch when actor lacks payment.create permission on target project (403)", async () => {
     const { service, draft } = makeFixture({
-      targetProjectRoles: ["engineering_tech"]
+      targetProjectRoles: ["engineering_foreman"]
     });
 
     await expect(

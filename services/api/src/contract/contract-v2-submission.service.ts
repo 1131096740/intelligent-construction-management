@@ -41,6 +41,7 @@ import { ReviewContractApprovalDto } from "./dto/review-contract-approval.dto";
 import { contractParallelApprovalEpoch, contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "./contract-parallel-duty-access";
 import { ConfirmContractSealV2Dto } from "./dto/contract-lifecycle-v2.dto";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import { loadProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { clearApprovalRoundSignatureSnapshots, snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
@@ -49,6 +50,19 @@ import { timingSafeDigestEqual } from "../auth/token-digest";
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item));
 function conflict(message: string): never { throw new ConflictException(message); }
+
+function isProjectEngineeringDirectorNode(node: Record<string, unknown> | undefined): boolean {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+  const roleKeys = Array.isArray(node.roleKeys) ? node.roleKeys : [];
+  if (roleKeys.length !== 1 || roleKeys[0] !== "engineering_director") return false;
+  const scopes =
+    node.roleScopesByRole &&
+    typeof node.roleScopesByRole === "object" &&
+    !Array.isArray(node.roleScopesByRole)
+      ? (node.roleScopesByRole as Record<string, unknown>)
+      : null;
+  return scopes?.engineering_director === "project";
+}
 
 class SubmissionKeyCollision extends Error {}
 
@@ -87,33 +101,68 @@ export class ContractV2SubmissionService {
       if (!matchesReviewContext) conflict("当前合同或审批资料已变化，请刷新后重试");
       const isParallel = isParallelApprovalRound(round.frozenNodes);
       const isReturnPrevious = input.decision === "reject_previous" || input.decision === "return_to_previous";
+      const rawNodes = round.frozenNodes as Array<Record<string, unknown>>;
+      let returnTargetNodeIndex = input.expectedNodeIndex - 1;
       if (isReturnPrevious) {
         if (isParallel) throw new BadRequestException("并联审批没有上一节点，请填写意见并退回经办人");
         if (input.expectedNodeIndex <= 0) throw new BadRequestException("第1棒节点不能退回上一节点，请选择退回经办人");
+        while (returnTargetNodeIndex >= 0 && rawNodes[returnTargetNodeIndex]?.skipped === true) {
+          returnTargetNodeIndex -= 1;
+        }
+        if (returnTargetNodeIndex < 0) {
+          throw new BadRequestException("前面没有可退回的已审节点，请选择退回经办人");
+        }
       }
       const identity = await contractParallelDutyIdentity(tx, round, contract.projectId, actorUserId, input.expectedNodeIndex);
       if (!identity) throw new ForbiddenException("当前账号无权处理这项合同审批职责");
       if (input.decision !== "approve" && !input.comment?.trim()) throw new BadRequestException("退回合同时请填写审批意见");
-      const rawNodes = round.frozenNodes as Array<Record<string, unknown>>;
       const nodes = rawNodes.map((node, index) => {
         if (input.decision === "approve" && index === input.expectedNodeIndex) {
           return { ...node, approvedRoleKeys: [...((node.approvedRoleKeys as string[] | undefined) ?? []), identity.approvedRoleKey] };
         }
         if (
           isReturnPrevious &&
-          (index === input.expectedNodeIndex - 1 || index === input.expectedNodeIndex)
+          index >= returnTargetNodeIndex &&
+          index <= input.expectedNodeIndex
         ) {
-          return { ...node, approvedRoleKeys: [] };
+          const { skipped: _skipped, skipReason: _skipReason, ...rest } = node;
+          void _skipped;
+          void _skipReason;
+          return { ...rest, approvedRoleKeys: [] };
         }
         return node;
       });
-      const nextNodeIndex = isReturnPrevious
-        ? input.expectedNodeIndex - 1
+      let nextNodeIndex = isReturnPrevious
+        ? returnTargetNodeIndex
         : isParallel
           ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? nodes.length)
           : input.decision === "approve"
             ? input.expectedNodeIndex + 1
             : round.currentNodeIndex;
+      let autoSkippedNodeIndex: number | null = null;
+      if (
+        !isParallel &&
+        input.decision === "approve" &&
+        nextNodeIndex < nodes.length - 1 &&
+        isProjectEngineeringDirectorNode(nodes[nextNodeIndex]) &&
+        nodes[nextNodeIndex]?.skipped !== true
+      ) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${contract.projectId} FOR UPDATE`);
+        const activeEngineers = await loadProjectApprovalAssignments(
+          tx,
+          contract.projectId,
+          ["engineering_director"]
+        );
+        if (activeEngineers.length === 0) {
+          autoSkippedNodeIndex = nextNodeIndex;
+          nodes[autoSkippedNodeIndex] = {
+            ...nodes[autoSkippedNodeIndex],
+            skipped: true,
+            skipReason: "project_engineering_director_unconfigured"
+          };
+          nextNodeIndex = autoSkippedNodeIndex + 1;
+        }
+      }
       const pending = isParallel ? activeApprovalNodeIndexes(nodes, 0) : (nextNodeIndex < nodes.length ? [nextNodeIndex] : []);
       const status = isReturnPrevious
         ? "in_approval"
@@ -137,6 +186,30 @@ export class ContractV2SubmissionService {
         signatureFileIdSnapshot: signature?.fileId, signatureSha256Snapshot: signature?.sha256, signatureVersionIdSnapshot: signature?.versionId,
         metadata: json({ nodeIndex: input.expectedNodeIndex, ...(isReturnPrevious ? { targetNodeIndex: nextNodeIndex } : {}), delegationId: identity.delegationId, ...selfReview.metadata })
       }, signature) });
+      if (autoSkippedNodeIndex !== null) {
+        const skippedNode = nodes[autoSkippedNodeIndex];
+        const skippedAt = new Date(
+          (approvalAction.createdAt instanceof Date ? approvalAction.createdAt.getTime() : Date.now()) + 1
+        );
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: round.id,
+            action: "node_skipped",
+            actorUserId,
+            approvedRoleKey: null,
+            comment: "该项目暂未配置启用中的项目技术总工，已自动跳过本环节",
+            createdAt: skippedAt,
+            metadata: json({
+              nodeIndex: autoSkippedNodeIndex,
+              nodeName: typeof skippedNode?.name === "string" ? skippedNode.name : "项目技术总工",
+              skippedRoleKey: "engineering_director",
+              reason: "project_engineering_director_unconfigured",
+              autoSkipped: true,
+              approverName: signature?.actorName ?? null
+            })
+          }
+        });
+      }
       const updatedRound = await tx.approvalInstance.update({ where: { id: round.id }, data: { frozenNodes: json(nodes), currentNodeIndex: isParallel ? (pending[0] ?? nodes.length) : nextNodeIndex, status: isReturnPrevious ? "in_progress" : input.decision !== "approve" ? "rejected" : pending.length ? "in_progress" : "approved" } });
       await tx.contractVersion.update({ where: { id: version.id }, data: { status } });
       if (status === "draft") await clearApprovalRoundSignatureSnapshots(tx, round.id);

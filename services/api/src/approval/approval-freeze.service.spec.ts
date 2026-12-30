@@ -8,9 +8,9 @@ describe("ApprovalFreezeService", () => {
       [
         { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
         {
-          name: "工程技术部",
+          name: "项目技术总工",
           mode: "any",
-          roleKeys: ["engineering_tech"],
+          roleKeys: ["engineering_director"],
           minAmountCents: 100_000_000n
         }
       ],

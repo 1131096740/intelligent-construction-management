@@ -185,7 +185,7 @@ if (enabled) {
     const prisma = app.get(PrismaService);
     let projectFinanceUserId = "";
     const roleUsers = new Map<string, string>();
-    for (const key of ["budget_staff", "contract_staff", "material_staff", "material_director", "project_manager", "finance_director", "finance_staff", "budget_director", "contract_director", "chairman", "comprehensive_director", "engineering_director", "engineering_foreman", "engineering_tech"]) {
+    for (const key of ["budget_staff", "contract_staff", "material_staff", "material_director", "project_manager", "finance_director", "finance_staff", "budget_director", "contract_director", "chairman", "comprehensive_director", "engineering_director", "engineering_foreman"]) {
       const phone = `114-${randomUUID()}`;
       const password = `Test-${randomUUID()}`;
       const reviewer = await prisma.user.create({ data: {
@@ -196,9 +196,9 @@ if (enabled) {
       const position = await prisma.position.upsert({ where: { key }, update: {}, create: { key, name: key } });
       await prisma.userPosition.create({ data: {
         userId: reviewer.id, positionId: position.id,
-        projectId: ["project_manager", "material_staff", "contract_staff", "budget_staff", "engineering_director", "engineering_foreman", "engineering_tech"].includes(key) ? project.id : null
+        projectId: ["project_manager", "material_staff", "contract_staff", "budget_staff", "engineering_director", "engineering_foreman"].includes(key) ? project.id : null
       } });
-      if (["project_manager", "material_staff", "contract_staff", "budget_staff", "engineering_director", "engineering_foreman", "engineering_tech"].includes(key)) {
+      if (["project_manager", "material_staff", "contract_staff", "budget_staff", "engineering_director", "engineering_foreman"].includes(key)) {
         await prisma.projectMember.create({ data: { projectId: project.id, userId: reviewer.id, positionKey: key } });
       }
       if (key === "finance_director") {

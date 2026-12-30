@@ -8196,7 +8196,7 @@ describe("FileService", () => {
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "engineering_tech" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "engineering_foreman" }])
       }
     };
     const prisma = {
@@ -8325,7 +8325,7 @@ describe("FileService", () => {
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "engineering_tech" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "engineering_foreman" }])
       }
     };
     const prisma = {

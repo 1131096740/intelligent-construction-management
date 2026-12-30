@@ -492,7 +492,6 @@ describe("Wave 1 (2.6) — 资金口径、500/403/400止血与22岗位权限矩�
     // Non-authorized roles cannot download others' payment vouchers or payment archive records
     for (const deniedRole of [
       "engineering_foreman",
-      "engineering_tech",
       "material_staff",
       "budget_staff",
       "contract_staff"

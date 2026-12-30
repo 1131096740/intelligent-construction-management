@@ -99,6 +99,7 @@ export interface SettlementDocumentInput {
   approvalPreview?: boolean;
   documentRevision?: number | null;
   contractTypeKey?: SettlementDocumentContractType | null;
+  /** 历史已存档结算单只读渲染兼容已退役的 engineering_tech；新结算一律仅使用现行岗位。 */
   fieldReviewerRoleKey?: "material_staff" | "engineering_foreman" | "engineering_tech" | null;
   lines: SettlementDocumentLine[];
   approvalRows: SettlementApprovalSignatureRow[];
@@ -538,7 +539,7 @@ export function settlementSignatureRoleSlots(input: SettlementDocumentInput) {
       { key: "counterparty", label: "乙方" },
       { key: "preparer", label: "编制人" },
       { key: fieldRole ?? "engineering_foreman", label: fieldLabel },
-      { key: "engineering_director", label: "技术总工" },
+      { key: "engineering_director", label: "项目技术总工" },
       { key: "contract_director", label: "合同部主管" },
       { key: "project_manager", label: "项目经理" },
       { key: "finance_director", label: "财务主管" }

@@ -87,23 +87,57 @@ export function finalApprovalEvidence<T extends ApprovalEvidenceAction>(
   if (!Array.isArray(frozenNodes) || !frozenNodes.length) {
     throw new BadRequestException("审批节点证据缺失，不能生成正式审批单");
   }
-  const nodes = frozenNodes as Array<{ mode: string; roleKeys: string[] }>;
+  const nodes = frozenNodes as Array<{ mode: string; roleKeys: string[]; skipped?: unknown }>;
   if (nodes.some(node => !node || !["any", "all"].includes(node.mode) || !Array.isArray(node.roleKeys) ||
     !node.roleKeys.length || node.roleKeys.some(role => typeof role !== "string" || !role.trim()))) {
     throw new BadRequestException("审批节点证据无效，不能生成正式审批单");
   }
   const approvals: T[][] = nodes.map(() => []);
+  const skippedIndexes = new Set<number>();
   let index = 0;
   for (const log of logs) {
     if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
       approvals.forEach(group => group.splice(0));
+      skippedIndexes.clear();
       index = 0;
     } else if (isReturnToPreviousAction(log.action)) {
-      index = Math.max(0, index - 1);
+      const meta = approvalEvidenceMetadata(log.metadata);
+      const explicitTarget =
+        typeof meta.returnToNodeIndex === "number" && Number.isInteger(meta.returnToNodeIndex)
+          ? meta.returnToNodeIndex
+          : typeof meta.toNodeIndex === "number" && Number.isInteger(meta.toNodeIndex)
+            ? meta.toNodeIndex
+            : typeof meta.targetNodeIndex === "number" && Number.isInteger(meta.targetNodeIndex)
+              ? meta.targetNodeIndex
+              : null;
+      index =
+        explicitTarget !== null && explicitTarget >= 0 && explicitTarget < nodes.length
+          ? Math.min(explicitTarget, Math.max(0, index - 1))
+          : Math.max(0, index - 1);
       approvals.slice(index).forEach(group => group.splice(0));
+      for (const skippedIdx of skippedIndexes) {
+        if (skippedIdx >= index) skippedIndexes.delete(skippedIdx);
+      }
     } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {
       approvals.forEach(group => group.splice(0));
+      skippedIndexes.clear();
       index = 0;
+    } else if (log.action === "node_skipped") {
+      const meta = approvalEvidenceMetadata(log.metadata);
+      const explicitNodeIndex =
+        typeof meta.nodeIndex === "number" && Number.isInteger(meta.nodeIndex)
+          ? meta.nodeIndex
+          : null;
+      if (
+        index >= nodes.length - 1 ||
+        (explicitNodeIndex !== null && explicitNodeIndex !== index) ||
+        approvals[index].length > 0 ||
+        Boolean(log.signatureFileIdSnapshot || log.signatureSha256Snapshot || log.signatureVersionIdSnapshot)
+      ) {
+        throw new BadRequestException("审批记录与冻结节点不一致，不能生成正式审批单");
+      }
+      skippedIndexes.add(index);
+      index++;
     } else if (log.action === "approve") {
       const node = nodes[index];
       if (!node || !Array.isArray(node.roleKeys) || !log.approvedRoleKey || !node.roleKeys.includes(log.approvedRoleKey) ||
@@ -115,6 +149,12 @@ export function finalApprovalEvidence<T extends ApprovalEvidenceAction>(
     }
   }
   if (index !== nodes.length) throw new BadRequestException("有效审批记录不完整，不能生成正式审批单");
+  for (let i = 0; i < nodes.length; i += 1) {
+    const nodeMarkedSkipped = nodes[i]?.skipped === true;
+    if (nodeMarkedSkipped !== skippedIndexes.has(i)) {
+      throw new BadRequestException("审批记录与冻结节点不一致，不能生成正式审批单");
+    }
+  }
   const effective = approvals.flat();
   for (const log of effective) {
     const metadata = approvalEvidenceMetadata(log.metadata);
