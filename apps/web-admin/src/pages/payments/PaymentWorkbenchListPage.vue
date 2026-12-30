@@ -648,7 +648,11 @@
 </template>
 
 <script setup lang="ts">
-import { canPerform, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  hasNavigationEntryAccess
+} from "@jiangkong/shared-domain";
 import type { DropdownOption } from "tdesign-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
@@ -706,7 +710,6 @@ import {
   useUrlTableQuery,
   type DateRangePresetKey
 } from "../../lib/use-url-table-query";
-import { canExportContractSettlementLedger } from "../business-readonly-access";
 import "./payment-workbench-list.css";
 import {
   PAYMENT_WORKBENCH_UNIFIED_DEFAULT_SORT,
@@ -742,9 +745,11 @@ const canOpenFundsWorkbench = computed(() =>
 const canOpenPaymentPlans = computed(() =>
   hasNavigationEntryAccess("project_fund_plan", roleKeys.value, globalRoleKeys.value)
 );
-const canExportLedger = computed(() =>
-  canOpenPaymentLedger.value && canExportContractSettlementLedger(roleKeys.value)
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
+const canReadOperatingProfile = computed(() =>
+  combinedRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
 );
+const canExportLedger = computed(() => canOpenPaymentLedger.value);
 
 function redirectLegacyCreateDeepLink(): boolean {
   if (!hasLegacyPaymentCreateQuery(route.query as Record<string, unknown>)) {
@@ -1722,7 +1727,7 @@ watch(
   () => serverFilters.projectId,
   async (nextProjectId) => {
     const seq = ++selectedProjectProfileSeq;
-    if (!nextProjectId) {
+    if (!nextProjectId || !canReadOperatingProfile.value) {
       isSelectedProjectSelfOperated.value = false;
       return;
     }

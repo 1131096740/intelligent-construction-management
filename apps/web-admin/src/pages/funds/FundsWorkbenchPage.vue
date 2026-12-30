@@ -728,7 +728,10 @@ function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
     : { openPayment: "1" };
   return { path, query };
 }
+let fundsWorkbenchRequestSeq = 0;
+
 async function loadWorkbench() {
+  const reqSeq = ++fundsWorkbenchRequestSeq;
   loading.value = true;
   loadError.value = "";
   try {
@@ -737,13 +740,17 @@ async function loadWorkbench() {
       source: source.value,
       sort: resolveFundsSortParam(tablePrefs.sort.value)
     });
+    if (reqSeq !== fundsWorkbenchRequestSeq) return;
     rows.value = result.items;
     counts.value = result.viewCounts;
     publicCashCustodySetupRequired.value = Boolean(result.publicCashCustodySetupRequired);
   } catch (error) {
+    if (reqSeq !== fundsWorkbenchRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "统一资金工作台读取失败");
   } finally {
-    loading.value = false;
+    if (reqSeq === fundsWorkbenchRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -873,7 +880,7 @@ onMounted(() => {
       v-model:active-tab="view"
       class="funds-ledger"
       :tabs="workbenchTabs"
-      title="资金办理工作台"
+      title="待付事项清单"
       :count-text="ledgerCountText"
       table-width-mode="auto"
       aria-label="资金办理工作台台账"

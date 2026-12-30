@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import type { TableSort } from "tdesign-vue-next";
@@ -466,6 +466,7 @@ function filters(): FundFlowFilters {
 }
 
 let fundFlowRequestId = 0;
+let companiesRequestId = 0;
 let suppressCompanyFilterWatch = false;
 let keywordDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -503,15 +504,25 @@ async function load() {
 }
 
 async function loadCompanies() {
+  const requestId = ++companiesRequestId;
   if (companyEntityId.value) {
     suppressCompanyFilterWatch = true;
-    companyEntityId.value = "";
+    try {
+      companyEntityId.value = "";
+      await nextTick();
+    } finally {
+      suppressCompanyFilterWatch = false;
+    }
   }
   companies.value = [];
-  if (!projectId.value) return;
+  const targetProjectId = projectId.value;
+  if (!targetProjectId) return;
   try {
-    companies.value = await fetchProjectParticipatingCompanyOptions(projectId.value);
+    const nextCompanies = await fetchProjectParticipatingCompanyOptions(targetProjectId);
+    if (requestId !== companiesRequestId) return;
+    companies.value = nextCompanies;
   } catch {
+    if (requestId !== companiesRequestId) return;
     companies.value = [];
   }
 }

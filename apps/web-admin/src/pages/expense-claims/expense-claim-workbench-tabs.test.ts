@@ -286,10 +286,19 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
       )
     ) as unknown as {
       view: Ref<ExpenseClaimWorkbenchTab>;
+      projectId: Ref<string>;
+      keyword: Ref<string>;
+      dateFrom: Ref<string>;
+      dateTo: Ref<string>;
       status: Ref<string>;
       currentPage: Ref<number>;
       displayTotal: Ref<number>;
       totalPages: Ref<number>;
+      loadError: Ref<string>;
+      offlineLoadError: Ref<string>;
+      activeLoadError: Ref<string>;
+      canViewOfflineBackfills: Ref<boolean>;
+      canCreateOfflineBackfill: Ref<boolean>;
       displayRows: Ref<Array<{ code: string; status: string; isOfflineBackfill?: boolean; applicantName: string; handledByName: string; payeeName: string }>>;
       viewOptions: Ref<ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchTab }>>;
       statusOptions: ReadonlyArray<{ label: string; value: string }>;
@@ -314,7 +323,7 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
       { label: "线下已付补录", value: "offline_backfill" }
     ]);
     expect(vm.statusOptions.map((item) => item.value)).toEqual(
-      expect.arrayContaining(["公司补付完成", "审批通过，无需付款"])
+      expect.arrayContaining(["草稿", "已生效", "公司补付完成", "审批通过，无需付款"])
     );
     expect(vm.statusTone("paid")).toBe("success");
     expect(vm.statusTone("offset_completed")).toBe("success");
@@ -518,6 +527,13 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
       canCreate: true,
       items: [
         makeOfflineItem({
+          id: "ob-draft-own",
+          code: "XXBL-DRAFT-OWN",
+          status: "draft",
+          statusLabel: "草稿",
+          createdByUserId: "finance-1"
+        }),
+        makeOfflineItem({
           id: "ob-review-s",
           code: "XXBL-REV-S",
           status: "pending_review",
@@ -576,16 +592,36 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
     await vm.loadWorkbench(1);
     vm.view.value = "offline_backfill";
     await flushAll();
+    expect(vm.filteredOfflineRows.value).toHaveLength(8);
+
+    // Unsubmitted status change must NOT prematurely mutate filteredOfflineRows or badge before clicking 查询 (loadWorkbench(1))
+    vm.status.value = "草稿";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value).toHaveLength(8);
+    await vm.loadWorkbench(1);
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-DRAFT-OWN"]);
+
+    vm.status.value = "已生效";
+    await vm.loadWorkbench(1);
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(
+      expect.arrayContaining(["XXBL-REIMB-OK", "XXBL-LOAN-OPEN-S", "XXBL-LOAN-OFFSET-S"])
+    );
+    expect(vm.filteredOfflineRows.value).toHaveLength(3);
 
     vm.status.value = "审批中";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);
 
     vm.status.value = "已驳回";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-RET-S"]);
 
     vm.status.value = "已放弃";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(
       expect.arrayContaining(["XXBL-CAN-S", "XXBL-RVS-S"])
@@ -593,10 +629,12 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
     expect(vm.filteredOfflineRows.value).toHaveLength(2);
 
     vm.status.value = "公司补付完成";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REIMB-OK"]);
 
     vm.status.value = "已放款";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(
       expect.arrayContaining(["XXBL-LOAN-OPEN-S", "XXBL-LOAN-OFFSET-S"])
@@ -604,16 +642,103 @@ describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagi
     expect(vm.filteredOfflineRows.value).toHaveLength(2);
 
     vm.status.value = "借款冲销完成";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OFFSET-S"]);
 
     vm.status.value = "待公司付款";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value).toEqual([]);
 
     vm.status.value = "待财务主管复核";
+    await vm.loadWorkbench(1);
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);
+
+    scope.stop();
+  });
+
+  it("enforces global-only roles for offline backfill, reloads fresh project/keyword data on tab switch, surfaces errors instead of fake empty state, and resets page on filter apply", async () => {
+    // (2a) Project-scoped finance_staff / finance_accountant without globalRoleKeys must NOT see offline_backfill tab or create button
+    runtime.user = {
+      id: "proj-finance-1",
+      name: "项目级出纳",
+      globalRoleKeys: [],
+      roleKeys: ["finance_staff", "finance_accountant"]
+    };
+    const projOnly = setupPage();
+    expect(projOnly.vm.canViewOfflineBackfills.value).toBe(false);
+    expect(projOnly.vm.canCreateOfflineBackfill.value).toBe(false);
+    expect(projOnly.vm.viewOptions.value.map((o) => o.value)).not.toContain("offline_backfill");
+    await projOnly.vm.loadWorkbench(1);
+    expect(runtime.fetchOfflineBackfills).not.toHaveBeenCalled();
+    projOnly.scope.stop();
+
+    // (2b) Switching away, changing projectId/keyword, and switching back to offline_backfill always reloads fresh server data
+    runtime.user = {
+      id: "finance-1",
+      name: "财务主管甲",
+      globalRoleKeys: ["finance_director"],
+      roleKeys: ["finance_director"]
+    };
+    runtime.fetchOfflineBackfills.mockImplementation(async (params: { projectId?: string; keyword?: string }) => ({
+      canCreate: true,
+      items:
+        params?.projectId === "proj-B"
+          ? [makeOfflineItem({ id: "ob-b", code: "XXBL-PROJ-B", projectId: "proj-B", projectName: "项目B" })]
+          : [makeOfflineItem({ id: "ob-a", code: "XXBL-PROJ-A", projectId: "proj-A", projectName: "项目A" })]
+    }));
+
+    const { scope, vm } = setupPage();
+    vm.projectId.value = "proj-A";
+    await vm.loadWorkbench(1);
+    vm.view.value = "offline_backfill";
+    await flushAll();
+    expect(vm.displayRows.value.map((r) => r.code)).toEqual(["XXBL-PROJ-A"]);
+
+    vm.view.value = "in_progress";
+    await flushAll();
+    vm.projectId.value = "proj-B";
+    vm.keyword.value = "关键词B";
+    vm.view.value = "offline_backfill";
+    await flushAll();
+    expect(runtime.fetchOfflineBackfills).toHaveBeenLastCalledWith({
+      projectId: "proj-B",
+      keyword: "关键词B"
+    });
+    expect(vm.displayRows.value.map((r) => r.code)).toEqual(["XXBL-PROJ-B"]);
+
+    // (2c) Offline API error must surface explicit error state rather than swallowing into fake empty state
+    runtime.fetchOfflineBackfills.mockRejectedValueOnce(new Error("线下补录服务暂时不可用"));
+    await vm.loadWorkbench(1);
+    await flushAll();
+    expect(vm.offlineLoadError.value).toContain("线下补录服务暂时不可用");
+    expect(vm.activeLoadError.value).toContain("线下补录服务暂时不可用");
+    // Online tabs stay clean when only offline fetch failed
+    vm.view.value = "all";
+    await flushAll();
+    expect(vm.loadError.value).toBe("");
+
+    // (2d) Page resets to 1 when applying filters from page 2 on offline_backfill tab
+    const twentyFive = Array.from({ length: 25 }, (_, i) =>
+      makeOfflineItem({
+        id: `ob-pg-${i + 1}`,
+        code: `XXBL-PG-${i + 1}`,
+        projectId: "proj-B",
+        paidOn: i < 3 ? "2026-12-20" : "2026-12-01"
+      })
+    );
+    runtime.fetchOfflineBackfills.mockResolvedValue({ canCreate: true, items: twentyFive });
+    vm.view.value = "offline_backfill";
+    await flushAll();
+    vm.handlePageChange(2);
+    expect(vm.currentPage.value).toBe(2);
+    vm.dateFrom.value = "2026-12-15";
+    await vm.loadWorkbench(1);
+    await flushAll();
+    expect(vm.currentPage.value).toBe(1);
+    expect(vm.displayTotal.value).toBe(3);
 
     scope.stop();
   });

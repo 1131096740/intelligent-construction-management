@@ -538,8 +538,9 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
       unclassifiedCount: Ref<number>;
       displayedRows: Ref<Array<{ id: string; relationship: string; contractId?: string | null }>>;
       inProgressTotalDisplay: Ref<number>;
-      filters: { relationship: string; companyEntityId: string; asOf: string; projectId: string };
+      filters: { relationship: string; companyEntityId: string; asOf: string; projectId: string; keyword: string };
       toggleUnclassifiedFilter: () => void;
+      loadLedger: () => Promise<void>;
       exportFilteredLedger: () => Promise<void>;
       canInitiatePaymentRow: (row: unknown) => boolean;
       paymentWorkbenchRoute: (row: unknown) => { path: string; query: Record<string, string> };
@@ -589,6 +590,10 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
 
     vm.filters.companyEntityId = "comp-1";
     vm.filters.asOf = "2026-12-20";
+    vm.filters.keyword = "幕墙";
+    await vm.loadLedger();
+    // Unsubmitted keyword edit must not replace the applied export snapshot
+    vm.filters.keyword = "未提交的新词";
     runtime.exportContractRelationshipLedger.mockResolvedValueOnce(new Blob(["ok"]));
     await vm.exportFilteredLedger();
     expect(runtime.exportContractRelationshipLedger).toHaveBeenCalledWith(
@@ -596,7 +601,8 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
         section: "contracts",
         relationship: "unclassified",
         companyEntityId: "comp-1",
-        asOf: "2026-12-20"
+        asOf: "2026-12-20",
+        keyword: "幕墙"
       })
     );
     scope.stop();

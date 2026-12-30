@@ -17,28 +17,28 @@
 
 | 岗位代码 | 业务名称 | 层级与核心权责边界 |
 | --- | --- | --- |
-| `chairman` | 董事长 | 公司级最高管理；合同/变更/付款/通用付款与总经理二选一并签终审；重要岗位入离职及全公司唯一工程技术部主管任命唯一批准人；可创建/维护项目与基础资料 |
-| `general_manager` | 总经理 | 公司级高层管理；合同/变更/付款二选一并签终审；可创建/维护项目基础资料 |
+| `chairman` | 董事长 | 公司级最高管理；合同/变更/付款/通用付款与总经理二选一或签（OR-sign）终审；重要岗位入离职及全公司唯一工程技术部主管任命唯一批准人；可创建/维护项目与基础资料 |
+| `general_manager` | 总经理 | 公司级高层管理；合同/变更/付款二选一或签（OR-sign）终审；可创建/维护项目基础资料 |
 | `deputy_general_manager` | 副总经理 | 公司级管理；在全部新签合同、合同重大变更、合同付款及综合采购付款（含项目与公司日常）串联审批中保留必签节点 |
 | `project_manager` | 项目经理 | 项目级核心管理；**凡挂项目的串联审批业务一律排第 1 棒**（涵盖合同、变更、履约确认、采购、付款、资金计划、报销、垫资归还及关联项目的对外出借/坏账核销）；可发起所辖项目合同付款申请与项目资金计划，并仅可发起关联本人当前有效管辖项目的对外出借申请；禁止访问全局借款总台账 |
 | `contract_director` | 合同部主管 | 公司级跨项目合同与结算主管（`IAM-02`）；可看并办理全部项目合同/结算/复核与合同付款申请；唯一复核确认已签结算、线下已签合同补充变更、一般合同归档确认、历史合同接管终审归档，以及施工企业外部结算与上游结算事实的录入与复核确认 |
 | `contract_staff` | 合同员 | 合同经办人（支持公司级或项目级双范围任职）；负责合同草稿、正文编辑、一般双方归档PDF上传、已签结算登记、历史合同接管首步录入（禁填非零期初已付）、补充变更发起、按任职范围只读查阅「结算台账」（公司级看全公司、项目级仅看所属项目）与发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），以及施工企业外部结算与上游结算事实录入 |
 | `budget_director` | 预算部主管 | 公司级预算专业岗位；合同重大变更与结算不再作为强制必审节点，保有全部启用项目「结算台账」只读查阅权与按需协同查看边界（不开放敏感付款台账） |
 | `budget_staff` | 预算员 | 预算专业岗位，可按所属项目范围只读查阅「结算台账」，支持按需参与协同查看（不开放敏感付款台账） |
-| `finance_director` | 财务总监 / 财务主管 | 公司级财务主管（`IAM-02`）；看全部项目合同/结算/付款台账、资金流水与统一借款总台账；参与串联审批、确认财务更正、历史合同接管期初金额只读复核（含定向退回出纳/发起人）及历史无合同费用核实/确认/激活；保有全站 7 类对公实付兜底代办（原因+密码）及跨名合同实付抵扣、同人双向显式互抵与双轨补录/收款的密码确认把关权 |
+| `finance_director` | 财务主管 | 公司级财务主管（`IAM-02`）；看全部项目合同/结算/付款台账、资金流水与统一借款总台账；参与串联审批、确认财务更正、历史合同接管期初金额只读复核（含定向退回出纳/发起人）及历史无合同费用核实/确认/激活；保有全站 7 类对公实付兜底代办（原因+密码）及跨名合同实付抵扣、同人双向显式互抵与双轨补录/收款的密码确认把关权 |
 | `finance_accountant` | 会计（`#617` 拆分，`2026-12-23` 全量只读收口） | **全站 100% 只读查账**（全项目合同/结算/付款台账、资金流水、统一借款总台账、历史接管与附件核对），彻底收回全站所有历史接管/历史费用/结算/项目资料等写与确认权限，严禁承担出纳实付、借款写操作或业务审批越权 |
 | `finance_staff` | 出纳（`#617` & `2026-12-23` 调整） | 负责全站 7 类已批准待付对公户实际付款/放款登记（含对外出借对公放款及同名合同实付抵扣）、付款凭证上传、收款确认、现金/公司资金核对、**历史合同接管第 2 步期初已付/已收填报（`contract.takeover.cashier.submit`，支持 0 元确认）**、**历史无合同费用录入（`history_expense.manage`）**，以及补录已出借/收回本金/同人双向互抵的协助提交（待财务主管复核） |
 | `material_director` | 物资部主管 | 公司级物资主管（`IAM-02`）；管理全部项目零星材料采购与审批，可只读查阅全部启用项目「结算台账」并发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），并参与材料/机械类合同及付款串联审批（含付款全链只读权限，`#507`） |
 | `material_staff` | 物资员 | 项目物资经办人；发起并办理所辖项目零星材料采购申请、实际采购与采购付款发起，并可发起所辖项目合同付款申请（经 `/付款工作台`，不开放敏感付款台账） |
 | `engineering_department_director` | 工程技术部主管 | 全公司仅允许 1 位有效在职主管，由 `chairman` 唯一批准，不要求先任工程成员或项目经理（`2026-10-23`） |
 | `engineering_department_member` | 工程技术部成员 | 按普通工程人员管理，无项目经理前置资格要求（`2026-10-23`） |
-| `engineering_director` | 技术总工 | 项目工程专业审批岗（重要岗位，由 `chairman` 批准入离职）；参与劳务/专业分包合同并签，并可发起所辖项目合同付款申请（经 `/付款工作台`，不开放敏感付款台账） |
-| `engineering_foreman` | 工长 | 项目施工现场岗位 |
-| `engineering_tech` | 技术员 | 项目工程技术岗位 |
+| `engineering_director` | 技术总工 | 项目工程专业审批岗（重要岗位，由 `chairman` 批准入离职）；参与劳务/专业分包合同串联审批，并可发起所辖项目合同付款申请（经 `/付款工作台`，不开放敏感付款台账） |
+| `engineering_foreman` | 施工员 | 项目施工现场岗位 |
+| `engineering_tech` | 技术负责人 | 项目工程技术岗位 |
 | `comprehensive_director` | 综合部主管 | 公司级主管（`IAM-02`）；独占保管公共现金并唯一办理全站 7 类公共现金正式实付（含对外出借公共现金放款与核对日后公共现金补录/收款）、查看统一借款总台账与发起对外出借/坏账核销、线下合同盖章操作、组织综合采购归档与付款发起、发起合同/项目/公司日常付款，并可审批普通员工入离职及维护基础单位/项目主数据 |
-| `comprehensive_staff` | 综合部职员（`#502`） | 综合行政日常经办支持角色（可发起合同付款申请、项目资金计划及新对外出借审批申请；不可访问全局借款总台账） |
-| `employee` | 普通员工 | 可在授权项目发起综合采购、费用报销等；**禁止发起对外出借申请，禁止访问统一借款总台账**；**只能查看本人发起或直接参与的单据**，不因同属一个项目而自动看到他人敏感单据（`IAM-03`） |
-| `super_admin` | 技术管理员 | **仅限技术系统管理与排障（配置人员账号、查看系统日志），绝不参与任何业务审批、模板/场景审签治理或自核合同归档**（`AGENTS.md` / `IAM-05` / `2026-10-16` / `2026-12-23`） |
+| `comprehensive_staff` | 综合部综合员（`#502`） | 综合行政日常经办支持角色（可发起合同付款申请、项目资金计划及新对外出借审批申请；不可访问全局借款总台账） |
+| `employee` | 员工 | 可在授权项目发起综合采购、费用报销等；**禁止发起对外出借申请，禁止访问统一借款总台账**；**只能查看本人发起或直接参与的单据**，不因同属一个项目而自动看到他人敏感单据（`IAM-03`） |
+| `super_admin` | 系统管理员 | **仅限技术系统管理与排障（配置人员账号、查看系统日志），绝不参与任何业务审批、财务决策报表/内部银行总表查账、模板/场景审签治理或自核合同归档**（`AGENTS.md` / `IAM-05` / `2026-10-16` / `2026-12-23`） |
 
 ---
 
@@ -58,15 +58,16 @@
    - **会计与高管全量只读**：`finance_accountant`（会计）与 `chairman`、`general_manager`、`deputy_general_manager`（高管）在统一借款总台账及对外出借/补录/收款/互抵页面保持**全量只读**并隐藏全部写按钮（高管仅保留正式审批节点的签批权）；`comprehensive_director` 可办理对外出借/补录/收款/垫资/还本补录，但不可发起同人双向显式互抵。
    - **新对外出借审批申请发起权**：全局放行 `comprehensive_director`、`comprehensive_staff`、`finance_director`、`finance_staff`（可发起挂项目或公司级出借）；`project_manager` **仅限**发起关联本人当前有效管辖项目的出借（严禁发起无项目公司级出借）；`employee`（普通员工）严格禁止发起。
    - **全站第 7 类正式实付权限（对外出借放款）**：统一走 `assertPaymentExecutionAuthority`——公司对公户由 `finance_staff` 直接办理、`finance_director` 填 2–500 字代办原因 + 登录密码兜底代办；公共现金严格仅限在任 `comprehensive_director` 办理（任何财务角色一律 `403`）。
-   - **坏账核销、跨名合同实付抵扣与同人双向显式互抵把关**：坏账核销仅限 `finance_director`、`finance_staff`、`comprehensive_director` 发起并必经 3–4 岗并联审批；同人双向显式互抵仅限 `finance_director`（密码确认一步生效）与 `finance_staff`（提交进 `pending_review` 待 `finance_director` 复核/退回），冲销仅限 `finance_director` 密码确认；合同实付跨名抵扣对外出借必填跨名扣款依据、选传书面确认单，且**仅限 `finance_director` 本人登录密码二次确认办理**（出纳端拦截不可直接提交跨名抵扣）。
+   - **坏账核销、跨名合同实付抵扣与同人双向显式互抵把关**：坏账核销仅限 `finance_director`、`finance_staff`、`comprehensive_director` 发起并必经 3–4 岗串联审批（挂项目时 `project_manager` 排第 1 棒）；同人双向显式互抵仅限 `finance_director`（密码确认一步生效）与 `finance_staff`（提交进 `pending_review` 待 `finance_director` 复核/退回），冲销仅限 `finance_director` 密码确认；合同实付跨名抵扣对外出借必填跨名扣款依据、选传书面确认单，且**仅限 `finance_director` 本人登录密码二次确认办理**（出纳端拦截不可直接提交跨名抵扣）。
 5. **全站业务草稿可见范围红线（`2026-12-24` 全站收口）**：
    - **默认严格仅创建人/经办人可见（移除 `super_admin` 业务台账草稿豁免）**：全站所有业务台账草稿（含未提交草稿与撤回/退回待修改草稿，覆盖采购、报销、付款、资金计划、资金账户/流转/执行、历史接管、历史费用、对外出借/核销/收款/互抵、预留/争议/清算以及审批风险洞察与私密附件下载）在列表、统计汇总、详情与附件下载全链路严格限制**仅创建人/经办人本人可见**；**彻底移除 `super_admin` 对业务台账草稿的读取豁免**（技术管理员仅限系统配置与日志排障）。注：资金移动（`FundMovement`）因数据库硬触发器强制执行 POL-13C 三人分离（创建人≠提交人≠确认人），仅财务写入岗（`finance_staff`/`finance_director`）为完成跨人提交可见待提交草稿，其余只读高管/会计及 `super_admin` 一律隔离。
    - **老板拍板明确保留的两项业务边界**：
      1. **合同部督办例外**：普通合同草稿（含未提交与退回待修改草稿）与简易已签结算草稿保留 **`contract_director`（合同部主管）** 督办可见，仍不含 `super_admin` 或其他无关角色；
      2. **综合部代填报销边界**：综合部代填的费用报销单在草稿态（提交前）**仅代填经办人（`handledByUserId`）本人可见**（含草稿附件下载），实际报销人不可见；正式提交后，实际报销人（`applicantUserId`）与有权角色按正常审批及查看范围可见。
-6. **合同付款申请发起权限与敏感台账隔离（`2026-12-24`）**：
-   - **8 岗位发起清单（`payment.create`）**：`contract_staff`、`contract_director`、`project_manager`、`comprehensive_director`、`comprehensive_staff`、`material_staff`、`material_director`、`engineering_director`（与 `temporary_contract_advance.create` 对齐，且业务录入字段权限直接复用 `ACTION_REQUIRED_ROLES["payment.create"]`）。普通员工（`employee`）、财务三岗（`finance_staff`/`finance_accountant`/`finance_director`）、预算岗及 `super_admin` 均不可发起合同付款申请。
-   - **项目隔离与台账边界不变**：纯项目级岗位（`project_manager`、`material_staff`、`engineering_director`）严禁跨项目发起付款；公司级岗位（`contract_director`、`material_director`、`comprehensive_director`）按公司级范围办理；双范围岗位（`contract_staff`、`comprehensive_staff`，属 `DUAL_SCOPE_ROLE_KEYS`）按其实际公司级或项目级任职范围办理；新增物资/工程岗不设合同类型限制。`payment_plan.*`（项目资金计划）与 `SENSITIVE_LEDGER_READ_ROLE_KEYS`（`ledger_payment` = `/付款管理`）权限集合保持不变，无敏感台账权限的发起岗（`contract_staff`、`material_staff`、`material_director`、`engineering_director`）通过 `/付款工作台` 发起、管理本人草稿并查看本人已提交的 `/付款管理/:paymentId` 详情，前端按 `ledger_payment` 能力隐藏/替换返回付款台账入口。
+6. **付款工作台 14 岗读取、`/付款工作台/新建` 8 岗发起拆分与敏感台账隔离（`2026-12-24` & `2026-12-30`）**：
+   - **付款工作台 14 岗读取清单（`PAYMENT_WORKBENCH_READ_ROLE_KEYS`）**：「付款工作台」（`/付款工作台`、`GET /payments/workbench-unified`）开放给 `payment.create` 8 个发起岗 ∪ `SENSITIVE_LEDGER_READ_ROLE_KEYS` 10 个敏感台账岗（共 14 岗），用于集中查看与跟进在途/草稿/退回/已作废付款申请。
+   - **`/付款工作台/新建` 8 岗发起拆分（`payment.create`）**：新建/编辑付款申请表单已从 `/付款工作台` 独立拆分至 `/付款工作台/新建`（历史携带 `?draftId=`、`?editPaymentId=`、`?resubmitPaymentId=`、`?contract=`、`?project=` 的深链自动重定向至 `/付款工作台/新建`），严格由 `ACTION_REQUIRED_ROLES["payment.create"]` 授权 **8 个发起岗位**：`contract_staff`、`contract_director`、`project_manager`、`comprehensive_director`、`comprehensive_staff`、`material_staff`、`material_director`、`engineering_director`（与 `temporary_contract_advance.create` 对齐，且业务录入字段权限直接复用 `ACTION_REQUIRED_ROLES["payment.create"]`）。普通员工（`employee`）、财务三岗（`finance_staff`/`finance_accountant`/`finance_director`）、预算岗及 `super_admin` 均不可发起合同付款申请。
+   - **项目隔离与台账边界不变**：纯项目级岗位（`project_manager`、`material_staff`、`engineering_director`）严禁跨项目发起付款；公司级岗位（`contract_director`、`material_director`、`comprehensive_director`）按公司级范围办理；双范围岗位（`contract_staff`、`comprehensive_staff`，属 `DUAL_SCOPE_ROLE_KEYS`）按其实际公司级或项目级任职范围办理；新增物资/工程岗不设合同类型限制。`payment_plan.*`（项目资金计划）与 `SENSITIVE_LEDGER_READ_ROLE_KEYS`（`ledger_payment` = `/付款管理`）权限集合保持不变，无敏感台账权限的 4 个发起岗（`contract_staff`、`material_staff`、`material_director`、`engineering_director`）在 `/付款工作台` 仅见本人发起/参与申请与草稿，并可经 `/付款工作台/新建` 发起申请及查看本人已提交的 `/付款管理/:paymentId` 详情，前端按 `ledger_payment` 能力隐藏/替换返回付款台账入口，绝不暴露合同付款台账数据或导出入口。
 7. **结算台账独立 14 岗只读边界（`2026-12-30` 老板拍板，与付款台账严格拆分）**：
    - **独立拆出 `SETTLEMENT_LEDGER_READ_ROLE_KEYS`（14 岗）**：作为「结算台账」（`/结算台账`、`ledger_settlement`、`GET /contract-relationship-ledger?section=settlements`、`GET /settlements/ledger-cross-counts`）的前后端唯一权限真相源（严禁包含 `super_admin`）：
      - 保留原 10 敏感岗：`chairman`、`general_manager`、`deputy_general_manager`、`finance_director`、`finance_accountant`、`finance_staff`、`comprehensive_director`、`comprehensive_staff`、`project_manager`（所辖项目范围）、`contract_director`；
@@ -75,6 +76,9 @@
        2. **`material_director`（物资部主管）与 `budget_director`（预算部主管）**：按公司级全项目可见范围只读查阅**全部启用项目**结算台账。
    - **纯查账与无 403 深链红线**：新增 4 岗仅获结算台账纯查账查阅边界，不因此自动获得 `/项目经营` 或非授权写操作；对无 `/项目经营` 入口权限的岗位（如 `contract_staff`/`budget_staff`），点击表外/对上结算详情或工作台待办时优先跳可访问入口或在站内弹出只读摘要弹窗，绝不跳转 403 或错跳合同已签补录页。
    - **付款台账边界严格不变**：「合同付款台账」（`/付款管理`、`ledger_payment`、`GET /contract-relationship-ledger?section=payments`）及 `SENSITIVE_LEDGER_READ_ROLE_KEYS` 仍严格维持原 **10 敏感岗**不变。
+8. **财务报表中心与项目内部银行总表 7 岗全局只读红线（`FINANCE_REPORTS_READ_ROLE_KEYS`）**：
+   - 「财务报表中心」（`/财务报表中心`、`GET /finance-reports/*`）与《集团资金池与项目内部银行总表》（`/资金账户/内部银行总表`、`GET /fund-account-internal-bank/*`）前后端共读 `FINANCE_REPORTS_READ_ROLE_KEYS` 唯一真相源，严格仅限 **7 个全局岗位**只读查阅与导出：`chairman`、`general_manager`、`deputy_general_manager`、`finance_director`、`finance_staff`、`finance_accountant`、`comprehensive_director`；
+   - **严禁包含 `super_admin` 与任何纯项目级岗位**，前端侧栏/路由守卫与后端 `@RequireGlobalPositions` 双层拦截。
 
 ---
 

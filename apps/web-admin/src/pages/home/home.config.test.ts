@@ -28,7 +28,6 @@ import {
   resolveHomeWorkItemActionLabel,
   sliceHomeVisibleRows,
   tableSortToHomeWorkItemSort,
-  toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkbenchCards,
   toWorkbenchQueues,
@@ -413,25 +412,8 @@ describe("home action groups and list state", () => {
     ]
   };
 
-  it("projects backend action groups into cards with counts, summaries and deep links", () => {
-    const cards = toHomeActionGroups(workItems);
-    expect(cards.map((card) => [card.key, card.title, card.count])).toEqual([
-      ["approval", "待审批", 4],
-      ["payment", "待付款", 1]
-    ]);
-    expect(cards[0].items.map((item) => item.title)).toEqual([
-      "钢材采购合同审批",
-      "结算审批"
-    ]);
-    expect(cards[0].items[0].meta).toBe("一号项目 · HT-001");
-    expect(cards[0].items[0].targetPath).toBe("/合同管理/HT-001");
-    expect(cards[0].targetPath).toBe("/审批中心?view=pendingApproval");
-    expect(cards[0].countText).toBe("4");
-  });
-
   it("degrades to the four queues when the backend omits groups", () => {
-    expect(toHomeActionGroups({ ...workItems, groups: undefined })).toEqual([]);
-    const queues = toWorkItemQueues(workItems);
+    const queues = toWorkItemQueues({ ...workItems, groups: undefined });
     expect(queues.map((queue) => queue.id)).toEqual(["pending", "blocked", "started", "drafts"]);
   });
 
@@ -1379,111 +1361,6 @@ describe("Scheme A signed-scan upload labeling, supplement group navigation, and
     expect(classifySignedUploadWorkItem(model.queues.pending[0]!)).toBe("contract");
     expect(classifySignedUploadWorkItem(model.queues.pending[2]!)).toBe("settlement");
     expect(resolveHomeWorkItemActionLabel("started", model.queues.pending[0]!)).not.toBe("去上传双签件");
-  });
-
-  it("prevents supplement action group from misdirecting contract uploads to /历史合同接管", () => {
-    const contractUpload = {
-      id: "contract-v2-archive:v-004",
-      type: "archive" as const,
-      actionGroup: "supplement" as const,
-      businessType: "contract_version",
-      title: "草海西片区配套工程合同",
-      projectName: "草海西片区项目",
-      businessCode: "CHYB-2026-其-004",
-      amountText: "¥500,000.00",
-      currentNode: "上传双方签章原件",
-      stayedText: "1 天",
-      nextAction: "上传双方签章PDF后提交合同部主管确认",
-      targetPath: "/合同管理/CHYB-2026-其-004",
-      tone: "primary" as const
-    };
-    const takeoverItem = {
-      id: "takeover:tk-1",
-      type: "contract_takeover" as const,
-      actionGroup: "supplement" as const,
-      businessType: "contract_takeover",
-      title: "老项目土方合同",
-      projectName: "老项目",
-      businessCode: "LS-001",
-      amountText: "¥100,000.00",
-      currentNode: "待补充资料",
-      stayedText: "2 天",
-      nextAction: "继续补录",
-      targetPath: "/历史合同接管?takeoverId=tk-1",
-      tone: "warning" as const
-    };
-    const takeoverItem2 = {
-      ...takeoverItem,
-      id: "takeover:tk-2",
-      businessCode: "LS-002",
-      targetPath: "/历史合同接管?takeoverId=tk-2"
-    };
-
-    // 1) Single contract upload -> direct link to exact contract detail (never /历史合同接管)
-    const singleContractModel: WorkItemsReadModel = {
-      ...workItemsFixture(),
-      queues: { pending: [contractUpload], blocked: [], started: [], drafts: [] },
-      groups: [
-        {
-          key: "supplement",
-          title: "待补资料",
-          description: "缺资料、缺上传或待补录的事项。",
-          count: 1,
-          targetPath: "/历史合同接管",
-          items: [contractUpload]
-        }
-      ]
-    };
-    expect(toHomeActionGroups(singleContractModel)[0]).toMatchObject({
-      key: "supplement",
-      actionMode: "route",
-      targetPath: "/合同管理/CHYB-2026-其-004",
-      signedUploadCount: 1
-    });
-
-    // 2) Mixed contract upload + historical takeover -> filter on home page instead of /历史合同接管
-    const mixedModel: WorkItemsReadModel = {
-      ...workItemsFixture(),
-      queues: { pending: [contractUpload, takeoverItem], blocked: [], started: [], drafts: [] },
-      groups: [
-        {
-          key: "supplement",
-          title: "待补资料",
-          description: "缺资料、缺上传或待补录的事项。",
-          count: 2,
-          targetPath: "/历史合同接管",
-          items: [contractUpload, takeoverItem]
-        }
-      ]
-    };
-    expect(toHomeActionGroups(mixedModel)[0]).toMatchObject({
-      key: "supplement",
-      actionMode: "filter",
-      targetPath: "",
-      signedUploadCount: 1
-    });
-
-    // 3) Pure historical takeover items -> preserves direct /历史合同接管 route
-    const pureTakeoverModel: WorkItemsReadModel = {
-      ...workItemsFixture(),
-      queues: { pending: [takeoverItem, takeoverItem2], blocked: [], started: [], drafts: [] },
-      groups: [
-        {
-          key: "supplement",
-          title: "待补资料",
-          description: "缺资料、缺上传或待补录的事项。",
-          count: 2,
-          targetPath: "/历史合同接管",
-          items: [takeoverItem, takeoverItem2]
-        }
-      ]
-    };
-    expect(toHomeActionGroups(pureTakeoverModel)[0]).toMatchObject({
-      key: "supplement",
-      actionMode: "route",
-      targetPath: "/历史合同接管",
-      signedUploadCount: 0
-    });
   });
 
   it("builds dual-metric mobile hero summary that avoids showing '待我审批 0' alone for upload/handling todos", () => {

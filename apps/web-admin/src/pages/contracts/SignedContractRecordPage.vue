@@ -113,12 +113,12 @@
         @change="handleTypeChange"
       >
         <t-tab-panel
-          v-if="!isSelfOperatedProject"
+          v-if="showAffiliateTabs"
           value="outside"
           :label="isCompact ? '表外合同补录' : '表外合同补录（施工企业 ↔ 下游）'"
         />
         <t-tab-panel
-          v-if="!isSelfOperatedProject"
+          v-if="showAffiliateTabs"
           value="upward"
           :label="isCompact ? '对上合同补录' : '对上合同补录（施工企业 ↔ 我方）'"
         />
@@ -135,7 +135,7 @@
         <t-alert
           theme="warning"
           title="请先选择所属项目"
-          message="选择所属项目后，即可在本页直接办理该项目的表外合同补录、对上合同补录或业主主合同与补充协议登记。"
+          :message="showAffiliateTabs ? '选择所属项目后，即可在本页直接办理该项目的表外合同补录、对上合同补录或业主主合同与补充协议登记。' : '选择所属项目后，即可在本页查看该项目的业主主合同与补充协议记录。'"
         />
       </div>
 
@@ -144,7 +144,7 @@
         class="signed-record-content"
       >
         <AffiliateBusinessLedgerPanel
-          v-if="activeType === 'outside' && !isSelfOperatedProject"
+          v-if="activeType === 'outside' && showAffiliateTabs"
           :key="`outside:${selectedProjectId}`"
           :project-id="selectedProjectId"
           contracts-only
@@ -155,7 +155,7 @@
           @select-progress="handleSelectProgress"
         />
         <AffiliateCompanyContractPanel
-          v-else-if="activeType === 'upward' && !isSelfOperatedProject"
+          v-else-if="activeType === 'upward' && showAffiliateTabs"
           :key="`upward:${selectedProjectId}`"
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'upward'"
@@ -205,7 +205,12 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from "vue";
-import { canPerform, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  hasNavigationEntryAccess,
+  PROJECT_OVERVIEW_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -246,10 +251,24 @@ const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport();
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
+const AFFILIATE_SIGNED_RECORD_READ_ROLES = new Set<string>([
+  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  "contract_staff"
+]);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
+
 const actorRoles = computed(() => [
   ...(auth?.user?.roleKeys ?? []),
   ...(auth?.user?.globalRoleKeys ?? [])
 ]);
+const canAccessAffiliateTabs = computed(() =>
+  !auth?.user ||
+  actorRoles.value.some((role) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(role))
+);
+const canReadOperatingProfile = computed(() =>
+  !auth?.user ||
+  actorRoles.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
+);
 const canCreateContract = computed(() =>
   !auth?.user || canPerform("contract.create", actorRoles.value)
 );
@@ -289,7 +308,9 @@ function resolveProgressBusinessType(
   return "affiliate_contract";
 }
 
-const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
+const activeType = ref<SignedRecordType>(
+  canAccessAffiliateTabs.value ? normalizeType(route.query.type) : "owner"
+);
 const selectedProjectId = ref(queryText(route.query.projectId));
 const progressPanelWrapRef = ref<HTMLElement | null>(null);
 const progressRefreshSeq = ref(0);
@@ -305,8 +326,12 @@ const panelCreateCapability = reactive<
   upward: { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" },
   owner: { canCreate: false, disabledReason: "正在读取该项目业主主合同登记权限，请稍候" }
 });
+const isSelfOperatedProject = ref(false);
+const showAffiliateTabs = computed(() =>
+  canAccessAffiliateTabs.value && !isSelfOperatedProject.value
+);
 const effectiveActiveType = computed<SignedRecordType>(() =>
-  isSelfOperatedProject.value ? "owner" : activeType.value
+  showAffiliateTabs.value ? activeType.value : "owner"
 );
 const activeCreateCapability = computed(
   () => panelCreateCapability[effectiveActiveType.value]
@@ -388,17 +413,18 @@ function clearSelectedProgress() {
   deepLinkRecord.value = null;
 }
 const autoOpenTab = ref<SignedRecordType | "">(
-  route.query.autoOpen === "1" ? normalizeType(route.query.type) : ""
+  route.query.autoOpen === "1"
+    ? (canAccessAffiliateTabs.value ? normalizeType(route.query.type) : "owner")
+    : ""
 );
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const projectsLoading = ref(false);
 const projectsError = ref("");
-const isSelfOperatedProject = ref(false);
 let projectProfileSeq = 0;
 
 async function syncProjectContractingMode(projectId: string) {
   const seq = ++projectProfileSeq;
-  if (!projectId) {
+  if (!projectId || !canReadOperatingProfile.value) {
     isSelfOperatedProject.value = false;
     return;
   }
@@ -407,7 +433,7 @@ async function syncProjectContractingMode(projectId: string) {
     if (seq !== projectProfileSeq) return;
     const selfOperated = resolveProjectContractingMode(profile) === "self_operated";
     isSelfOperatedProject.value = selfOperated;
-    if (selfOperated && activeType.value !== "owner") {
+    if ((selfOperated || !canAccessAffiliateTabs.value) && activeType.value !== "owner") {
       activeType.value = "owner";
       if (deepLinkRecord.value && deepLinkRecord.value.type !== "owner") {
         deepLinkRecord.value = null;
@@ -473,7 +499,7 @@ function handleProjectChange() {
 
 function handleTypeChange(value: string | number) {
   const next = normalizeType(String(value));
-  const effective = isSelfOperatedProject.value ? "owner" : next;
+  const effective = showAffiliateTabs.value ? next : "owner";
   if (deepLinkRecord.value && deepLinkRecord.value.type !== effective) {
     deepLinkRecord.value = null;
   }
@@ -482,6 +508,20 @@ function handleTypeChange(value: string | number) {
   autoOpenTab.value = "";
   syncQuery();
 }
+
+watch(
+  canAccessAffiliateTabs,
+  (allowed) => {
+    if (!allowed && activeType.value !== "owner") {
+      activeType.value = "owner";
+      if (deepLinkRecord.value && deepLinkRecord.value.type !== "owner") {
+        deepLinkRecord.value = null;
+      }
+      autoOpenTab.value = "";
+    }
+  },
+  { immediate: true }
+);
 
 watch(
   selectedProjectId,
@@ -504,7 +544,7 @@ watch(
   ] as const,
   ([nextType, nextProjectId, nextRecordId, nextBusinessId, nextFactId, nextBusinessType, nextRecordKind]) => {
     const normalized = normalizeType(nextType);
-    const effective = isSelfOperatedProject.value ? "owner" : normalized;
+    const effective = showAffiliateTabs.value ? normalized : "owner";
     if (activeType.value !== effective) {
       activeType.value = effective;
     }

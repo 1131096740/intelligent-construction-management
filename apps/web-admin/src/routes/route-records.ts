@@ -925,7 +925,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "线下已付补录/新建",
         component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
           title: "补录线下已审批已付款单据",
           activeNavigationPath: "/费用与报销工作台"
         }
@@ -934,7 +934,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "线下已付补录/:id/修改",
         component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
           title: "修改线下已付补录单",
           activeNavigationPath: "/费用与报销工作台"
         }
@@ -943,7 +943,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "线下已付补录/:id",
         component: () => import("../pages/funds/OfflinePaidBackfillDetailPage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredRoleKeys: [
+          requiredGlobalRoleKeys: [
             "comprehensive_director",
             "finance_staff",
             "finance_accountant",

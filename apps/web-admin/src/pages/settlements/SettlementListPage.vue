@@ -909,12 +909,6 @@ const stageSummaryPills = computed(() => {
       active: activeTab.value === "in_progress" && serverFilters.stage === "legacy_in_progress"
     });
   }
-  pills.push({
-    key: "returned_for_revision",
-    label: "退回待修改",
-    count: stageCounts.value.returned_for_revision,
-    active: activeTab.value === "returned_for_revision"
-  });
   return pills;
 });
 
