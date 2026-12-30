@@ -391,10 +391,33 @@ export class PaymentPlanService {
         : Promise.resolve(new Map())
     ]);
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
+    const distinctProjectIds = [...new Set(pageRows.map((r) => r.projectId))];
+    const roleKeysByProjectId = new Map<string, readonly RoleKey[]>();
+    if (
+      distinctProjectIds.length > 0 &&
+      typeof this.projectVisibility?.effectiveRoleKeys === "function"
+    ) {
+      const roleEntries = await Promise.all(
+        distinctProjectIds.map(async (pid) => [
+          pid,
+          await this.projectVisibility.effectiveRoleKeys(actorUserId, pid)
+        ] as const)
+      );
+      for (const [pid, roles] of roleEntries) {
+        roleKeysByProjectId.set(pid, roles);
+      }
+    }
 
     const items: PaymentPlanSummary[] = pageRows.map((row) => {
       const creatorName = userNameById.get(row.createdByUserId) ?? "";
-      const summary = this.toPlanSummary(row, row.project.name, creatorName);
+      const projectRoles = roleKeysByProjectId.get(row.projectId) ?? [];
+      const canEdit =
+        isPaymentPlanEditableStatus(row.status) &&
+        canPerform("payment_plan.create", projectRoles);
+      const summary: PaymentPlanSummary = {
+        ...this.toPlanSummary(row, row.project.name, creatorName),
+        availableActions: { canEdit }
+      };
       if (row.status === "in_approval" || row.status === "approval_pending") {
         const approval = activeApprovals.get(row.id);
         if (approval) {
@@ -443,7 +466,8 @@ export class PaymentPlanService {
                 code: true,
                 status: true,
                 paidAmountCents: true,
-                remainingWithdrawnCents: true
+                remainingWithdrawnCents: true,
+                remainingVoidedAt: true
               }
             }
           }
@@ -2723,6 +2747,7 @@ export class PaymentPlanService {
             status: string;
             paidAmountCents: bigint;
             remainingWithdrawnCents: bigint | null;
+            remainingVoidedAt?: Date | null;
           } | null;
         }
       >;
@@ -2865,8 +2890,12 @@ export class PaymentPlanService {
       paymentRequestCode: item.paymentRequest?.code ?? null,
       paymentRequestStatus: (item.paymentRequest?.status ?? null) as PaymentRequestStatus | null,
       paidAmountCents: item.paymentRequest ? item.paymentRequest.paidAmountCents.toString() : null,
-      remainingWithdrawnCents: item.paymentRequest?.remainingWithdrawnCents
-        ? item.paymentRequest.remainingWithdrawnCents.toString()
+      remainingWithdrawnCents:
+        item.paymentRequest?.remainingWithdrawnCents != null
+          ? item.paymentRequest.remainingWithdrawnCents.toString()
+          : null,
+      remainingVoidedAt: item.paymentRequest?.remainingVoidedAt
+        ? item.paymentRequest.remainingVoidedAt.toISOString()
         : null,
       lastPaymentRequestId: item.lastPaymentRequestId,
       maxPayableCents: maxPayableByItemId.get(item.id) ?? null

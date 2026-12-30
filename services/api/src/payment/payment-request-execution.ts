@@ -7,6 +7,10 @@ import {
   type PreparedOutboundLoanOffset
 } from "./payment-outbound-loan-offset";
 import { parseOptionalAttachedBankFeeCents } from "../fund-account/bank-fee-attached-helpers";
+import {
+  settlementStatusForNetPaid,
+  type SettlementNetPaidStatus
+} from "./payment-financial-facts";
 import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
@@ -654,7 +658,7 @@ export async function executePayment(
           }
         | null = null;
       let newSettlementPaidAmountCents: bigint | null = null;
-      let newSettlementStatus: "paid" | "partially_paid" | null = null;
+      let newSettlementStatus: SettlementNetPaidStatus | null = null;
 
       if (payment.settlementId) {
         await lockSettlementForPaymentExecution(tx, payment.settlementId);
@@ -697,10 +701,11 @@ export async function executePayment(
         }
 
         newSettlementPaidAmountCents = settlement.paidAmountCents + amountCents;
-        newSettlementStatus =
-          newSettlementPaidAmountCents >= settlement.payableAmountCents
-            ? "paid"
-            : "partially_paid";
+        newSettlementStatus = settlementStatusForNetPaid(
+          newSettlementPaidAmountCents,
+          settlement.payableAmountCents,
+          proxyPaidCents + contractDueAllocatedCents
+        );
       }
 
       let preparedOffset: PreparedOutboundLoanOffset | null = null;

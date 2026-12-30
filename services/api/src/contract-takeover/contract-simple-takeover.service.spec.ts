@@ -935,9 +935,29 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(txOtherOk.settlement.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          status: "partially_paid",
           amountCents: 2_000_000n,
           payableAmountCents: 2_000_000n,
           paidAmountCents: 1_500_000n
+        })
+      })
+    );
+
+    // P1-B: 0-paid opening settlement stays "effective"
+    const txZeroPaid = makeApproveTx({
+      contractTypeKey: "material_purchase",
+      amountYuan: 100000,
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 0
+    });
+    const { service: svcZeroPaid } = await buildService(txZeroPaid);
+    await svcZeroPaid.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
+    expect(txZeroPaid.settlement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "effective",
+          payableAmountCents: 2_000_000n,
+          paidAmountCents: 0n
         })
       })
     );
@@ -956,6 +976,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(tx.settlement.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          status: "paid",
           amountCents: 2_000_000n,
           payableAmountCents: 2_000_000n,
           paidAmountCents: 2_000_000n

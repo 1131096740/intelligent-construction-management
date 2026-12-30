@@ -196,6 +196,13 @@ const hasActiveFilters = computed(
     )
 );
 
+function canEditPlanRow(row: PaymentPlanListItemWithHandlers): boolean {
+  if (typeof row.availableActions?.canEdit === "boolean") {
+    return row.availableActions.canEdit;
+  }
+  return isPaymentPlanEditableStatus(row.status) && canCreate.value;
+}
+
 const mobileCards = computed<BusinessMobileCard[]>(() =>
   items.value.map((row) => ({
     id: row.id,
@@ -220,7 +227,7 @@ const mobileCards = computed<BusinessMobileCard[]>(() =>
       { label: "编制人", value: row.createdByUserName || "—" },
       { label: "更新时间", value: formatBeijingDateTime(row.updatedAt) }
     ],
-    nextAction: isPaymentPlanEditableStatus(row.status) ? "查看/继续编辑" : "查看详情",
+    nextAction: canEditPlanRow(row) ? "查看/继续编辑" : "查看详情",
     to: `/项目资金计划/${encodeURIComponent(row.id)}`
   }))
 );
@@ -479,7 +486,7 @@ onMounted(() => {
                   label="查看详情"
                 />
                 <JgBusinessRecordLink
-                  v-if="isPaymentPlanEditableStatus(row.status)"
+                  v-if="canEditPlanRow(row)"
                   :to="`/项目资金计划/${encodeURIComponent(row.id)}/编辑`"
                   label="继续编辑"
                 />

@@ -133,7 +133,7 @@ export function buildPaymentDetailHeader(
     : paymentStatus;
   const nextStep = pickMetaItem(meta, "下一步动作");
   const metaOwner = pickMetaItem(meta, "责任部门");
-  const isTerminalPaidOrEnded = /^(?:已付款|已实付|已完成|已结束|已作废|已放弃)$/u.test(
+  const isTerminalPaidOrEnded = /^(?:已付款|已实付|已完成|已结束|已作废|已放弃|已整单作废|已按实结清|余款已撤回)/u.test(
     visibleStatus.value.trim()
   );
   const completedStep = isTerminalPaidOrEnded

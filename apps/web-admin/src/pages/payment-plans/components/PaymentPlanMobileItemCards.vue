@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { PaymentPlanItemDetail } from "@jiangkong/shared-domain";
+import type { PaymentPlanItemDetail, PaymentPlanStatus } from "@jiangkong/shared-domain";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgMobileRecordCard, {
   type JgMobileRecordFact
 } from "../../../components/JgMobileRecordCard.vue";
 import {
+  formatPaymentPlanChildStatusLabel,
   formatPlanMoney,
+  isPaymentPlanDetailItemOverMax,
   paymentPlanSourceLabel,
   safeBigInt
 } from "../payment-plan.helpers";
@@ -15,6 +17,7 @@ const props = defineProps<{
   items: readonly PaymentPlanItemDetail[];
   subjectType: "our_company" | "affiliate";
   projectId: string;
+  planStatus?: PaymentPlanStatus | string | null;
 }>();
 
 const expandedIds = ref<Set<string>>(new Set());
@@ -30,34 +33,15 @@ function toggleExpanded(id: string) {
 }
 
 function isOverMaxPayable(item: PaymentPlanItemDetail): boolean {
-  if (item.maxPayableCents === null || item.maxPayableCents === undefined) return false;
-  return safeBigInt(item.requestedAmountCents) > safeBigInt(item.maxPayableCents);
-}
-
-function paymentStatusLabel(status: string | null): string {
-  switch (status) {
-    case "approval_pending":
-      return "审批中";
-    case "approved_pending_payment":
-      return "已批待付";
-    case "partially_paid":
-      return "部分实付";
-    case "paid":
-      return "已付清";
-    case "rejected":
-      return "已驳回";
-    case "withdrawn":
-      return "已撤回";
-    default:
-      return "待提交";
-  }
+  return isPaymentPlanDetailItemOverMax(item, props.planStatus);
 }
 
 function buildItemFacts(item: PaymentPlanItemDetail): JgMobileRecordFact[] {
   const hasPaidAmount = Boolean(item.paidAmountCents && safeBigInt(item.paidAmountCents) > 0n);
+  const statusLabel = formatPaymentPlanChildStatusLabel(item);
   const progressText = hasPaidAmount
-    ? `${paymentStatusLabel(item.paymentRequestStatus)} · 已付 ${formatPlanMoney(item.paidAmountCents)}`
-    : paymentStatusLabel(item.paymentRequestStatus);
+    ? `${statusLabel} · 已付 ${formatPlanMoney(item.paidAmountCents)}`
+    : statusLabel;
 
   return [
     {
@@ -149,7 +133,7 @@ function buildItemFacts(item: PaymentPlanItemDetail): JgMobileRecordFact[] {
             <strong>备注：</strong>{{ item.remark }}
           </p>
           <p v-if="item.remainingWithdrawnCents && safeBigInt(item.remainingWithdrawnCents) > 0n">
-            <strong>已撤回未付余款：</strong>{{ formatPlanMoney(item.remainingWithdrawnCents) }}
+            <strong>{{ item.remainingVoidedAt ? "已作废未付余款：" : "已撤回未付余款：" }}</strong>{{ formatPlanMoney(item.remainingWithdrawnCents) }}
           </p>
 
           <div class="plan-mobile-card__links">

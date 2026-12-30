@@ -12,6 +12,8 @@ import {
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "../payment/contract-takeover-balance";
+import { settlementStatusForNetPaid } from "../payment/payment-financial-facts";
+import { sumContractDueAllocatedCentsForSettlement } from "../payment/payment-request-capacity";
 import {
   calculateContractDuePaymentCapacityBigInt,
   calculateSettlementPaymentCapacityBigInt,
@@ -199,6 +201,13 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
 
     let linkedContractId = requestedContractId ?? null;
     let linkedSettlementId = requestedSettlementId ?? null;
+    let linkedSettlementSync: {
+      id: string;
+      status: string;
+      payableAmountCents: bigint;
+      paidAmountCents: bigint;
+      existingProxyPaidCents: bigint;
+    } | null = null;
     let contractDueCapacityChecked = false;
     let affiliatePaymentSubject = {
       assignmentId: currentAffiliate.assignmentId,
@@ -271,6 +280,7 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
         },
         select: {
           id: true,
+          status: true,
           payableAmountCents: true,
           paidAmountCents: true
         }
@@ -294,7 +304,8 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
             status: true,
             requestedAmountCents: true,
             approvedAmountCents: true,
-            paidAmountCents: true
+            paidAmountCents: true,
+            remainingWithdrawnCents: true
           }
         })
       ]);
@@ -316,6 +327,14 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
           )} 元`
         );
       }
+
+      linkedSettlementSync = {
+        id: lockedSettlement.id,
+        status: lockedSettlement.status,
+        payableAmountCents: lockedSettlement.payableAmountCents,
+        paidAmountCents: lockedSettlement.paidAmountCents,
+        existingProxyPaidCents: proxyPaidCents
+      };
     }
 
     if (linkedContractId && !contractDueCapacityChecked) {
@@ -342,6 +361,24 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
         settlementId: linkedSettlementId
       }
     });
+
+    if (linkedSettlementSync && typeof tx.settlement?.update === "function") {
+      const contractDueAllocatedCents = await sumContractDueAllocatedCentsForSettlement(
+        tx,
+        linkedSettlementSync.id
+      );
+      const nextSettlementStatus = settlementStatusForNetPaid(
+        linkedSettlementSync.paidAmountCents,
+        linkedSettlementSync.payableAmountCents,
+        linkedSettlementSync.existingProxyPaidCents + amountCents + contractDueAllocatedCents
+      );
+      if (nextSettlementStatus !== linkedSettlementSync.status) {
+        await tx.settlement.update({
+          where: { id: linkedSettlementSync.id },
+          data: { status: nextSettlementStatus }
+        });
+      }
+    }
 
     await deps.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
       tx,
@@ -634,7 +671,8 @@ async function assertContractDueProxyPaymentCapacity(
         status: true,
         requestedAmountCents: true,
         approvedAmountCents: true,
-        paidAmountCents: true
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
       }
     }),
     tx.paymentRequest.findMany({
@@ -649,7 +687,8 @@ async function assertContractDueProxyPaymentCapacity(
         status: true,
         requestedAmountCents: true,
         approvedAmountCents: true,
-        paidAmountCents: true
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
       }
     }),
     tx.projectProxyPayment.findMany({

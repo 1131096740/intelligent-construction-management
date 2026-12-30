@@ -1083,4 +1083,375 @@ describe("PaymentPlanCandidateService (P0-04)", () => {
       })
     );
   });
+
+  it("P1-A & P1-B: deducts advanceOutsidePaidTotalCents + historicalProxyPaidCents when opening takeover has no signed settlements, aligns convertedTempAdvance/proxy/historicalOutstanding/maxPayableBySourceType, and zeroes short-closed after refund", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-jgxm-001",
+          name: "JGXM-001",
+          contractingMode: "external_construction_enterprise"
+        })
+      },
+      companyEntity: {
+        findMany: jest.fn().mockResolvedValue([{ id: "co-1", name: "我方公司", isActive: true }])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-lao-005",
+            code: "劳-005",
+            name: "劳务期初超结算预付合同",
+            contractTypeKey: "labor_subcontract",
+            counterparty: "劳务班组"
+          },
+          {
+            id: "c-v2-align",
+            code: "HT-ALIGN-V2",
+            name: "升版对齐合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "材料商"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-lao-1",
+            contractId: "c-lao-005",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            amountCents: 0n,
+            amountYuan: new Prisma.Decimal("500000.0000"),
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            draftData: { simpleTakeover: { entry: "simple_takeover" } },
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "cv-align-v2",
+            contractId: "c-v2-align",
+            versionNo: 2,
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            amountCents: 0n,
+            amountYuan: new Prisma.Decimal("10000.0000"),
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            draftData: {},
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ss-align-1",
+            contractId: "c-v2-align",
+            number: "JS-ALIGN-1",
+            amountYuan: new Prisma.Decimal("3000.0000"),
+            retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+            retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+            payableAmountYuan: new Prisma.Decimal("3000.0000"),
+            confirmationNo: 1n,
+            reviewedAt: new Date("2026-10-01T00:00:00Z")
+          }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          // c-lao-005 opening settlement: 200,000 settled, 200,000 paid; excess advance 52,740.15 + historicalProxy 10,000.00!
+          {
+            id: "s-lao-open",
+            code: "HT-OPEN-lao-005",
+            contractId: "c-lao-005",
+            status: "paid",
+            amountCents: 20_000_000n,
+            payableAmountCents: 20_000_000n,
+            paidAmountCents: 20_000_000n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-lao-005",
+            updatedAt: new Date("2026-08-01T00:00:00Z")
+          },
+          {
+            id: "s-align-ord",
+            code: "JS-ORD-ALIGN",
+            contractId: "c-v2-align",
+            status: "effective",
+            amountCents: 100_000n,
+            payableAmountCents: 100_000n,
+            paidAmountCents: 0n,
+            sourceType: "system",
+            sourceTakeoverId: null,
+            updatedAt: new Date("2026-09-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          // Short-closed request AFTER refund on c-lao-005 (approved 100k, withdrawn 60k, then refunded from 40k -> 30k): MUST occupy 0n!
+          {
+            contractId: "c-lao-005",
+            settlementId: null,
+            paymentSubjectType: "our_company",
+            status: "partially_paid",
+            sourceType: "contract_advance",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 30_000n,
+            remainingWithdrawnCents: 60_000n,
+            remainingVoidedAt: new Date("2026-12-10T00:00:00Z")
+          }
+        ])
+      },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-lao-005",
+            contractVersionId: "cv-lao-1",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            lifecycleStatus: "active",
+            historicalSettledCents: 20_000_000n,
+            historicalPaidCents: 20_000_000n,
+            historicalProxyPaidCents: 1_000_000n,
+            historicalAdvancePaidCents: 5_274_015n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          },
+          {
+            contractId: "c-v2-align",
+            contractVersionId: "cv-align-v1", // v1 takeover while effective version is v2!
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            lifecycleStatus: "active",
+            historicalSettledCents: 500_000n,
+            historicalPaidCents: 200_000n,
+            historicalProxyPaidCents: 10_000n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 40_000n,
+            historicalRetentionReleasedCents: 10_000n,
+            historicalApprovalPendingPaymentCents: 15_000n,
+            historicalApprovedPendingPaymentCents: 5_000n,
+            otherConfirmedOccupancyCents: 10_000n
+          }
+        ])
+      },
+      projectProxyPayment: {
+        findMany: jest.fn(async ({ where }: { where: { contractId?: unknown } }) => {
+          if (where.contractId) {
+            return [{ contractId: "c-v2-align", settlementId: null, amountCents: 25_000n }];
+          }
+          return [];
+        })
+      },
+      contractProxyExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            entryKind: "payment",
+            amountCents: 35_000n,
+            sourceRef: "settlement:s-align-ord",
+            frozenSource: {},
+            paymentRequestId: null
+          }
+        ])
+      },
+      paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([{ contractId: "c-v2-align", amountCents: 60_000n }])
+      },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new PaymentPlanCandidateService(
+      { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(tx)) } as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+      {
+        listActivePayerAccounts: jest.fn().mockResolvedValue([]),
+        computeBalancePreviewInTx: jest.fn().mockResolvedValue({
+          balanceVisibility: "full",
+          accountBalances: [],
+          affiliateFunds: null
+        })
+      } as never
+    );
+
+    const res = await service.getProjectCandidates({
+      projectId: "proj-jgxm-001",
+      actorUserId: "u-fd"
+    });
+
+    const lao = res.ourCompanyCandidates.find((c) => c.contractId === "c-lao-005")!;
+    // paid = opening(20,000,000) + nonSettlementPaid(30,000) + historicalProxy(1,000,000) + advanceOutside(5,274,015) = 26,304,015
+    expect(lao.paidAmountCents).toBe("26304015");
+    // Short-closed request after refund occupies 0!
+    expect(lao.inTransitAmountCents).toBe("0");
+    // Settlement remaining is 0, while contract_advance has 50,000,000 - 26,304,015 = 23,695,985!
+    expect(lao.defaultSourceType).toBe("settlement");
+    expect(lao.maxPayableCents).toBe("0");
+    expect(lao.maxPayableBySourceType).toEqual({
+      settlement: "0",
+      contract_advance: "23695985"
+    });
+
+    // c-v2-align aligns 100% with computePaymentPlanDetailMaxPayableMap:
+    // payable = 500k + 100k + 300k = 900k; paid = 210k + 60k(tempAdv) + 25k(legacyProxy) + 35k(unlinkedProxy) = 330k;
+    // historicalOutstanding = 30k(retention) + 30k(in-transit) = 60k => maxPayable = 510k!
+    const aligned = res.ourCompanyCandidates.find((c) => c.contractId === "c-v2-align")!;
+    expect(aligned.paidAmountCents).toBe("330000");
+    expect(aligned.maxPayableCents).toBe("510000");
+    expect(aligned.maxPayableBySourceType).toEqual({
+      signed_settlement: "510000",
+      contract_advance: "640000" // 1,000k - 330k - 30k(historicalInTransit) = 640k
+    });
+  });
+
+  it("P1-B: PaymentPlanBalanceService includes approved pending TemporaryContractAdvance and deducts simple-takeover historical affiliate opening paid from retainedFundsCents", async () => {
+    const { PaymentPlanBalanceService } = await import("./payment-plan-balance.service");
+    const tx = {
+      companyEntity: {
+        findMany: jest.fn().mockResolvedValue([{ id: "co-1", name: "总公司", isActive: true }])
+      },
+      registeredFundAccount: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlanItem: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredPrincipalReturnApplication: { findMany: jest.fn().mockResolvedValue([]) },
+      outboundLoan: {
+        findMany: jest.fn().mockResolvedValue([
+          // Short-closed portion (voidedRemainingYuan = 40) deducted from remaining
+          {
+            scopeKey: "company:co-1",
+            fundingChannel: "company",
+            preferredFundingChannel: "company",
+            companyEntityId: "co-1",
+            amountYuan: new Prisma.Decimal("100.00"),
+            disbursedYuan: new Prisma.Decimal("30.00"),
+            voidedRemainingYuan: new Prisma.Decimal("40.00")
+          }
+        ])
+      },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            payerCompanyEntityId: "co-1",
+            requestedAmountCents: 200_000n,
+            approvedAmountCents: 180_000n,
+            paidAmountCents: 50_000n,
+            voidedRemainingAmountCents: 30_000n
+          }
+        ])
+      },
+      projectAffiliateContractFact: {
+        findFirst: jest.fn().mockResolvedValue({ affiliateNameSnapshot: "挂靠施工企业" })
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-aff-open", code: "BW-1", name: "表外接管", counterparty: "分包甲" },
+          { id: "c-up-open", code: "DS-1", name: "对上接管", counterparty: "总公司" }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-aff",
+            contractId: "c-aff-open",
+            contractVersionId: "cv-aff",
+            takeoverLevel: "A",
+            activatedAt: new Date("2026-08-01T00:00:00Z"),
+            confirmedAt: new Date("2026-08-01T00:00:00Z"),
+            historicalPaidCents: 2_036_000_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n
+          },
+          {
+            id: "tk-up",
+            contractId: "c-up-open",
+            contractVersionId: "cv-up",
+            takeoverLevel: "A",
+            activatedAt: new Date("2026-08-02T00:00:00Z"),
+            confirmedAt: new Date("2026-08-02T00:00:00Z"),
+            historicalPaidCents: 269_000_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-aff",
+            status: "effective",
+            signingSubjectType: "affiliate",
+            companyEntityNameSnapshot: null,
+            affiliateNameSnapshot: "挂靠施工企业",
+            draftData: { simpleTakeover: { entry: "simple_takeover" } }
+          },
+          {
+            id: "cv-up",
+            status: "effective",
+            signingSubjectType: "upward",
+            companyEntityNameSnapshot: "总公司",
+            affiliateNameSnapshot: "挂靠施工企业",
+            draftData: { simpleTakeover: { entry: "simple_takeover", relationship: "upward" } }
+          }
+        ])
+      }
+    };
+    const operatingProjection = {
+      readProjectInTransaction: jest.fn().mockResolvedValue({
+        aggregate: {
+          actualFunds: { constructionEnterpriseFundsCents: "5328000000" },
+          restrictions: {
+            constructionEnterpriseFrozenFundsCents: "0",
+            necessaryExpenseReserveCents: "0",
+            projectDisputedFundsCents: "0"
+          },
+          evidence: { gapFactCount: 0 },
+          integrity: { notices: [] }
+        }
+      })
+    };
+
+    const balanceService = new PaymentPlanBalanceService({} as never, operatingProjection as never);
+    const preview = await balanceService.computeBalancePreviewInTx(tx as never, {
+      projectId: "proj-jgxm-001",
+      actorUserId: "u-fd",
+      visibility: "full",
+      contractingMode: "external_construction_enterprise"
+    });
+
+    // Pending for co-1 = outboundLoan(100 - 30 - 40 = 3,000 cents) + tempAdvance(180,000 - 50,000 - 30,000 = 100,000 cents) = 103,000 cents
+    const co1 = preview.accountBalances?.find((a) => a.scopeKey === "company:co-1");
+    expect(co1?.existingApprovedPendingCents).toBe("103000");
+    expect(co1?.caliberNote).toContain("暂付款");
+
+    // Affiliate retainedFunds = 5,328,000,000 - (2,036,000,000 + 269,000,000) = 3,023,000,000
+    expect(preview.affiliateFunds?.retainedFundsCents).toBe("3023000000");
+  });
 });

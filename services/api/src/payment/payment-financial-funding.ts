@@ -580,7 +580,7 @@ export async function planExecutionLinkedLiabilityReduction(
             originalInterEntityRelationshipId: rootProxy.id,
             status: { in: ["submitted", "approved", "completed"] }
           },
-          select: { id: true, amountCents: true }
+          select: { id: true, amountCents: true, voidedRemainingAmountCents: true }
         });
         if (activeTransfers.length > 0) {
           const returnedEvents =
@@ -602,7 +602,9 @@ export async function planExecutionLinkedLiabilityReduction(
           }
           for (const t of activeTransfers) {
             const ret = returnedByTransfer.get(t.id) ?? 0n;
-            reservedOrRepaidTransferCents += t.amountCents > ret ? t.amountCents - ret : 0n;
+            const voided = t.voidedRemainingAmountCents ?? 0n;
+            const effective = t.amountCents - ret - voided;
+            if (effective > 0n) reservedOrRepaidTransferCents += effective;
           }
         }
       }

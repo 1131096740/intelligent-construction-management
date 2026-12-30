@@ -33,6 +33,14 @@ describe("payment financial facts", () => {
     expect(settlementStatusForNetPaid(1000n, 1000n)).toBe("paid");
   });
 
+  it("accounts for extraCoveredCents (proxy payment / contract_due allocation) when resolving settlement status", () => {
+    expect(settlementStatusForNetPaid(600n, 1000n, 400n)).toBe("paid");
+    expect(settlementStatusForNetPaid(0n, 1000n, 1000n)).toBe("paid");
+    expect(settlementStatusForNetPaid(0n, 1000n, 400n)).toBe("partially_paid");
+    expect(settlementStatusForNetPaid(300n, 1000n, 400n)).toBe("partially_paid");
+    expect(settlementStatusForNetPaid(0n, 1000n, 0n)).toBe("effective");
+  });
+
   it("uses the signed corrected amount delta for reversal and re-registration", () => {
     expect(correctionDeltaCents(1000n, 800n)).toBe(-200n);
     expect(correctionDeltaCents(800n, 1000n)).toBe(200n);

@@ -43,7 +43,9 @@ import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import PaymentPlanBalanceOverview from "./components/PaymentPlanBalanceOverview.vue";
 import PaymentPlanMobileItemCards from "./components/PaymentPlanMobileItemCards.vue";
 import {
+  formatPaymentPlanChildStatusLabel,
   formatPlanMoney,
+  isPaymentPlanDetailItemOverMax,
   paymentPlanPeriodLabel,
   paymentPlanSourceLabel,
   paymentPlanStatusLabel,
@@ -269,8 +271,7 @@ const affiliateColumns: PrimaryTableCol<PaymentPlanItemDetail>[] = [
 ];
 
 function isOverMax(item: PaymentPlanItemDetail): boolean {
-  if (item.maxPayableCents === null || item.maxPayableCents === undefined) return false;
-  return safeBigInt(item.requestedAmountCents) > safeBigInt(item.maxPayableCents);
+  return isPaymentPlanDetailItemOverMax(item, plan.value?.status);
 }
 
 function toggleDesktopRow(subject: "our_company" | "affiliate", id: string) {
@@ -281,23 +282,8 @@ function toggleDesktopRow(subject: "our_company" | "affiliate", id: string) {
   target.value = next;
 }
 
-function childPaymentStatusLabel(status: string | null): string {
-  switch (status) {
-    case "approval_pending":
-      return "审批中";
-    case "approved_pending_payment":
-      return "已批待付";
-    case "partially_paid":
-      return "部分实付";
-    case "paid":
-      return "已付清";
-    case "rejected":
-      return "已驳回";
-    case "withdrawn":
-      return "已撤回";
-    default:
-      return "未生成";
-  }
+function childPaymentStatusLabel(item: PaymentPlanItemDetail): string {
+  return formatPaymentPlanChildStatusLabel(item);
 }
 
 async function loadDetail() {
@@ -703,6 +689,9 @@ onBeforeUnmount(() => {
         :our-company-item-count="detail.ourCompanyItems.length"
         :affiliate-total-cents="plan.affiliateTotalCents"
         :affiliate-item-count="detail.affiliateItems.length"
+        :plan-status="plan.status"
+        :our-company-items="detail.ourCompanyItems"
+        :affiliate-items="detail.affiliateItems"
         :hide-affiliate-section="plan.hideAffiliateSection"
         :collapsible-on-mobile="true"
       />
@@ -802,7 +791,7 @@ onBeforeUnmount(() => {
                     mono
                   />
                   <span class="plan-detail__cell-sub">
-                    {{ childPaymentStatusLabel(row.paymentRequestStatus) }}
+                    {{ childPaymentStatusLabel(row) }}
                     <template v-if="row.paidAmountCents && safeBigInt(row.paidAmountCents) > 0n">
                       · 已付 {{ formatPlanMoney(row.paidAmountCents) }}
                     </template>
@@ -863,7 +852,7 @@ onBeforeUnmount(() => {
                 <strong>行备注：</strong>{{ item.remark }}
               </p>
               <p v-if="item.remainingWithdrawnCents && safeBigInt(item.remainingWithdrawnCents) > 0n">
-                <strong>已撤回未付余款：</strong>{{ formatPlanMoney(item.remainingWithdrawnCents) }}
+                <strong>{{ item.remainingVoidedAt ? "已作废未付余款：" : "已撤回未付余款：" }}</strong>{{ formatPlanMoney(item.remainingWithdrawnCents) }}
               </p>
             </div>
           </div>
@@ -877,6 +866,7 @@ onBeforeUnmount(() => {
               :items="detail.ourCompanyItems"
               subject-type="our_company"
               :project-id="plan.projectId"
+              :plan-status="plan.status"
             />
           </div>
         </template>
@@ -951,7 +941,7 @@ onBeforeUnmount(() => {
                     mono
                   />
                   <span class="plan-detail__cell-sub">
-                    {{ childPaymentStatusLabel(row.paymentRequestStatus) }}
+                    {{ childPaymentStatusLabel(row) }}
                     <template v-if="row.paidAmountCents && safeBigInt(row.paidAmountCents) > 0n">
                       · 已登记 {{ formatPlanMoney(row.paidAmountCents) }}
                     </template>
@@ -1017,6 +1007,9 @@ onBeforeUnmount(() => {
               <p v-if="item.remark">
                 <strong>行备注：</strong>{{ item.remark }}
               </p>
+              <p v-if="item.remainingWithdrawnCents && safeBigInt(item.remainingWithdrawnCents) > 0n">
+                <strong>{{ item.remainingVoidedAt ? "已作废未付余款：" : "已撤回未付余款：" }}</strong>{{ formatPlanMoney(item.remainingWithdrawnCents) }}
+              </p>
             </div>
           </div>
 
@@ -1028,6 +1021,7 @@ onBeforeUnmount(() => {
               :items="detail.affiliateItems"
               subject-type="affiliate"
               :project-id="plan.projectId"
+              :plan-status="plan.status"
             />
           </div>
         </template>

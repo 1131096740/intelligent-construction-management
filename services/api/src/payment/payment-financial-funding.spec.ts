@@ -1,5 +1,8 @@
 import { Prisma } from "@prisma/client";
-import { appendPaymentFinancialFunding } from "./payment-financial-funding";
+import {
+  appendPaymentFinancialFunding,
+  planExecutionLinkedLiabilityReduction
+} from "./payment-financial-funding";
 
 it("debits only available source funds after a previously allocated payment", async () => {
   const source = (id: string, lineNo: number, amount: string, previousSourceBatchId: string | null) => ({
@@ -199,4 +202,60 @@ it("preserves current.asOfDate, blocks occurredOn < current.asOfDate, blocks ope
     { id: "same-proj", amount: "0.0000" },
     { id: "pending-pool", amount: "20.0000" }
   ]);
+});
+
+it("P1-A: planExecutionLinkedLiabilityReduction deducts CompanyTransfer.voidedRemainingAmountCents so short-closed repayments do not block legal proxy refund/reduction", async () => {
+  const companyTransferFindMany = jest.fn().mockResolvedValue([
+    // Original repayment transfer 100k, short-closed with 40k voided -> only 60k effective reserved/repaid
+    { id: "ct-1", amountCents: 100_000n, voidedRemainingAmountCents: 40_000n }
+  ]);
+  const makeTx = () => ({
+    interEntityRelationshipEntry: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "ier-root-1",
+        amountCents: 100_000n,
+        originalDebtorCompanyId: "co-debtor",
+        creditorCompanyId: "co-creditor",
+        approvedPayerCompanyId: "co-debtor",
+        debtorSnapshot: { id: "co-debtor" },
+        creditorSnapshot: { id: "co-creditor" },
+        approvedPayerSnapshot: { id: "co-debtor" },
+        projectId: "proj-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1"
+      }),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+    },
+    companyTransfer: {
+      findMany: companyTransferFindMany
+    },
+    companyTransferEvent: {
+      findMany: jest.fn().mockResolvedValue([])
+    }
+  });
+
+  // Reducing net effective cash from 100k to 60k (reduction = 40k <= unreserved 40k) MUST SUCCEED
+  const allowed = await planExecutionLinkedLiabilityReduction(makeTx() as never, {
+    executionId: "exec-proxy-1",
+    reductionCents: 40_000n,
+    newNetEffectiveCashCents: 60_000n
+  });
+  expect(companyTransferFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      select: expect.objectContaining({ voidedRemainingAmountCents: true })
+    })
+  );
+  expect(allowed.proxyPaymentReversal).toMatchObject({
+    rootEntryId: "ier-root-1",
+    amountCents: 40_000n
+  });
+
+  // Reducing net effective cash to 50k (reduction = 50k > unreserved 40k) MUST STILL BLOCK
+  await expect(
+    planExecutionLinkedLiabilityReduction(makeTx() as never, {
+      executionId: "exec-proxy-1",
+      reductionCents: 50_000n,
+      newNetEffectiveCashCents: 50_000n
+    })
+  ).rejects.toThrow("剩余代付往来低于已归还/占用金额");
 });

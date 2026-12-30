@@ -289,6 +289,8 @@ export interface PaymentPlanOurCompanyCandidate {
   paidAmountCents: string;
   inTransitAmountCents: string;
   maxPayableCents: string;
+  /** 按可选付款来源分别计算好的实时最大可付上限（供编制页切换结算/预付款即时刷新）。 */
+  maxPayableBySourceType?: Partial<Record<PaymentPlanOurCompanySourceType, string | null>>;
   isUncapped?: boolean;
   advance30PercentLimitCents: string | null;
   latestSettlementSummary: PaymentPlanLatestSettlementSummary | null;
@@ -418,6 +420,7 @@ export interface PaymentPlanSummary {
   myApprovalTurnState?: "current" | "upcoming" | "none";
   nodesAheadCount?: number | null;
   myUpcomingNodeName?: string | null;
+  availableActions?: Pick<PaymentPlanAvailableActions, "canEdit">;
 }
 
 export interface PaymentPlanListQuery {
@@ -462,6 +465,7 @@ export interface PaymentPlanItemDetail {
   paymentRequestStatus: PaymentRequestStatus | null;
   paidAmountCents: string | null;
   remainingWithdrawnCents: string | null;
+  remainingVoidedAt?: string | null;
   lastPaymentRequestId: string | null;
   maxPayableCents: string | null;
 }

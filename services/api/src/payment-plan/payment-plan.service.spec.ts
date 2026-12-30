@@ -3096,5 +3096,172 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       expect(transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
       expect(sms.sendDutyIntent).not.toHaveBeenCalled();
     });
+
+    it("P1-A & P1-B: detail() exposes remainingVoidedAt on child requests and list() gates availableActions.canEdit by payment_plan.create + editable status", async () => {
+      const now = new Date("2026-12-28T00:00:00.000Z");
+      const voidedAt = new Date("2026-12-29T08:30:00.000Z");
+
+      const listPrisma = {
+        paymentPlan: {
+          count: jest.fn().mockResolvedValue(2),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "plan-editable",
+              code: "ZJJH-001",
+              projectId: "proj-can-create",
+              title: "可编辑计划",
+              periodType: "weekly",
+              periodStartDate: "2026-12-28",
+              periodEndDate: "2027-01-03",
+              status: "rejected",
+              ourCompanyTotalCents: 100_000n,
+              affiliateTotalCents: 0n,
+              itemCount: 1,
+              submissionCount: 1,
+              createdByUserId: "u-creator",
+              submittedByUserId: "u-creator",
+              submittedAt: now,
+              approvedAt: null,
+              createdAt: now,
+              updatedAt: now,
+              project: { name: "可编项目" }
+            },
+            {
+              id: "plan-readonly",
+              code: "ZJJH-002",
+              projectId: "proj-readonly",
+              title: "只读项目计划",
+              periodType: "weekly",
+              periodStartDate: "2026-12-28",
+              periodEndDate: "2027-01-03",
+              status: "rejected",
+              ourCompanyTotalCents: 100_000n,
+              affiliateTotalCents: 0n,
+              itemCount: 1,
+              submissionCount: 1,
+              createdByUserId: "u-creator",
+              submittedByUserId: "u-creator",
+              submittedAt: now,
+              approvedAt: null,
+              createdAt: now,
+              updatedAt: now,
+              project: { name: "只读项目" }
+            }
+          ])
+        },
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-creator", name: "编制人" }])
+        }
+      };
+      const visibility = {
+        effectiveRoleKeys: jest.fn(async (_actor: string, pid: string) =>
+          pid === "proj-can-create" ? ["comprehensive_director"] : ["finance_accountant"]
+        )
+      };
+      const listService = new PaymentPlanService(
+        listPrisma as never,
+        visibility as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never
+      );
+
+      const listed = await listService.list({}, ["proj-can-create", "proj-readonly"], "u-actor");
+      expect(listed.items.find((i) => i.id === "plan-editable")?.availableActions).toEqual({
+        canEdit: true
+      });
+      expect(listed.items.find((i) => i.id === "plan-readonly")?.availableActions).toEqual({
+        canEdit: false
+      });
+
+      const detailPrisma = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-voided-child",
+            code: "ZJJH-003",
+            projectId: "proj-can-create",
+            title: "短结子单计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-28",
+            periodEndDate: "2027-01-03",
+            status: "approved",
+            remark: null,
+            ourCompanyTotalCents: 100_000n,
+            affiliateTotalCents: 0n,
+            itemCount: 1,
+            submissionCount: 1,
+            createdByUserId: "u-creator",
+            submittedByUserId: "u-creator",
+            submittedAt: now,
+            approvedAt: now,
+            currentApprovalInstanceId: null,
+            voidedAt: null,
+            voidedByUserId: null,
+            voidReason: null,
+            createdAt: now,
+            updatedAt: now,
+            project: { id: "proj-can-create", name: "可编项目", contractingMode: "self_operated" },
+            items: [
+              {
+                id: "item-1",
+                lineNo: 1,
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: null,
+                contractVersionId: null,
+                affiliateContractLedgerId: null,
+                affiliateContractFactId: null,
+                settlementId: null,
+                signedSettlementId: null,
+                affiliateSettlementFactId: null,
+                contractTypeKeySnapshot: "material_purchase",
+                contractNameSnapshot: "钢材合同",
+                payeeNameSnapshot: "供应商",
+                plannedPayerAccountScopeKey: "company:co-1",
+                plannedPayerAccountNameSnapshot: "总公司",
+                requestedAmountCents: 100_000n,
+                paymentMatter: null,
+                amountCalculationExplanation: null,
+                remark: null,
+                paymentRequestId: "pr-short-1",
+                lastPaymentRequestId: "pr-short-1",
+                paymentRequest: {
+                  id: "pr-short-1",
+                  code: "FK-SHORT-1",
+                  status: "partially_paid",
+                  paidAmountCents: 60_000n,
+                  remainingWithdrawnCents: 40_000n,
+                  remainingVoidedAt: voidedAt
+                }
+              }
+            ]
+          })
+        },
+        user: { findUnique: jest.fn().mockResolvedValue({ name: "编制人" }) },
+        pdfDocument: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const detailService = new PaymentPlanService(
+        detailPrisma as never,
+        visibility as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        {
+          getBalancePreview: jest.fn().mockResolvedValue({
+            balanceVisibility: "full",
+            accountBalances: [],
+            affiliateFunds: null
+          })
+        } as never
+      );
+      const detail = await detailService.detail("plan-voided-child", ["proj-can-create"], "u-actor");
+      expect(detail.ourCompanyItems[0]).toMatchObject({
+        paymentRequestStatus: "partially_paid",
+        paidAmountCents: "60000",
+        remainingWithdrawnCents: "40000",
+        remainingVoidedAt: voidedAt.toISOString()
+      });
+    });
   });
 });

@@ -40,11 +40,18 @@ function requestOccupiedCents(row: {
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
   remainingWithdrawnCents?: bigint | null;
+  remainingVoidedAt?: Date | string | null;
 }): bigint {
   if (
     !SETTLEMENT_CAPACITY_PAYMENT_STATUSES.includes(
       row.status as (typeof SETTLEMENT_CAPACITY_PAYMENT_STATUSES)[number]
     )
+  ) {
+    return 0n;
+  }
+  if (
+    row.remainingVoidedAt != null ||
+    (row.remainingWithdrawnCents != null && row.remainingWithdrawnCents > 0n)
   ) {
     return 0n;
   }
@@ -212,7 +219,8 @@ export async function computePaymentPlanDetailMaxPayableMap(
               requestedAmountCents: true,
               approvedAmountCents: true,
               paidAmountCents: true,
-              remainingWithdrawnCents: true
+              remainingWithdrawnCents: true,
+              remainingVoidedAt: true
             }
           })
         : Promise.resolve([]),
@@ -546,6 +554,8 @@ export async function computePaymentPlanDetailMaxPayableMap(
             takeover.historicalProxyPaidCents +
             historicalAdvanceBasis.advanceOutsidePaidTotalCents
           : 0n;
+      const historicalProxyPaidCents =
+        takeover?.takeoverStatus === "confirmed" ? takeover.historicalProxyPaidCents : 0n;
       const historicalRetentionUnreleasedCents =
         takeover?.takeoverStatus === "confirmed"
           ? clampNonNegative(
@@ -618,10 +628,14 @@ export async function computePaymentPlanDetailMaxPayableMap(
         .filter((pr) => pr.sourceType !== "settlement")
         .reduce((sum, pr) => sum + pr.paidAmountCents, 0n);
 
+      const historicalExtraOutsideOpeningSettlementCents =
+        historicalProxyPaidCents + historicalAdvanceBasis.advanceOutsidePaidTotalCents;
       const basePaidAmountCents =
         contractSignedSettlements.length > 0 || !hasOpeningTakeoverSettlement
           ? paidFromRequestsCents + historicalPaidCents
-          : settlementRecordedPaidCents + nonSettlementPaidCents;
+          : settlementRecordedPaidCents +
+            nonSettlementPaidCents +
+            historicalExtraOutsideOpeningSettlementCents;
       const paidAmountCents =
         basePaidAmountCents + convertedTempAdvanceCents + contractLevelProxyPaidCents;
 
@@ -629,6 +643,9 @@ export async function computePaymentPlanDetailMaxPayableMap(
       const otherInTransitCents = contractRequests
         .filter((pr) => pr.paymentPlanId !== plan.id)
         .reduce((sum, pr) => sum + requestOccupiedCents(pr), 0n);
+
+      const openingSettlementExtraDeductionCents =
+        historicalOutstandingCents + historicalProxyPaidCents;
 
       if (item.sourceType === "signed_settlement") {
         result.set(
@@ -646,14 +663,14 @@ export async function computePaymentPlanDetailMaxPayableMap(
           contractAllSettlements.find(
             (s) =>
               ["effective", "partially_paid"].includes(s.status) &&
-              settlementRemaining(s, historicalOutstandingCents) > 0n
+              settlementRemaining(s, openingSettlementExtraDeductionCents) > 0n
           ) ??
           contractAllSettlements[0] ??
           null;
         result.set(
           item.id,
           targetSettlement
-            ? settlementRemaining(targetSettlement, historicalOutstandingCents).toString()
+            ? settlementRemaining(targetSettlement, openingSettlementExtraDeductionCents).toString()
             : "0"
         );
       } else if (item.sourceType === "contract_advance") {
@@ -730,7 +747,8 @@ export async function computePaymentPlanDetailMaxPayableMap(
               requestedAmountCents: true,
               approvedAmountCents: true,
               paidAmountCents: true,
-              remainingWithdrawnCents: true
+              remainingWithdrawnCents: true,
+              remainingVoidedAt: true
             }
           })
         : [];

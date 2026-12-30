@@ -227,7 +227,8 @@ export async function createContractDuePaymentExecutionAllocations(
         status: true,
         requestedAmountCents: true,
         approvedAmountCents: true,
-        paidAmountCents: true
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
       }
     }),
     paymentRequestClient.findMany({

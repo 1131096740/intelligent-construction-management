@@ -14,6 +14,7 @@ import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { availableRegisteredBalance } from "../payment/registered-payment-funding";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
+import { readHistoricalAffiliateOpeningPaid } from "../project/project-construction-enterprise-paid";
 
 function decimalYuanToCents(value: Prisma.Decimal | null | undefined): string | null {
   if (value === null || value === undefined) return null;
@@ -176,7 +177,8 @@ export class PaymentPlanBalanceService {
       pendingPrincipalReturns,
       pendingOutboundLoans,
       pendingCompanyTransfers,
-      pendingRegisteredTransfers
+      pendingRegisteredTransfers,
+      pendingTemporaryAdvances
     ] = await Promise.all([
       tx.registeredFundAccount.findMany({
         where: { scopeKey: { in: scopeKeys } },
@@ -246,6 +248,7 @@ export class PaymentPlanBalanceService {
         ? tx.expenseClaim.findMany({
             where: {
               voidedAt: null,
+              closedShortAt: null,
               OR: [
                 {
                   claimType: { in: ["reimbursement", "incidental_expense"] },
@@ -265,7 +268,8 @@ export class PaymentPlanBalanceService {
               companyEntityId: true,
               requestedAmountCents: true,
               companyPayableAmountCents: true,
-              fundedAmountCents: true
+              fundedAmountCents: true,
+              voidedRemainingAmountCents: true
             }
           })
         : Promise.resolve([]),
@@ -290,7 +294,8 @@ export class PaymentPlanBalanceService {
       typeof tx.outboundLoan?.findMany === "function"
         ? tx.outboundLoan.findMany({
             where: {
-              status: { in: ["approved_pending_disbursement", "partially_disbursed"] }
+              status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+              closedShortAt: null
             },
             select: {
               scopeKey: true,
@@ -298,7 +303,8 @@ export class PaymentPlanBalanceService {
               preferredFundingChannel: true,
               companyEntityId: true,
               amountYuan: true,
-              disbursedYuan: true
+              disbursedYuan: true,
+              voidedRemainingYuan: true
             }
           })
         : Promise.resolve([]),
@@ -328,6 +334,21 @@ export class PaymentPlanBalanceService {
               sourceAccount: {
                 select: { scopeKey: true }
               }
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.temporaryContractAdvance?.findMany === "function"
+        ? tx.temporaryContractAdvance.findMany({
+            where: {
+              status: { in: ["approved_pending_payment", "partially_paid"] },
+              closedShortAt: null
+            },
+            select: {
+              payerCompanyEntityId: true,
+              requestedAmountCents: true,
+              approvedAmountCents: true,
+              paidAmountCents: true,
+              voidedRemainingAmountCents: true
             }
           })
         : Promise.resolve([])
@@ -408,7 +429,8 @@ export class PaymentPlanBalanceService {
     for (const claim of pendingExpenseClaims) {
       const target =
         claim.claimType === "loan" ? claim.requestedAmountCents : claim.companyPayableAmountCents;
-      const remaining = target - claim.fundedAmountCents;
+      const voided = claim.voidedRemainingAmountCents ?? 0n;
+      const remaining = target - voided - claim.fundedAmountCents;
       const isPublicCash =
         claim.claimType === "loan"
           ? claim.loanFundingChannel === "public_cash"
@@ -432,7 +454,9 @@ export class PaymentPlanBalanceService {
 
     for (const loan of pendingOutboundLoans) {
       const remaining =
-        decimalYuanToCentsBigInt(loan.amountYuan) - decimalYuanToCentsBigInt(loan.disbursedYuan);
+        decimalYuanToCentsBigInt(loan.amountYuan) -
+        decimalYuanToCentsBigInt(loan.voidedRemainingYuan) -
+        decimalYuanToCentsBigInt(loan.disbursedYuan);
       const channel = loan.fundingChannel ?? loan.preferredFundingChannel;
       const scopeKey =
         loan.scopeKey ||
@@ -458,6 +482,16 @@ export class PaymentPlanBalanceService {
     for (const transfer of pendingRegisteredTransfers) {
       const remaining = decimalYuanToCentsBigInt(transfer.amountYuan);
       const scopeKey = transfer.sourceAccount?.scopeKey ?? null;
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const advance of pendingTemporaryAdvances) {
+      const target = advance.approvedAmountCents ?? advance.requestedAmountCents;
+      const voided = advance.voidedRemainingAmountCents ?? 0n;
+      const remaining = target - voided - advance.paidAmountCents;
+      const scopeKey = advance.payerCompanyEntityId
+        ? `company:${advance.payerCompanyEntityId}`
+        : null;
       addNonContractPending(scopeKey, remaining);
     }
 
@@ -504,7 +538,7 @@ export class PaymentPlanBalanceService {
         caliberNotes.push("含单笔已批待付按签约我方公司归集口径");
       }
       if (nonContractAttributedScopes.has(option.scopeKey)) {
-        caliberNotes.push("含零采/报销/员工借款/还本/出借/互转已批待付");
+        caliberNotes.push("含零采/报销/员工借款/还本/出借/互转/暂付款已批待付");
       }
       if (unattributedNonContractPendingCents > 0n) {
         caliberNotes.push(
@@ -541,7 +575,8 @@ export class PaymentPlanBalanceService {
     const [
       pendingAffiliatePayments,
       otherInApprovalAffiliateItems,
-      affiliateContractSample
+      affiliateContractSample,
+      historicalAffiliateOpeningPaid
     ] = await Promise.all([
         tx.paymentRequest.findMany({
           where: {
@@ -580,7 +615,8 @@ export class PaymentPlanBalanceService {
           where: { projectId, status: "confirmed" },
           orderBy: { createdAt: "desc" },
           select: { affiliateNameSnapshot: true }
-        })
+        }),
+        readHistoricalAffiliateOpeningPaid(tx, projectId, { simpleTakeoverOnly: true })
       ]);
 
     let constructionEnterpriseName: string | null =
@@ -633,7 +669,10 @@ export class PaymentPlanBalanceService {
           projectId
         });
         const agg = view.aggregate;
-        retainedFundsCents = agg.actualFunds.constructionEnterpriseFundsCents;
+        retainedFundsCents = (
+          BigInt(agg.actualFunds.constructionEnterpriseFundsCents) -
+          historicalAffiliateOpeningPaid.totalCents
+        ).toString();
         frozenFundsCents = agg.restrictions.constructionEnterpriseFrozenFundsCents;
         necessaryExpenseReserveCents = agg.restrictions.necessaryExpenseReserveCents;
         disputedFundsCents = agg.restrictions.projectDisputedFundsCents;

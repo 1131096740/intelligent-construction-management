@@ -799,7 +799,11 @@ export interface ProjectConstructionEnterprisePaidPendingCorrectionReadModel {
 export interface ProjectConstructionEnterprisePaidEntryReadModel {
   id: string;
   entryKind?: "original" | "correction" | "reversal";
-  sourceType: "project_affiliate_payment_fact" | "project_upstream_fund_fact";
+  sourceType:
+    | "project_affiliate_payment_fact"
+    | "project_upstream_fund_fact"
+    | "project_proxy_payment"
+    | "contract_takeover_opening_paid";
   kind: "downstream_payment" | "affiliate_remittance_to_company";
   counterpartyName: string;
   occurredAt: string;

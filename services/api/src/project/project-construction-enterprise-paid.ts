@@ -1,9 +1,11 @@
 import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { loadNonAffiliateUpwardSettlementEffectiveMap } from "./upward-remittance-lineage";
 
 /**
- * OPS-07：施工企业已付金额 = 施工企业直接付下游 + 施工企业转我方。
+ * OPS-07：施工企业已付金额 = 施工企业直接付下游 + 施工企业转我方 + 项目代付 + 历史挂靠期初已付。
  *
  * 这不是 #418 的「项目对外支付」：对外支付还包含我方对下游的实际支付。
  * 两个指标成对定义、口径不同，禁止相加。
@@ -13,7 +15,9 @@ import { loadNonAffiliateUpwardSettlementEffectiveMap } from "./upward-remittanc
  */
 export const CONSTRUCTION_ENTERPRISE_PAID_SOURCES = [
   "project_affiliate_payment_fact",
-  "project_upstream_fund_fact"
+  "project_upstream_fund_fact",
+  "project_proxy_payment",
+  "contract_takeover_opening_paid"
 ] as const;
 
 export type ConstructionEnterprisePaidSource =
@@ -148,6 +152,193 @@ export function summarizeConstructionEnterprisePaid(
   };
 }
 
+function isSimpleTakeoverDraftData(draftData: Prisma.JsonValue | null | undefined): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+      typeof simple === "object" &&
+      !Array.isArray(simple) &&
+      (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
+}
+
+/**
+ * 读取项目下已激活确认的历史挂靠期初已付（施工企业直接付表外下游 + 对上期初已收转我方）。
+ *
+ * - `simpleTakeoverOnly: true` 用于对齐扣减经营投影 `constructionEnterpriseFundsCents`
+ *   未写 `construction_enterprise_funds_decrease` 的简易历史接管期初已付（避免对非简易逐笔接管重复扣减）。
+ * - `simpleTakeoverOnly: false`（默认）用于汇总全部历史挂靠期初已付。
+ */
+export async function readHistoricalAffiliateOpeningPaid(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  options: { simpleTakeoverOnly?: boolean } = {}
+): Promise<{
+  downstreamCents: bigint;
+  remittanceCents: bigint;
+  totalCents: bigint;
+  entries: ConstructionEnterprisePaidEntry[];
+}> {
+  const empty = {
+    downstreamCents: 0n,
+    remittanceCents: 0n,
+    totalCents: 0n,
+    entries: [] as ConstructionEnterprisePaidEntry[]
+  };
+  if (
+    typeof tx.contract?.findMany !== "function" ||
+    typeof tx.contractTakeover?.findMany !== "function" ||
+    typeof tx.contractVersion?.findMany !== "function"
+  ) {
+    return empty;
+  }
+
+  const contracts = await tx.contract.findMany({
+    where: { projectId, voidedAt: null },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      counterparty: true,
+      contractTypeKey: true
+    }
+  });
+  if (contracts.length === 0) return empty;
+  const contractById = new Map(contracts.map((c) => [c.id, c]));
+  const contractIds = contracts.map((c) => c.id);
+
+  const takeovers = await tx.contractTakeover.findMany({
+    where: {
+      projectId,
+      contractId: { in: contractIds },
+      takeoverStatus: "confirmed",
+      activatedAt: { not: null }
+    },
+    orderBy: [
+      { activatedAt: "desc" },
+      { confirmedAt: "desc" },
+      { createdAt: "desc" }
+    ],
+    select: {
+      id: true,
+      contractId: true,
+      contractVersionId: true,
+      takeoverLevel: true,
+      activatedAt: true,
+      confirmedAt: true,
+      historicalPaidCents: true,
+      historicalProxyPaidCents: true,
+      historicalAdvancePaidCents: true
+    }
+  });
+  if (takeovers.length === 0) return empty;
+
+  const latestTakeoverByContractId = new Map<string, (typeof takeovers)[number]>();
+  for (const takeover of takeovers) {
+    if (!latestTakeoverByContractId.has(takeover.contractId)) {
+      latestTakeoverByContractId.set(takeover.contractId, takeover);
+    }
+  }
+  const activeTakeovers = [...latestTakeoverByContractId.values()];
+  const versionIds = [...new Set(activeTakeovers.map((t) => t.contractVersionId))];
+  const versions = await tx.contractVersion.findMany({
+    where: { id: { in: versionIds } },
+    select: {
+      id: true,
+      status: true,
+      signingSubjectType: true,
+      companyEntityNameSnapshot: true,
+      affiliateNameSnapshot: true,
+      draftData: true
+    }
+  });
+  const versionById = new Map(versions.map((v) => [v.id, v]));
+
+  let downstreamCents = 0n;
+  let remittanceCents = 0n;
+  const entries: ConstructionEnterprisePaidEntry[] = [];
+
+  for (const takeover of activeTakeovers) {
+    const contract = contractById.get(takeover.contractId);
+    const version = versionById.get(takeover.contractVersionId);
+    if (!contract || !version) continue;
+    if (isBridgedChangeSupplementCarrier(contract, version)) continue;
+    if (options.simpleTakeoverOnly === true && !isSimpleTakeoverDraftData(version.draftData)) {
+      continue;
+    }
+
+    const isUpward =
+      version.signingSubjectType === "upward" ||
+      isHistoricalUpwardDraft(version.draftData);
+    const isAffiliate = !isUpward && version.signingSubjectType === "affiliate";
+    if (!isUpward && !isAffiliate) continue;
+
+    const paid = BigInt(takeover.historicalPaidCents ?? 0n);
+    const proxyPaid = BigInt(takeover.historicalProxyPaidCents ?? 0n);
+    const advanceOutside =
+      takeover.takeoverLevel === "NONE"
+        ? 0n
+        : BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+    const occurredAt = takeover.activatedAt ?? takeover.confirmedAt ?? new Date(0);
+
+    if (isUpward) {
+      const amountCents = paid + advanceOutside;
+      if (amountCents <= 0n) continue;
+      remittanceCents += amountCents;
+      entries.push({
+        id: `opening-paid:${takeover.id}`,
+        entryKind: "original",
+        kind: "affiliate_remittance_to_company",
+        sourceType: "contract_takeover_opening_paid",
+        counterpartyName:
+          version.companyEntityNameSnapshot?.trim() ||
+          contract.counterparty?.trim() ||
+          contract.name,
+        occurredAt,
+        amountCents,
+        effectDirection: "increase",
+        settlementLedgerId: null,
+        evidenceReference: contract.code ?? contract.name,
+        ledgerOverpaidCents: 0n,
+        correctable: false,
+        hasConfirmedReversal: false,
+        pendingCorrection: null
+      });
+    } else {
+      const amountCents = paid + proxyPaid + advanceOutside;
+      if (amountCents <= 0n) continue;
+      downstreamCents += amountCents;
+      entries.push({
+        id: `opening-paid:${takeover.id}`,
+        entryKind: "original",
+        kind: "downstream_payment",
+        sourceType: "contract_takeover_opening_paid",
+        counterpartyName: contract.counterparty?.trim() || contract.name,
+        occurredAt,
+        amountCents,
+        effectDirection: "increase",
+        settlementLedgerId: null,
+        paymentKind: "historical_opening",
+        evidenceReference: contract.code ?? contract.name,
+        ledgerOverpaidCents: 0n,
+        correctable: false,
+        hasConfirmedReversal: false,
+        pendingCorrection: null
+      });
+    }
+  }
+
+  return {
+    downstreamCents,
+    remittanceCents,
+    totalCents: downstreamCents + remittanceCents,
+    entries
+  };
+}
+
 /**
  * 同一项目内已确认的施工企业已付事实。只统计数据事实，不读取经营投影，
  * 因此即使经营账本尚未启用，也能给出真实已付金额。
@@ -159,48 +350,62 @@ export async function readConstructionEnterprisePaid(
   summary: ConstructionEnterprisePaidSummary;
   entries: ConstructionEnterprisePaidEntry[];
 }> {
-  const [payments, remittances, settlements, settlementOwners] = await Promise.all([
-    tx.projectAffiliatePaymentFact.findMany({
-      where: { projectId, status: "confirmed" },
-      select: {
-        id: true,
-        counterpartyName: true,
-        paidAt: true,
-        amountCents: true,
-        effectDirection: true,
-        settlementLedgerId: true,
-        paymentKind: true
-      }
-    }),
-    tx.projectUpstreamFundFact.findMany({
-      where: {
-        projectId,
-        status: "confirmed",
-        factType: "affiliate_remittance_to_company"
-      },
-      select: {
-        id: true,
-        counterpartyName: true,
-        occurredAt: true,
-        amountCents: true,
-        effectDirection: true,
-        affiliateSettlementFactId: true
-      }
-    }),
-    tx.projectAffiliateSettlementFact.findMany({
-      where: { projectId, status: "confirmed" },
-      select: {
-        id: true,
-        ledgerId: true,
-        effectDirection: true,
-        amountCents: true
-      }
-    }),
-    tx.projectAffiliateSettlementFact.findMany({
-      where: { projectId },
-      select: { id: true, ledgerId: true }
-    })
-  ]);
+  const [payments, remittances, settlements, settlementOwners, proxyPayments, openingPaid] =
+    await Promise.all([
+      tx.projectAffiliatePaymentFact.findMany({
+        where: { projectId, status: "confirmed" },
+        select: {
+          id: true,
+          counterpartyName: true,
+          paidAt: true,
+          amountCents: true,
+          effectDirection: true,
+          settlementLedgerId: true,
+          paymentKind: true
+        }
+      }),
+      tx.projectUpstreamFundFact.findMany({
+        where: {
+          projectId,
+          status: "confirmed",
+          factType: "affiliate_remittance_to_company"
+        },
+        select: {
+          id: true,
+          counterpartyName: true,
+          occurredAt: true,
+          amountCents: true,
+          effectDirection: true,
+          affiliateSettlementFactId: true
+        }
+      }),
+      tx.projectAffiliateSettlementFact.findMany({
+        where: { projectId, status: "confirmed" },
+        select: {
+          id: true,
+          ledgerId: true,
+          effectDirection: true,
+          amountCents: true
+        }
+      }),
+      tx.projectAffiliateSettlementFact.findMany({
+        where: { projectId },
+        select: { id: true, ledgerId: true }
+      }),
+      typeof tx.projectProxyPayment?.findMany === "function"
+        ? tx.projectProxyPayment.findMany({
+            where: { projectId, voidedAt: null },
+            select: {
+              id: true,
+              paidTargetName: true,
+              paidAt: true,
+              amountCents: true,
+              paymentType: true
+            }
+          })
+        : Promise.resolve([]),
+      readHistoricalAffiliateOpeningPaid(tx, projectId)
+    ]);
 
   const { effectiveByLedger, ledgerBySettlementFact } =
     mapSettlementLedgers(settlements);
@@ -273,6 +478,27 @@ export async function readConstructionEnterprisePaid(
       settlementLedgerId: ledgerId,
       ledgerOverpaidCents: 0n
     });
+  }
+  for (const proxy of proxyPayments) {
+    facts.push({
+      id: proxy.id,
+      entryKind: "original",
+      kind: "downstream_payment",
+      sourceType: "project_proxy_payment",
+      counterpartyName: proxy.paidTargetName,
+      occurredAt: proxy.paidAt,
+      amountCents: proxy.amountCents,
+      effectDirection: "increase",
+      settlementLedgerId: null,
+      paymentKind: proxy.paymentType,
+      ledgerOverpaidCents: 0n,
+      correctable: false,
+      hasConfirmedReversal: false,
+      pendingCorrection: null
+    });
+  }
+  for (const opening of openingPaid.entries) {
+    facts.push(opening);
   }
 
   const paidByLedger = new Map<string, bigint>();
@@ -401,54 +627,82 @@ export async function listConstructionEnterprisePaid(
         }
       : {})
   };
-  const [payments, remittances, settlements, settlementOwners] = await Promise.all([
-    tx.projectAffiliatePaymentFact.findMany({
-      where: paymentWhere,
-      select: {
-        id: true,
-        entryKind: true,
-        counterpartyName: true,
-        paidAt: true,
-        amountCents: true,
-        effectDirection: true,
-        settlementLedgerId: true,
-        paymentKind: true,
-        status: true
-      },
-      orderBy: [{ paidAt: "desc" }, { id: "desc" }],
-      take: pageSize + 1
-    }),
-    tx.projectUpstreamFundFact.findMany({
-      where: remittanceWhere,
-      select: {
-        id: true,
-        entryKind: true,
-        counterpartyName: true,
-        occurredAt: true,
-        amountCents: true,
-        effectDirection: true,
-        companyEntityId: true,
-        affiliateCompanyContractId: true,
-        affiliateSettlementFactId: true,
-        evidenceReference: true
-      },
-      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-      take: pageSize + 1
-    }),
-    tx.projectAffiliateSettlementFact.findMany({
-      where: { projectId, status: "confirmed" },
-      select: {
-        id: true,
-        ledgerId: true,
-        effectDirection: true,
-        amountCents: true
-      }
-    }),
-    tx.projectAffiliateSettlementFact.findMany({
-      where: { projectId },
-      select: { id: true, ledgerId: true }
-    })
-  ]);
+  const proxyWhere: Prisma.ProjectProxyPaymentWhereInput = {
+    projectId,
+    voidedAt: null,
+    ...(position && cursorAt
+      ? {
+          OR: [
+            { paidAt: { lt: cursorAt } },
+            { paidAt: cursorAt, id: { lt: position.id } }
+          ]
+        }
+      : {})
+  };
+  const [payments, remittances, settlements, settlementOwners, proxyPayments, openingPaid] =
+    await Promise.all([
+      tx.projectAffiliatePaymentFact.findMany({
+        where: paymentWhere,
+        select: {
+          id: true,
+          entryKind: true,
+          counterpartyName: true,
+          paidAt: true,
+          amountCents: true,
+          effectDirection: true,
+          settlementLedgerId: true,
+          paymentKind: true,
+          status: true
+        },
+        orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+        take: pageSize + 1
+      }),
+      tx.projectUpstreamFundFact.findMany({
+        where: remittanceWhere,
+        select: {
+          id: true,
+          entryKind: true,
+          counterpartyName: true,
+          occurredAt: true,
+          amountCents: true,
+          effectDirection: true,
+          companyEntityId: true,
+          affiliateCompanyContractId: true,
+          affiliateSettlementFactId: true,
+          evidenceReference: true
+        },
+        orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+        take: pageSize + 1
+      }),
+      tx.projectAffiliateSettlementFact.findMany({
+        where: { projectId, status: "confirmed" },
+        select: {
+          id: true,
+          ledgerId: true,
+          effectDirection: true,
+          amountCents: true
+        }
+      }),
+      tx.projectAffiliateSettlementFact.findMany({
+        where: { projectId },
+        select: { id: true, ledgerId: true }
+      }),
+      typeof tx.projectProxyPayment?.findMany === "function"
+        ? tx.projectProxyPayment.findMany({
+            where: proxyWhere,
+            select: {
+              id: true,
+              paidTargetName: true,
+              paidAt: true,
+              amountCents: true,
+              paymentType: true
+            },
+            orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+            take: pageSize + 1
+          })
+        : Promise.resolve([]),
+      readHistoricalAffiliateOpeningPaid(tx, projectId)
+    ]);
 
   const { ledgerBySettlementFact } = mapSettlementLedgers(settlements);
   const ledgerByAnySettlementFact = new Map(ledgerBySettlementFact);
@@ -457,6 +711,15 @@ export async function listConstructionEnterprisePaid(
       ledgerByAnySettlementFact.set(owner.id, owner.ledgerId);
     }
   }
+
+  const filteredOpeningEntries =
+    position && cursorAt
+      ? openingPaid.entries.filter((entry) => {
+          const time = entry.occurredAt.getTime();
+          const cursorTime = cursorAt.getTime();
+          return time < cursorTime || (time === cursorTime && entry.id < position.id);
+        })
+      : openingPaid.entries;
 
   const merged: ConstructionEnterprisePaidEntry[] = [
     ...payments.map((payment) => ({
@@ -489,17 +752,35 @@ export async function listConstructionEnterprisePaid(
         ? ledgerByAnySettlementFact.get(remittance.affiliateSettlementFactId) ?? null
         : null,
       ledgerOverpaidCents: 0n
-    }))
+    })),
+    ...proxyPayments.map((proxy) => ({
+      id: proxy.id,
+      entryKind: "original",
+      kind: "downstream_payment" as const,
+      sourceType: "project_proxy_payment" as const,
+      counterpartyName: proxy.paidTargetName,
+      occurredAt: proxy.paidAt,
+      amountCents: proxy.amountCents,
+      effectDirection: "increase" as const,
+      settlementLedgerId: null,
+      paymentKind: proxy.paymentType,
+      evidenceReference: null,
+      ledgerOverpaidCents: 0n,
+      correctable: false,
+      hasConfirmedReversal: false,
+      pendingCorrection: null
+    })),
+    ...filteredOpeningEntries
   ].sort(compareDescending);
 
   const page = merged.slice(0, pageSize);
   const nextPosition = merged.length > pageSize ? page[page.length - 1] : null;
 
   const paymentPageIds = page
-    .filter((entry) => entry.kind === "downstream_payment")
+    .filter((entry) => entry.sourceType === "project_affiliate_payment_fact")
     .map((entry) => entry.id);
   const remittancePageIds = page
-    .filter((entry) => entry.kind === "affiliate_remittance_to_company")
+    .filter((entry) => entry.sourceType === "project_upstream_fund_fact")
     .map((entry) => entry.id);
 
   const [paymentAdjustments, remittanceAdjustments] = await Promise.all([
@@ -600,6 +881,15 @@ export async function listConstructionEnterprisePaid(
   }
 
   for (const fact of page) {
+    if (
+      fact.sourceType !== "project_affiliate_payment_fact" &&
+      fact.sourceType !== "project_upstream_fund_fact"
+    ) {
+      fact.hasConfirmedReversal = false;
+      fact.pendingCorrection = null;
+      fact.correctable = false;
+      continue;
+    }
     const hasConfirmedReversal = confirmedReversedIds.has(fact.id);
     const pendingReversalId = pendingReversalByOriginal.get(fact.id);
     const pendingReplacement = pendingCorrectionByOriginal.get(fact.id);

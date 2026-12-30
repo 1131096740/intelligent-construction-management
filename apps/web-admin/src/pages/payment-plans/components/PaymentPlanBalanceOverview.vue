@@ -2,14 +2,17 @@
 import { computed, ref } from "vue";
 import type {
   PaymentPlanAccountSubtotal,
-  PaymentPlanBalancePreview
+  PaymentPlanBalancePreview,
+  PaymentPlanItemDetail,
+  PaymentPlanStatus
 } from "@jiangkong/shared-domain";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   computeAccountBalanceRows,
   computeAffiliateOverviewMetrics,
   describeBalanceVisibilityHint,
-  formatPlanMoney
+  formatPlanMoney,
+  safeBigInt
 } from "../payment-plan.helpers";
 
 const props = withDefaults(
@@ -20,11 +23,17 @@ const props = withDefaults(
     ourCompanyItemCount: number;
     affiliateTotalCents: string;
     affiliateItemCount: number;
+    planStatus?: PaymentPlanStatus | string | null;
+    ourCompanyItems?: readonly PaymentPlanItemDetail[];
+    affiliateItems?: readonly PaymentPlanItemDetail[];
     hideAffiliateSection?: boolean;
     /** 手机端是否默认折叠为 1 张总览卡 + 手风琴展开（详情审阅页默认 true） */
     collapsibleOnMobile?: boolean;
   }>(),
   {
+    planStatus: null,
+    ourCompanyItems: undefined,
+    affiliateItems: undefined,
     hideAffiliateSection: false,
     collapsibleOnMobile: true
   }
@@ -39,7 +48,10 @@ const showFullBalances = computed(
 );
 
 const accountBalanceRows = computed(() =>
-  computeAccountBalanceRows(props.balancePreview, props.accountSubtotals)
+  computeAccountBalanceRows(props.balancePreview, props.accountSubtotals, {
+    planStatus: props.planStatus,
+    ourCompanyItems: props.ourCompanyItems
+  })
 );
 
 const affiliateOverview = computed(() =>
@@ -47,9 +59,30 @@ const affiliateOverview = computed(() =>
     props.balancePreview,
     props.hideAffiliateSection,
     props.affiliateTotalCents,
-    props.affiliateItemCount
+    props.affiliateItemCount,
+    {
+      planStatus: props.planStatus,
+      affiliateItems: props.affiliateItems
+    }
   )
 );
+
+const isVoidedPlan = computed(() => props.planStatus === "voided");
+const isApprovedFullySettled = computed(() => {
+  if (props.planStatus !== "approved") return false;
+  if (!props.ourCompanyItems && !props.affiliateItems) return false;
+  const ourRemaining = accountBalanceRows.value.reduce(
+    (sum, row) => sum + safeBigInt(row.remainingPlannedAmountCents ?? row.plannedAmountCents),
+    0n
+  );
+  const affRemaining = affiliateOverview.value
+    ? safeBigInt(
+        affiliateOverview.value.remainingPlannedAmountCents ??
+          affiliateOverview.value.plannedAmountCents
+      )
+    : 0n;
+  return ourRemaining === 0n && affRemaining === 0n;
+});
 
 const riskSummaryAlerts = computed(() => {
   const alerts: string[] = [];
@@ -138,6 +171,21 @@ const showDetailPanels = computed(() => {
           {{ formatPlanMoney(affiliateTotalCents, "¥0.00") }}
         </strong>
       </div>
+    </div>
+
+    <div
+      v-if="isVoidedPlan || isApprovedFullySettled"
+      class="plan-balance-overview__status-note"
+      data-testid="plan-balance-settled-note"
+    >
+      <t-alert
+        theme="info"
+        :message="
+          isVoidedPlan
+            ? '本资金计划已作废，不再从各账户实时余额中扣减计划金额。'
+            : '本资金计划明细已全部实付或结清，当前实时余额已反映实际出款，不再重复扣减。'
+        "
+      />
     </div>
 
     <div
@@ -255,12 +303,27 @@ const showDetailPanels = computed(() => {
               <dt>本期计划拟付（{{ row.itemCount }} 笔）</dt>
               <dd class="jg-money--outflow">
                 {{ formatPlanMoney(row.plannedAmountCents, "¥0.00") }}
+                <template
+                  v-if="
+                    props.planStatus === 'approved' &&
+                    row.remainingPlannedAmountCents !== undefined &&
+                    row.remainingPlannedAmountCents !== row.plannedAmountCents
+                  "
+                >
+                  （尚待付 {{ formatPlanMoney(row.remainingPlannedAmountCents, "¥0.00") }}）
+                </template>
               </dd>
             </div>
             <div class="account-card__metric">
               <dt>口径一 · 仅扣本期剩余</dt>
               <dd
-                v-if="row.balanceStatus === 'known'"
+                v-if="isVoidedPlan"
+                class="account-card__unknown"
+              >
+                已作废不扣减
+              </dd>
+              <dd
+                v-else-if="row.balanceStatus === 'known'"
                 :class="row.afterCurrentInsufficient ? 'jg-money--risk' : 'jg-money'"
               >
                 {{ formatPlanMoney(row.afterCurrentPlanCents) }}
@@ -275,7 +338,13 @@ const showDetailPanels = computed(() => {
             <div class="account-card__metric">
               <dt>口径二 · 综合净剩余</dt>
               <dd
-                v-if="row.balanceStatus === 'known'"
+                v-if="isVoidedPlan"
+                class="account-card__unknown"
+              >
+                已作废不扣减
+              </dd>
+              <dd
+                v-else-if="row.balanceStatus === 'known'"
                 :class="row.comprehensiveInsufficient ? 'jg-money--risk' : 'jg-money'"
               >
                 {{ formatPlanMoney(row.comprehensiveNetCents) }}
@@ -369,6 +438,15 @@ const showDetailPanels = computed(() => {
             <dt>本期表外计划拟付（{{ affiliateOverview.itemCount }} 笔）</dt>
             <dd class="jg-money--outflow">
               {{ formatPlanMoney(affiliateOverview.plannedAmountCents, "¥0.00") }}
+              <template
+                v-if="
+                  props.planStatus === 'approved' &&
+                  affiliateOverview.remainingPlannedAmountCents !== undefined &&
+                  affiliateOverview.remainingPlannedAmountCents !== affiliateOverview.plannedAmountCents
+                "
+              >
+                （尚待付 {{ formatPlanMoney(affiliateOverview.remainingPlannedAmountCents, "¥0.00") }}）
+              </template>
             </dd>
           </div>
           <div class="account-card__metric">

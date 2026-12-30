@@ -48,6 +48,7 @@ function requestOccupiedCents(row: {
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
   remainingWithdrawnCents?: bigint | null;
+  remainingVoidedAt?: Date | string | null;
 }): bigint {
   if (
     !SETTLEMENT_CAPACITY_PAYMENT_STATUSES.includes(
@@ -56,10 +57,20 @@ function requestOccupiedCents(row: {
   ) {
     return 0n;
   }
+  if (
+    row.remainingVoidedAt != null ||
+    (row.remainingWithdrawnCents != null && row.remainingWithdrawnCents > 0n)
+  ) {
+    return 0n;
+  }
   const target = row.approvedAmountCents ?? row.requestedAmountCents;
   const withdrawn = row.remainingWithdrawnCents ?? 0n;
   const rem = target - row.paidAmountCents - withdrawn;
   return rem > 0n ? rem : 0n;
+}
+
+function clampNonNegative(value: bigint): bigint {
+  return value > 0n ? value : 0n;
 }
 
 @Injectable()
@@ -173,6 +184,25 @@ export class PaymentPlanCandidateService {
 
     const contractIds = contracts.map((c) => c.id);
 
+    const contractLegacyProxyClient = (tx as unknown as {
+      projectProxyPayment?: {
+        findMany?: (args: {
+          where: { contractId: { in: string[] }; voidedAt: null };
+          select: { contractId: true; settlementId: true; amountCents: true };
+        }) => Promise<
+          Array<{ contractId: string | null; settlementId: string | null; amountCents: bigint }>
+        >;
+      };
+    }).projectProxyPayment;
+    const tempAdvanceConversionClient = (tx as unknown as {
+      temporaryContractAdvanceContractConversion?: {
+        findMany?: (args: {
+          where: { contractId: { in: string[] } };
+          select: { contractId: true; amountCents: true };
+        }) => Promise<Array<{ contractId: string; amountCents: bigint }>>;
+      };
+    }).temporaryContractAdvanceContractConversion;
+
     const [
       effectiveVersions,
       paymentTermsVersions,
@@ -181,7 +211,9 @@ export class PaymentPlanCandidateService {
       paymentRequests,
       signedChanges,
       takeovers,
-      takeoverRootDraftByContractId
+      takeoverRootDraftByContractId,
+      contractLegacyProxyRows,
+      convertedTempAdvanceRows
     ] = await Promise.all([
       tx.contractVersion.findMany({
         where: {
@@ -275,7 +307,8 @@ export class PaymentPlanCandidateService {
           requestedAmountCents: true,
           approvedAmountCents: true,
           paidAmountCents: true,
-          remainingWithdrawnCents: true
+          remainingWithdrawnCents: true,
+          remainingVoidedAt: true
         }
       }),
       tx.contractSignedChange.findMany({
@@ -303,18 +336,53 @@ export class PaymentPlanCandidateService {
           takeoverLevel: true,
           lifecycleStatus: true,
           historicalSettledCents: true,
+          historicalApprovalPendingPaymentCents: true,
+          historicalApprovedPendingPaymentCents: true,
           historicalPaidCents: true,
           historicalProxyPaidCents: true,
           historicalAdvancePaidCents: true,
-          historicalAdvanceDeductedCents: true
+          historicalAdvanceDeductedCents: true,
+          historicalRetentionWithheldCents: true,
+          historicalRetentionReleasedCents: true,
+          otherConfirmedOccupancyCents: true
         }
       }),
-      loadTakeoverRootDraftDataByContractIds(tx, contractIds)
+      loadTakeoverRootDraftDataByContractIds(tx, contractIds),
+      typeof contractLegacyProxyClient?.findMany === "function"
+        ? contractLegacyProxyClient.findMany({
+            where: { contractId: { in: contractIds }, voidedAt: null },
+            select: { contractId: true, settlementId: true, amountCents: true }
+          })
+        : Promise.resolve([]),
+      typeof tempAdvanceConversionClient?.findMany === "function"
+        ? tempAdvanceConversionClient.findMany({
+            where: { contractId: { in: contractIds } },
+            select: { contractId: true, amountCents: true }
+          })
+        : Promise.resolve([])
     ]);
 
     const settlementIds = effectiveSettlements.map((s) => s.id);
+    const settlementContractIdById = new Map(effectiveSettlements.map((s) => [s.id, s.contractId]));
     const proxyPaidBySettlementId = new Map<string, bigint>();
+    const unlinkedContractProxyByContractId = new Map<string, bigint>();
     const dueAllocatedBySettlementId = new Map<string, bigint>();
+    const legacyProxyPaidByContractId = new Map<string, bigint>();
+    for (const row of contractLegacyProxyRows) {
+      if (!row.contractId) continue;
+      legacyProxyPaidByContractId.set(
+        row.contractId,
+        (legacyProxyPaidByContractId.get(row.contractId) ?? 0n) + row.amountCents
+      );
+    }
+    const convertedTempAdvanceByContractId = new Map<string, bigint>();
+    for (const row of convertedTempAdvanceRows) {
+      if (!row.contractId) continue;
+      convertedTempAdvanceByContractId.set(
+        row.contractId,
+        (convertedTempAdvanceByContractId.get(row.contractId) ?? 0n) + row.amountCents
+      );
+    }
     if (settlementIds.length > 0) {
       const legacyProxyClient = (tx as unknown as {
         projectProxyPayment?: {
@@ -332,6 +400,7 @@ export class PaymentPlanCandidateService {
               amountCents: bigint;
               sourceRef: string;
               frozenSource: unknown;
+              paymentRequestId?: string | null;
             }>
           >;
         };
@@ -380,7 +449,8 @@ export class PaymentPlanCandidateService {
                 entryKind: true,
                 amountCents: true,
                 sourceRef: true,
-                frozenSource: true
+                frozenSource: true,
+                paymentRequestId: true
               }
             })
           : Promise.resolve([]),
@@ -405,14 +475,28 @@ export class PaymentPlanCandidateService {
       for (const sid of settlementIds) {
         const ref = `settlement:${sid}`;
         let extra = 0n;
+        let unlinkedExtra = 0n;
         for (const row of contractProxyRows) {
           const allocated = allocatedProxyAmount(row, ref);
           if (allocated !== 0n) {
-            extra += (row.entryKind === "refund" ? -1n : 1n) * allocated;
+            const signed = (row.entryKind === "refund" ? -1n : 1n) * allocated;
+            extra += signed;
+            if ((row.paymentRequestId ?? null) === null) {
+              unlinkedExtra += signed;
+            }
           }
         }
         if (extra !== 0n) {
           proxyPaidBySettlementId.set(sid, (proxyPaidBySettlementId.get(sid) ?? 0n) + extra);
+        }
+        if (unlinkedExtra !== 0n) {
+          const cid = settlementContractIdById.get(sid);
+          if (cid) {
+            unlinkedContractProxyByContractId.set(
+              cid,
+              (unlinkedContractProxyByContractId.get(cid) ?? 0n) + unlinkedExtra
+            );
+          }
         }
       }
       for (const row of dueAllocationRows) {
@@ -474,9 +558,15 @@ export class PaymentPlanCandidateService {
       signedChangesByContract.set(sc.contractId, list);
     }
 
-    const takeoverByVersionId = new Map<string, (typeof takeovers)[number]>();
+    const takeoverByContractId = new Map<string, (typeof takeovers)[number]>();
     for (const t of takeovers) {
-      takeoverByVersionId.set(t.contractVersionId, t);
+      const existing = takeoverByContractId.get(t.contractId);
+      if (
+        !existing ||
+        (existing.takeoverStatus !== "confirmed" && t.takeoverStatus === "confirmed")
+      ) {
+        takeoverByContractId.set(t.contractId, t);
+      }
     }
 
     const ourCompanyCandidates: PaymentPlanOurCompanyCandidate[] = [];
@@ -502,7 +592,7 @@ export class PaymentPlanCandidateService {
 
       const terms = termsByVersionId.get(version.id);
       const changes = signedChangesByContract.get(contract.id) ?? [];
-      const takeover = takeoverByVersionId.get(version.id);
+      const takeover = takeoverByContractId.get(contract.id);
       const contractSignedSettlements = orderConfirmedSignedSettlements(
         signedSettlementsByContract.get(contract.id) ?? []
       );
@@ -571,6 +661,28 @@ export class PaymentPlanCandidateService {
             takeover.historicalProxyPaidCents +
             historicalAdvanceBasis.advanceOutsidePaidTotalCents
           : 0n;
+      const historicalProxyPaidCents =
+        takeover?.takeoverStatus === "confirmed" ? takeover.historicalProxyPaidCents : 0n;
+      const historicalRetentionUnreleasedCents =
+        takeover?.takeoverStatus === "confirmed"
+          ? clampNonNegative(
+              (takeover.historicalRetentionWithheldCents ?? 0n) -
+                (takeover.historicalRetentionReleasedCents ?? 0n)
+            )
+          : 0n;
+      const historicalInTransitOccupancyCents =
+        takeover?.takeoverStatus === "confirmed"
+          ? (takeover.historicalApprovalPendingPaymentCents ?? 0n) +
+            (takeover.historicalApprovedPendingPaymentCents ?? 0n) +
+            (takeover.otherConfirmedOccupancyCents ?? 0n)
+          : 0n;
+      const historicalOutstandingCents =
+        historicalRetentionUnreleasedCents + historicalInTransitOccupancyCents;
+      const contractLevelProxyPaidCents =
+        (legacyProxyPaidByContractId.get(contract.id) ?? 0n) +
+        (unlinkedContractProxyByContractId.get(contract.id) ?? 0n);
+      const convertedTempAdvanceCents =
+        convertedTempAdvanceByContractId.get(contract.id) ?? 0n;
 
       const ordinarySettlements = contractAllSettlements.filter(
         (s) => !isTakeoverOpeningSettlement(s)
@@ -639,10 +751,16 @@ export class PaymentPlanCandidateService {
         .filter((pr) => pr.sourceType !== "settlement")
         .reduce((sum, pr) => sum + pr.paidAmountCents, 0n);
 
-      const paidAmountCents =
+      const historicalExtraOutsideOpeningSettlementCents =
+        historicalProxyPaidCents + historicalAdvanceBasis.advanceOutsidePaidTotalCents;
+      const basePaidAmountCents =
         contractSignedSettlements.length > 0 || !hasOpeningTakeoverSettlement
           ? paidFromRequestsCents + historicalPaidCents
-          : settlementRecordedPaidCents + nonSettlementPaidCents;
+          : settlementRecordedPaidCents +
+            nonSettlementPaidCents +
+            historicalExtraOutsideOpeningSettlementCents;
+      const paidAmountCents =
+        basePaidAmountCents + convertedTempAdvanceCents + contractLevelProxyPaidCents;
 
       const inTransitAmountCents = contractRequests.reduce(
         (sum, pr) => sum + requestOccupiedCents(pr),
@@ -653,13 +771,16 @@ export class PaymentPlanCandidateService {
       const payableSettlementCandidates = contractAllSettlements.filter((s) =>
         ["effective", "partially_paid"].includes(s.status)
       );
+      const openingSettlementExtraDeductionCents =
+        historicalOutstandingCents + historicalProxyPaidCents;
       const settlementRemaining = (s: (typeof contractAllSettlements)[number]) => {
         const rem =
           s.payableAmountCents -
           s.paidAmountCents -
           (occupiedBySettlementId.get(s.id) ?? 0n) -
           (proxyPaidBySettlementId.get(s.id) ?? 0n) -
-          (dueAllocatedBySettlementId.get(s.id) ?? 0n);
+          (dueAllocatedBySettlementId.get(s.id) ?? 0n) -
+          (isTakeoverOpeningSettlement(s) ? openingSettlementExtraDeductionCents : 0n);
         return rem > 0n ? rem : 0n;
       };
       const primarySettlement =
@@ -723,29 +844,60 @@ export class PaymentPlanCandidateService {
           defaultSourceType = "contract_due";
         }
 
-        let maxPayableCents = 0n;
-        if (defaultSourceType === "signed_settlement") {
-          maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
-        } else if (defaultSourceType === "settlement" && primarySettlement) {
-          maxPayableCents = settlementRemaining(primarySettlement);
-        } else if (defaultSourceType === "contract_advance" && isUncapped) {
-          const uncappedAdvanceCap = readUncappedContractAdvanceLimitCents(version) ?? 0n;
-          if (uncappedAdvanceCap > 0n) {
-            const existingAdvanceOccupied =
-              contractRequests
-                .filter((pr) => pr.sourceType === "contract_advance")
-                .reduce((sum, pr) => sum + pr.paidAmountCents + requestOccupiedCents(pr), 0n) +
-              historicalAdvanceBasis.netAdvanceCents;
-            maxPayableCents = uncappedAdvanceCap - existingAdvanceOccupied;
-          } else {
-            maxPayableCents = 0n;
+        const computeOurCompanyMaxPayableForSource = (
+          sourceType: PaymentPlanOurCompanySourceType
+        ): bigint => {
+          if (sourceType === "signed_settlement") {
+            return clampNonNegative(
+              payableAmountCents -
+                paidAmountCents -
+                inTransitAmountCents -
+                historicalOutstandingCents
+            );
           }
-        } else if (!isUncapped) {
-          maxPayableCents = baseAmountCents - paidAmountCents - inTransitAmountCents;
-        } else {
-          maxPayableCents = 0n;
+          if (sourceType === "settlement") {
+            return primarySettlement ? settlementRemaining(primarySettlement) : 0n;
+          }
+          if (sourceType === "contract_advance") {
+            if (isUncapped) {
+              const uncappedAdvanceCap = readUncappedContractAdvanceLimitCents(version) ?? 0n;
+              if (uncappedAdvanceCap > 0n) {
+                const existingAdvanceOccupied =
+                  contractRequests
+                    .filter((pr) => pr.sourceType === "contract_advance")
+                    .reduce((sum, pr) => sum + pr.paidAmountCents + requestOccupiedCents(pr), 0n) +
+                  convertedTempAdvanceCents +
+                  historicalAdvanceBasis.netAdvanceCents;
+                return clampNonNegative(uncappedAdvanceCap - existingAdvanceOccupied);
+              }
+              return 0n;
+            }
+            return clampNonNegative(
+              baseAmountCents -
+                paidAmountCents -
+                inTransitAmountCents -
+                historicalInTransitOccupancyCents
+            );
+          }
+          if (!isUncapped) {
+            return clampNonNegative(
+              baseAmountCents -
+                paidAmountCents -
+                inTransitAmountCents -
+                historicalInTransitOccupancyCents
+            );
+          }
+          return 0n;
+        };
+
+        const maxPayableBySourceType: Partial<
+          Record<PaymentPlanOurCompanySourceType, string | null>
+        > = {};
+        for (const sourceType of allowedSourceTypes) {
+          maxPayableBySourceType[sourceType] =
+            computeOurCompanyMaxPayableForSource(sourceType).toString();
         }
-        if (maxPayableCents < 0n) maxPayableCents = 0n;
+        const maxPayableCents = computeOurCompanyMaxPayableForSource(defaultSourceType);
 
         const defaultPayerAccountScopeKey =
           version.companyEntityIdSnapshot && activeCompanyIds.has(version.companyEntityIdSnapshot)
@@ -768,6 +920,7 @@ export class PaymentPlanCandidateService {
           paidAmountCents: paidAmountCents.toString(),
           inTransitAmountCents: inTransitAmountCents.toString(),
           maxPayableCents: maxPayableCents.toString(),
+          maxPayableBySourceType,
           isUncapped,
           advance30PercentLimitCents,
           latestSettlementSummary,
@@ -822,13 +975,20 @@ export class PaymentPlanCandidateService {
 
         let maxPayableCents = 0n;
         if (lockedSourceType === "signed_settlement" && signedSettlementId) {
-          maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
+          maxPayableCents =
+            payableAmountCents -
+            paidAmountCents -
+            inTransitAmountCents -
+            historicalOutstandingCents;
         } else if (lockedSourceType === "settlement" && primarySettlement) {
           maxPayableCents = settlementRemaining(primarySettlement);
         } else if (lockedSourceType === "contract_due") {
           maxPayableCents = isUncapped
             ? 0n
-            : baseAmountCents - paidAmountCents - inTransitAmountCents;
+            : baseAmountCents -
+              paidAmountCents -
+              inTransitAmountCents -
+              historicalInTransitOccupancyCents;
         }
         if (maxPayableCents < 0n) maxPayableCents = 0n;
 
@@ -930,7 +1090,8 @@ export class PaymentPlanCandidateService {
             requestedAmountCents: true,
             approvedAmountCents: true,
             paidAmountCents: true,
-            remainingWithdrawnCents: true
+            remainingWithdrawnCents: true,
+            remainingVoidedAt: true
           }
         })
       ]);

@@ -50,6 +50,7 @@ import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/con
 import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { parseMoneyCentsInput, yuanTextToCents } from "../money/decimal-money";
+import { settlementStatusForNetPaid } from "../payment/payment-financial-facts";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
 import {
@@ -2893,6 +2894,10 @@ export class ContractSimpleTakeoverService {
 
             let historicalInitialSettlementId: string | null = null;
             if (isSettlementContract && historicalSettledCents > 0n) {
+              const initialSettlementStatus = settlementStatusForNetPaid(
+                normalAllocatedCents,
+                historicalSettledCents
+              );
               const settlement = await tx.settlement.create({
                 data: {
                   projectId: scope.takeover.projectId,
@@ -2901,7 +2906,7 @@ export class ContractSimpleTakeoverService {
                   paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
                   code: `HT-OPEN-${scope.takeover.id}`,
                   periodLabel: "历史期初",
-                  status: "effective",
+                  status: initialSettlementStatus,
                   amountCents: historicalSettledCents,
                   payableAmountCents: historicalSettledCents,
                   paidAmountCents: normalAllocatedCents,

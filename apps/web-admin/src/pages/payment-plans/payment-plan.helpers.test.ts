@@ -12,17 +12,21 @@ import {
   computeAccountBalanceRows,
   computeAffiliateOverviewMetrics,
   computeOurCompanyAccountSubtotals,
+  computePaymentPlanItemRemainingUnpaidCents,
   computePeriodDates,
   createEditableLineFromAffiliateCandidate,
   createEditableLineFromDetailItem,
   createEditableLineFromOurCompanyCandidate,
   evaluateEditableLineCapacity,
+  formatPaymentPlanChildStatusLabel,
+  isPaymentPlanDetailItemOverMax,
   paymentPlanPeriodLabel,
   paymentPlanSourceLabel,
   paymentPlanSourceOptionsForSubject,
   paymentPlanStatusLabel,
   requiresMatterAndExplanationForSource,
   resolveAffiliateCandidateKey,
+  resolveOurCompanyLineMaxPayableCents,
   sumSubjectAmountCents,
   toPaymentPlanItemInput
 } from "./payment-plan.helpers";
@@ -555,5 +559,299 @@ describe("payment-plan.helpers", () => {
       undefined
     );
     expect(nonContractLine.ineligibleReason).toBeNull();
+  });
+
+  it("P1-B: avoids double-deducting live balance for approved paid/short-closed or voided plans", () => {
+    const preview: PaymentPlanBalancePreview = {
+      balanceVisibility: "full",
+      accountBalances: [
+        {
+          scopeKey: "company:co-1",
+          accountName: "总公司基本户",
+          kind: "company",
+          balanceStatus: "known",
+          hasPendingReview: false,
+          asOfDate: "2026-12-28",
+          currentBalanceCents: "30000",
+          existingApprovedPendingCents: "0",
+          otherInApprovalPlansCents: "0",
+          caliberNote: null
+        }
+      ],
+      affiliateFunds: {
+        constructionEnterpriseName: "施工企业甲",
+        retainedFundsCents: "20000",
+        frozenFundsCents: "0",
+        necessaryExpenseReserveCents: "0",
+        disputedFundsCents: "0",
+        existingApprovedPendingCents: "0",
+        otherInApprovalPlansCents: "0",
+        isDataIncomplete: false,
+        incompleteNotice: null
+      }
+    };
+    const subtotals = [
+      {
+        scopeKey: "company:co-1",
+        accountName: "总公司基本户",
+        itemCount: 2,
+        plannedAmountCents: "100000"
+      }
+    ];
+    const baseItem: PaymentPlanItemDetail = {
+      id: "i-1",
+      lineNo: 1,
+      paymentSubjectType: "our_company",
+      sourceType: "signed_settlement",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      affiliateContractLedgerId: null,
+      affiliateContractFactId: null,
+      settlementId: null,
+      signedSettlementId: "ss-1",
+      affiliateSettlementFactId: null,
+      contractTypeKeySnapshot: "material_purchase",
+      contractNameSnapshot: "合同A",
+      payeeNameSnapshot: "甲",
+      plannedPayerAccountScopeKey: "company:co-1",
+      plannedPayerAccountNameSnapshot: "总公司基本户",
+      requestedAmountCents: "60000",
+      paymentMatter: null,
+      amountCalculationExplanation: null,
+      remark: null,
+      paymentRequestId: "pr-1",
+      paymentRequestCode: "FK-1",
+      paymentRequestStatus: "paid",
+      paidAmountCents: "60000",
+      remainingWithdrawnCents: null,
+      remainingVoidedAt: null,
+      lastPaymentRequestId: "pr-1",
+      maxPayableCents: "0"
+    };
+    const shortClosedItem: PaymentPlanItemDetail = {
+      ...baseItem,
+      id: "i-2",
+      requestedAmountCents: "40000",
+      paymentRequestStatus: "partially_paid",
+      paidAmountCents: "20000",
+      remainingWithdrawnCents: "20000",
+      remainingVoidedAt: "2026-12-28T09:00:00.000Z"
+    };
+
+    // Approved & 100% settled/short-closed: remaining deduct = 0, no negative balance or false risk alert!
+    const settledRows = computeAccountBalanceRows(preview, subtotals, {
+      planStatus: "approved",
+      ourCompanyItems: [baseItem, shortClosedItem]
+    });
+    expect(settledRows[0]).toMatchObject({
+      plannedAmountCents: "100000",
+      remainingPlannedAmountCents: "0",
+      afterCurrentPlanCents: "30000",
+      afterCurrentInsufficient: false,
+      comprehensiveInsufficient: false
+    });
+
+    // Approved & partially paid (40k requested, 25k paid -> 15k remaining <= 30k balance): deducts only 15k!
+    const partialRows = computeAccountBalanceRows(preview, subtotals, {
+      planStatus: "approved",
+      ourCompanyItems: [
+        baseItem,
+        {
+          ...baseItem,
+          id: "i-partial",
+          requestedAmountCents: "40000",
+          paymentRequestStatus: "partially_paid",
+          paidAmountCents: "25000",
+          remainingWithdrawnCents: null,
+          remainingVoidedAt: null
+        }
+      ]
+    });
+    expect(partialRows[0]).toMatchObject({
+      remainingPlannedAmountCents: "15000",
+      afterCurrentPlanCents: "15000",
+      afterCurrentInsufficient: false
+    });
+
+    // Voided plan: no deduction, null projections, no false insufficient alerts
+    const voidedRows = computeAccountBalanceRows(preview, subtotals, {
+      planStatus: "voided",
+      ourCompanyItems: [baseItem]
+    });
+    expect(voidedRows[0]).toMatchObject({
+      remainingPlannedAmountCents: "0",
+      afterCurrentPlanCents: null,
+      comprehensiveNetCents: null,
+      afterCurrentInsufficient: false,
+      comprehensiveInsufficient: false
+    });
+
+    const affSettled = computeAffiliateOverviewMetrics(preview, false, "80000", 1, {
+      planStatus: "approved",
+      affiliateItems: [{ ...baseItem, paymentSubjectType: "affiliate", requestedAmountCents: "80000", paidAmountCents: "80000" }]
+    });
+    expect(affSettled).toMatchObject({
+      remainingPlannedAmountCents: "0",
+      afterCurrentPlanCents: "20000",
+      afterCurrentInsufficient: false,
+      comprehensiveInsufficient: false
+    });
+  });
+
+  it("P1-A & P1-B: prevents false over-max risk on settled/short-closed/voided items, maps all 5 child payment states + #1009 short-close labels, and refreshes maxPayable on sourceType switch", () => {
+    const baseItem: PaymentPlanItemDetail = {
+      id: "i-1",
+      lineNo: 1,
+      paymentSubjectType: "our_company",
+      sourceType: "signed_settlement",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      affiliateContractLedgerId: null,
+      affiliateContractFactId: null,
+      settlementId: null,
+      signedSettlementId: "ss-1",
+      affiliateSettlementFactId: null,
+      contractTypeKeySnapshot: "material_purchase",
+      contractNameSnapshot: "合同A",
+      payeeNameSnapshot: "甲",
+      plannedPayerAccountScopeKey: "company:co-1",
+      plannedPayerAccountNameSnapshot: "总公司",
+      requestedAmountCents: "100000",
+      paymentMatter: null,
+      amountCalculationExplanation: null,
+      remark: null,
+      paymentRequestId: "pr-1",
+      paymentRequestCode: "FK-1",
+      paymentRequestStatus: "paid",
+      paidAmountCents: "100000",
+      remainingWithdrawnCents: null,
+      remainingVoidedAt: null,
+      lastPaymentRequestId: "pr-1",
+      maxPayableCents: "0"
+    };
+
+    // Paid item with live maxPayable=0 -> NOT over max
+    expect(isPaymentPlanDetailItemOverMax(baseItem, "approved")).toBe(false);
+    // Short-closed item -> NOT over max
+    expect(
+      isPaymentPlanDetailItemOverMax(
+        {
+          ...baseItem,
+          paymentRequestStatus: "partially_paid",
+          paidAmountCents: "60000",
+          remainingWithdrawnCents: "40000",
+          remainingVoidedAt: "2026-12-28T00:00:00Z"
+        },
+        "approved"
+      )
+    ).toBe(false);
+    // Voided plan -> NOT over max
+    expect(
+      isPaymentPlanDetailItemOverMax(
+        { ...baseItem, paymentRequestStatus: null, paidAmountCents: "0", maxPayableCents: "0" },
+        "voided"
+      )
+    ).toBe(false);
+    // Partially paid (100k requested, 60k paid -> 40k remaining <= 40k maxPayable) -> NOT over max
+    expect(
+      isPaymentPlanDetailItemOverMax(
+        {
+          ...baseItem,
+          paymentRequestStatus: "partially_paid",
+          paidAmountCents: "60000",
+          maxPayableCents: "40000"
+        },
+        "approved"
+      )
+    ).toBe(false);
+    // Partially paid where remaining 40k > live maxPayable 20k -> genuinely over max
+    expect(
+      isPaymentPlanDetailItemOverMax(
+        {
+          ...baseItem,
+          paymentRequestStatus: "partially_paid",
+          paidAmountCents: "60000",
+          maxPayableCents: "20000"
+        },
+        "approved"
+      )
+    ).toBe(true);
+    expect(computePaymentPlanItemRemainingUnpaidCents(baseItem)).toBe(0n);
+
+    // All 5 previously missing child payment states + #1009 short-close labels
+    expect(formatPaymentPlanChildStatusLabel({ paymentRequestStatus: "draft" })).toBe("草稿待提交");
+    expect(formatPaymentPlanChildStatusLabel({ paymentRequestStatus: "in_approval" })).toBe("审批中");
+    expect(formatPaymentPlanChildStatusLabel({ paymentRequestStatus: "approval_rejected" })).toBe("已驳回");
+    expect(formatPaymentPlanChildStatusLabel({ paymentRequestStatus: "voided" })).toBe("已作废");
+    expect(formatPaymentPlanChildStatusLabel({ paymentRequestStatus: "abandoned" })).toBe("已放弃");
+    expect(
+      formatPaymentPlanChildStatusLabel({
+        paymentRequestStatus: "approved_pending_payment",
+        paidAmountCents: "0",
+        remainingWithdrawnCents: "100000",
+        remainingVoidedAt: "2026-12-28T00:00:00Z"
+      })
+    ).toBe("已整单作废（未付）");
+    expect(
+      formatPaymentPlanChildStatusLabel({
+        paymentRequestStatus: "partially_paid",
+        paidAmountCents: "60000",
+        remainingWithdrawnCents: "40000",
+        remainingVoidedAt: "2026-12-28T00:00:00Z"
+      })
+    ).toBe("已按实结清（余款已作废）");
+    expect(
+      formatPaymentPlanChildStatusLabel({
+        paymentRequestStatus: "partially_paid",
+        paidAmountCents: "60000",
+        remainingWithdrawnCents: "40000",
+        remainingVoidedAt: null
+      })
+    ).toBe("余款已撤回");
+
+    // Switching settlement (max 0) <-> contract_advance (max 300000) refreshes maxPayableCents
+    const candidateWithSourceCaps: PaymentPlanOurCompanyCandidate = {
+      contractId: "c-switch",
+      contractVersionId: "cv-switch",
+      code: "HT-SW",
+      name: "可切换预付合同",
+      contractTypeKey: "material_purchase",
+      payeeName: "供应商",
+      defaultSourceType: "signed_settlement",
+      allowedSourceTypes: ["signed_settlement", "contract_advance"],
+      defaultPayerAccountScopeKey: "company:co-1",
+      contractAmountCents: "500000",
+      settledAmountCents: "200000",
+      payableAmountCents: "200000",
+      paidAmountCents: "200000",
+      inTransitAmountCents: "0",
+      maxPayableCents: "0",
+      maxPayableBySourceType: {
+        signed_settlement: "0",
+        contract_advance: "300000"
+      },
+      advance30PercentLimitCents: "150000",
+      latestSettlementSummary: { id: "ss-1", code: "JS-1", confirmedAt: "2026-12-01" },
+      paymentAgreementText: null,
+      requiresMatterAndExplanation: false,
+      ineligibleReason: null
+    };
+    expect(resolveOurCompanyLineMaxPayableCents(candidateWithSourceCaps, "signed_settlement")).toBe("0");
+    expect(resolveOurCompanyLineMaxPayableCents(candidateWithSourceCaps, "contract_advance")).toBe("300000");
+
+    // Hydrating a saved contract_advance line picks 300000 instead of default settlement's 0!
+    const advLine = createEditableLineFromDetailItem(
+      {
+        ...baseItem,
+        contractId: "c-switch",
+        contractVersionId: "cv-switch",
+        sourceType: "contract_advance",
+        requestedAmountCents: "120000",
+        maxPayableCents: "300000"
+      },
+      candidateWithSourceCaps
+    );
+    expect(advLine.maxPayableCents).toBe("300000");
+    expect(evaluateEditableLineCapacity(advLine).blocking).toBe(false);
   });
 });

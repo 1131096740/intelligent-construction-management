@@ -69,10 +69,13 @@ export type SettlementNetPaidStatus = "effective" | "partially_paid" | "paid";
 
 export function settlementStatusForNetPaid(
   netPaidCents: bigint,
-  payableAmountCents: bigint
+  payableAmountCents: bigint,
+  extraCoveredCents: bigint = 0n
 ): SettlementNetPaidStatus {
-  if (netPaidCents <= 0n) return "effective";
-  return netPaidCents >= payableAmountCents ? "paid" : "partially_paid";
+  const effectiveCoveredCents =
+    netPaidCents + (extraCoveredCents > 0n ? extraCoveredCents : 0n);
+  if (effectiveCoveredCents <= 0n) return "effective";
+  return effectiveCoveredCents >= payableAmountCents ? "paid" : "partially_paid";
 }
 
 export function centsFingerprint(value: {
