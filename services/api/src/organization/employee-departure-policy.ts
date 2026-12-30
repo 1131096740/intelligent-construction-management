@@ -37,6 +37,7 @@ export async function evaluateEmployeeDeparture(tx: Prisma.TransactionClient, us
 
 function containsResponsibility(node: unknown, userId: string) {
   if (!node || typeof node !== "object" || Array.isArray(node)) return true;
+  if ((node as Record<string, unknown>).skipped === true) return false;
   const frozen = node as FrozenApprovalNode;
   const pendingRoles: readonly string[] = pendingRoleKeysForApprovalNode(frozen);
   const roleKeys = Array.isArray(frozen.roleKeys) ? frozen.roleKeys.filter((role): role is string => typeof role === "string") : [];

@@ -68,4 +68,17 @@ describe("员工离职仅保护尚未完成的冻结责任", () => {
       expect(reasons("old-transfer", [transferred])).not.toEqual([]);
     }
   });
+
+  it("已跳过的审批节点（skipped=true）不阻断员工离职", () => {
+    const skippedNode = {
+      name: "项目技术总工",
+      mode: "any",
+      roleKeys: ["engineering_director"],
+      approvedRoleKeys: [],
+      skipped: true,
+      candidateUserIds: ["u"],
+      candidateUserIdsByRole: { engineering_director: ["u"] }
+    };
+    expect(reasons("u", [skippedNode])).toEqual([]);
+  });
 });

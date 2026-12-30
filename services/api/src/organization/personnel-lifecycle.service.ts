@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { isRetiredRoleKey, ROLE_KEYS, roleLabel, type RoleKey } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { employeeManagerRoles, employeeTargetNeedsChairman, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
+import { RETIRED_ROLE_ADDITION_ERROR, type RemovableRoleKey } from "./organization-management-policy";
 import { OrganizationRoleService } from "./organization-role.service";
 import { PermissionImpactService } from "./permission-impact.service";
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
@@ -111,6 +112,9 @@ export class PersonnelLifecycleService {
         }
         replayFoundInPreCheck = true;
       } else {
+        if (command.additions.some((addition) => isRetiredRoleKey(addition.roleKey))) {
+          throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+        }
         for (const target of [...command.additions, ...command.removals]) {
           if (target.userId !== input.userId || target.roleKey === "super_admin") {
             throw new ForbiddenException("人事办理仅处理本人的业务岗位，技术权限请走原技术管理入口");
@@ -250,6 +254,9 @@ export class PersonnelLifecycleService {
     }
     const now = new Date();
     const roleIdentity = (row: { scope: string; projectId?: string | null; roleKey: string }) => `${row.scope}:${row.projectId ?? ""}:${row.roleKey}`;
+    if (command.additions.some((addition) => isRetiredRoleKey(addition.roleKey))) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
     const additionKeys = command.additions.map(roleIdentity);
     const removalKeys = command.removals.map(roleIdentity);
     if (new Set(additionKeys).size !== additionKeys.length || new Set(removalKeys).size !== removalKeys.length || additionKeys.some((key) => removalKeys.includes(key))) {
@@ -279,10 +286,13 @@ export class PersonnelLifecycleService {
     if (input.action === "offboard") {
       for (const row of before.globalRoles) {
         const roleKey = roleById.get(row.positionId);
-        if (!ROLE_KEYS.includes(roleKey as RoleKey)) { blockers.push("存在无法识别的岗位，请先核对"); continue; }
-        removals.push({ operation: "remove", scope: "global", roleKey: roleKey as RoleKey, userId: input.userId });
+        if (!roleKey || (!ROLE_KEYS.includes(roleKey as RoleKey) && !isRetiredRoleKey(roleKey))) {
+          blockers.push("存在无法识别的岗位，请先核对");
+          continue;
+        }
+        removals.push({ operation: "remove", scope: "global", roleKey: roleKey as RemovableRoleKey, userId: input.userId });
       }
-      for (const row of before.projectRoles) removals.push({ operation: "remove", scope: "project", roleKey: row.positionKey as RoleKey, userId: input.userId, projectId: row.projectId });
+      for (const row of before.projectRoles) removals.push({ operation: "remove", scope: "project", roleKey: row.positionKey as RemovableRoleKey, userId: input.userId, projectId: row.projectId });
       for (const projectId of new Set([...before.projectRoles, ...before.roster].map((row) => row.projectId))) rosterChanges.push({ operation: "leave", projectId });
     }
     for (const target of [...command.additions, ...removals]) {
@@ -295,7 +305,10 @@ export class PersonnelLifecycleService {
       if (addition.roleKey === "engineering_department_director") await assertEngineeringDirectorAvailable(tx, input.userId);
       const evaluated = await this.impacts.evaluateRoleAddition(tx, addition, now);
       if (!evaluated.preview.canApply || !evaluated.targetCreate) {
-        const roleName = positions.find((row) => row.key === addition.roleKey)?.name ?? "所选岗位";
+        const roleName = roleLabel(
+          addition.roleKey,
+          positions.find((row) => row.key === addition.roleKey)?.name ?? "所选岗位"
+        );
         const details = evaluated.preview.blockingIssues.map((issue) => `${roleName}：${issue.message}`);
         blockers.push(...(details.length ? details : [`新增${roleName}会影响审批办理，请先在原业务完成交接`]));
         break;
@@ -313,7 +326,7 @@ export class PersonnelLifecycleService {
       const evaluated = await this.impacts.evaluateRoleRemovalBatch(tx, { targets: removals }, now);
       if (!evaluated.canApply) {
         const details = evaluated.steps.flatMap((step) => step.blockingIssues.map((issue) =>
-          `${positions.find((row) => row.key === step.change.roleKey)?.name ?? "所选岗位"}：${issue.message}`));
+          `${roleLabel(step.change.roleKey, positions.find((row) => row.key === step.change.roleKey)?.name ?? "所选岗位")}：${issue.message}`));
         blockers.push(...(details.length ? details : ["撤岗会影响当前或未来审批办理，请先在原业务完成交接"]));
       }
     }
@@ -350,7 +363,9 @@ export class PersonnelLifecycleService {
       const period = current ?? await tx.employmentPeriod.create({ data: { userId: input.userId } });
       await tx.employmentPeriod.update({ where: { id: period.id }, data: { endedOn: new Date(`${today}T00:00:00.000Z`), endedAt: now, revision: { increment: 1 } } });
     }
-    const important = [...command.additions, ...removals].some((target) => IMPORTANT_EMPLOYEE_ROLES.includes(target.roleKey));
+    const important = [...command.additions, ...removals].some(
+      (target) => !isRetiredRoleKey(target.roleKey) && IMPORTANT_EMPLOYEE_ROLES.includes(target.roleKey)
+    );
     await tx.user.update({ where: { id: input.userId }, data: { ...(input.departmentId !== undefined ? { departmentId: input.departmentId } : {}),
       ...(input.action === "offboard" ? { isActive: false } : {}), ...(important ? { requiresChairmanManagement: true } : {}), sessionVersion: { increment: 1 } } });
     await tx.refreshToken.updateMany({ where: { userId: input.userId, revokedAt: null }, data: { revokedAt: now } });

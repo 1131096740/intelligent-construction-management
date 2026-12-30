@@ -8,7 +8,10 @@ import {
 import {
   DUAL_SCOPE_ROLE_KEYS,
   GLOBAL_USER_POSITION_ROLE_KEYS,
+  isRetiredRoleKey,
   ROLE_KEYS,
+  roleLabel,
+  type RetiredRoleKey,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
@@ -28,6 +31,7 @@ import { evaluateEmployeeDeparture } from "./employee-departure-policy";
 import {
   canManageRole,
   ORGANIZATION_MANAGER_ROLE_KEYS,
+  RETIRED_ROLE_ADDITION_ERROR,
   requiresDepartmentBoundary,
   resolveRoleAssignmentScope
 } from "./organization-management-policy";
@@ -57,8 +61,14 @@ export type PermissionIntegrityClient = Pick<
   "user" | "position" | "project" | "userPosition" | "projectMember"
 >;
 
+type DirectoryRoleKey = RoleKey | RetiredRoleKey;
+
 function isRoleKey(value: string): value is RoleKey {
   return ROLE_KEY_SET.has(value);
+}
+
+function isRecognizedRoleKey(value: string): value is DirectoryRoleKey {
+  return isRoleKey(value) || isRetiredRoleKey(value);
 }
 
 export interface DepartmentTreeNode {
@@ -85,16 +95,16 @@ export interface OrganizationDirectoryReadModel {
     departmentName: string;
     status: "active" | "inactive";
     mustChangePassword?: boolean;
-    globalPositions: Array<{ key: RoleKey; name: string }>;
+    globalPositions: Array<{ key: DirectoryRoleKey; name: string }>;
     projectPositions: Array<{
       projectId: string;
       projectCode: string;
       projectName: string;
-      keys: RoleKey[];
+      keys: DirectoryRoleKey[];
       names: string[];
       needsReconciliation?: true;
       legacySource?: "user_position";
-      legacyPositionKeys?: RoleKey[];
+      legacyPositionKeys?: DirectoryRoleKey[];
       legacyPositionNames?: string[];
     }>;
     rosterProjects: Array<{
@@ -103,7 +113,7 @@ export interface OrganizationDirectoryReadModel {
       projectName: string;
       needsReconciliation?: true;
       legacySource?: "user_position";
-      legacyPositionKeys?: RoleKey[];
+      legacyPositionKeys?: DirectoryRoleKey[];
       legacyPositionNames?: string[];
     }>;
   }>;
@@ -286,6 +296,9 @@ export class OrganizationService {
     if (!/^1[3-9]\d{9}$/u.test(phone)) {
       throw new BadRequestException("手机号格式不正确");
     }
+    if (input.initialRoleKey && isRetiredRoleKey(input.initialRoleKey)) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
     const departmentId = requiredTrimmed(input.departmentId, "请选择部门");
     if (this.hasReadModels()) {
       const preflight = this.prisma as unknown as Prisma.TransactionClient;
@@ -319,6 +332,9 @@ export class OrganizationService {
           });
           assertActiveDepartment(department, "部门");
           await this.assertDepartmentBoundary(tx, actorUserId, actorRoles, departmentId);
+          if (input.initialRoleKey && isRetiredRoleKey(input.initialRoleKey)) {
+            throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+          }
           if (input.initialRoleKey === "super_admin") {
             throw new BadRequestException("该岗位必须通过独立岗位预览与授岗流程办理");
           }
@@ -995,7 +1011,7 @@ export class OrganizationService {
       id: string;
       userId: string;
       projectId: string;
-      roleKey: RoleKey;
+      roleKey: DirectoryRoleKey;
     };
     const legacyProjectRoles = new Map<string, ProjectRoleFact[]>();
     const canonicalProjectRoles = new Map<string, ProjectRoleFact[]>();
@@ -1032,7 +1048,7 @@ export class OrganizationService {
           projectId: assignment.projectId ?? undefined,
           positionId: assignment.positionId
         });
-      } else if (!isRoleKey(position.key)) {
+      } else if (!isRecognizedRoleKey(position.key)) {
         invalidAssignmentIds.add(assignment.id);
         addIssue({
           code: "invalid_role",
@@ -1049,8 +1065,8 @@ export class OrganizationService {
       if (
         assignment.projectId === null &&
         position &&
-        isRoleKey(position.key) &&
-        !GLOBAL_USER_POSITION_ROLE_KEYS.includes(position.key)
+        isRecognizedRoleKey(position.key) &&
+        (!isRoleKey(position.key) || !GLOBAL_USER_POSITION_ROLE_KEYS.includes(position.key))
       ) {
         addIssue({
           code: "global_scope_mismatch",
@@ -1088,7 +1104,7 @@ export class OrganizationService {
           ...(position ? { roleKey: position.key } : {})
         });
       }
-      if (position && isRoleKey(position.key)) {
+      if (position && isRecognizedRoleKey(position.key)) {
         if (position.key === "super_admin") {
           addIssue({
             code: "project_super_admin",
@@ -1135,7 +1151,7 @@ export class OrganizationService {
           roleKey: assignment.positionKey
         });
       }
-      if (!isRoleKey(assignment.positionKey)) {
+      if (!isRecognizedRoleKey(assignment.positionKey)) {
         invalidAssignmentIds.add(assignment.id);
         addIssue({
           code: "invalid_role",
@@ -1160,6 +1176,7 @@ export class OrganizationService {
         });
       }
       if (
+        isRoleKey(assignment.positionKey) &&
         GLOBAL_USER_POSITION_ROLE_KEYS.includes(assignment.positionKey) &&
         !DUAL_SCOPE_ROLE_KEYS.includes(assignment.positionKey)
       ) {
@@ -1248,7 +1265,9 @@ export class OrganizationService {
   async getManagementCapabilities(actorUserId: string) {
     const directory = await this.getDirectory();
     const actor = directory.users.find((user) => user.id === actorUserId);
-    const roles = actor?.globalPositions.map((position) => position.key) ?? [];
+    const roles = (actor?.globalPositions.map((position) => position.key) ?? []).filter(
+      (role): role is RoleKey => isRoleKey(role)
+    );
     if (actor?.status !== "active" || !roles.some((role) => ORGANIZATION_MANAGER_ROLE_KEYS.includes(role))) {
       throw new ForbiddenException("当前账号没有人员账号管理权限");
     }
@@ -1268,7 +1287,7 @@ export class OrganizationService {
     })).map((user) => user.id));
     const canManagePerson = (user: OrganizationDirectoryReadModel["users"][number]) => {
       const targetRoles = [...user.globalPositions.map((role) => role.key), ...user.projectPositions.flatMap((project) => project.keys)];
-      const important = protectedUsers.has(user.id) || targetRoles.some((role) => role === "super_admin" || IMPORTANT_EMPLOYEE_ROLES.includes(role));
+      const important = protectedUsers.has(user.id) || targetRoles.some((role) => role === "super_admin" || (isRoleKey(role) && IMPORTANT_EMPLOYEE_ROLES.includes(role)));
       return user.id !== actorUserId && employeeManager && (roles.includes("chairman") || !important);
     };
     return {
@@ -1323,12 +1342,33 @@ export class OrganizationService {
     ]);
 
     const positions = rawPositions
-      .filter((position): position is typeof position & { key: RoleKey } =>
-        isRoleKey(position.key)
+      .filter(
+        (position): position is typeof position & { key: RoleKey } =>
+          isRoleKey(position.key) && !isRetiredRoleKey(position.key)
       )
+      .map((position) => ({
+        ...position,
+        name: roleLabel(position.key, position.name)
+      }))
       .sort((left, right) => compareText(left.name, right.name) || compareText(left.key, right.key));
-    const positionById = new Map(positions.map((position) => [position.id, position]));
+    const recognizedPositions = rawPositions
+      .filter(
+        (position): position is typeof position & { key: DirectoryRoleKey } =>
+          isRecognizedRoleKey(position.key)
+      )
+      .map((position) => ({
+        ...position,
+        name: roleLabel(position.key, position.name)
+      }));
     const positionByKey = new Map(positions.map((position) => [position.key, position]));
+    const recognizedPositionById = new Map(
+      recognizedPositions.map((position) => [position.id, position])
+    );
+    const recognizedPositionByKey = new Map(
+      recognizedPositions.map((position) => [position.key, position])
+    );
+    const roleDisplayName = (key: DirectoryRoleKey) =>
+      roleLabel(key, recognizedPositionByKey.get(key)?.name ?? key);
     const departmentById = new Map(
       departments.map((department) => [department.id, department] as const)
     );
@@ -1340,29 +1380,35 @@ export class OrganizationService {
       projectIds.add(member.projectId);
       rosterProjectIdsByUser.set(member.userId, projectIds);
     }
-    const legacyByUserAndProject = new Map<string, { keys: Set<RoleKey>; names: Set<string> }>();
+    const legacyByUserAndProject = new Map<
+      string,
+      { keys: Set<DirectoryRoleKey>; names: Set<string> }
+    >();
     for (const assignment of userPositions) {
       if (!assignment.projectId || !projectById.has(assignment.projectId)) continue;
       const mapKey = `${assignment.userId}\u0000${assignment.projectId}`;
-      const legacy = legacyByUserAndProject.get(mapKey) ?? { keys: new Set<RoleKey>(), names: new Set<string>() };
-      const position = positionById.get(assignment.positionId);
+      const legacy = legacyByUserAndProject.get(mapKey) ?? {
+        keys: new Set<DirectoryRoleKey>(),
+        names: new Set<string>()
+      };
+      const position = recognizedPositionById.get(assignment.positionId);
       if (position) legacy.keys.add(position.key);
-      legacy.names.add(position?.name ?? "未识别旧岗位");
+      legacy.names.add(position ? roleLabel(position.key, position.name) : "未识别旧岗位");
       legacyByUserAndProject.set(mapKey, legacy);
       const projectIds = rosterProjectIdsByUser.get(assignment.userId) ?? new Set<string>();
       projectIds.add(assignment.projectId);
       rosterProjectIdsByUser.set(assignment.userId, projectIds);
     }
 
-    const globalRolesByUser = new Map<string, Set<RoleKey>>();
-    const projectRolesByUserAndProject = new Map<string, Set<RoleKey>>();
+    const globalRolesByUser = new Map<string, Set<DirectoryRoleKey>>();
+    const projectRolesByUserAndProject = new Map<string, Set<DirectoryRoleKey>>();
     const projectIdsWithRolesByUser = new Map<string, Set<string>>();
-    const addProjectRole = (userId: string, projectId: string, key: RoleKey) => {
+    const addProjectRole = (userId: string, projectId: string, key: DirectoryRoleKey) => {
       if (key === "super_admin" || !projectById.has(projectId)) {
         return;
       }
       const mapKey = `${userId}\u0000${projectId}`;
-      const keys = projectRolesByUserAndProject.get(mapKey) ?? new Set<RoleKey>();
+      const keys = projectRolesByUserAndProject.get(mapKey) ?? new Set<DirectoryRoleKey>();
       keys.add(key);
       projectRolesByUserAndProject.set(mapKey, keys);
       const userProjects = projectIdsWithRolesByUser.get(userId) ?? new Set<string>();
@@ -1371,31 +1417,34 @@ export class OrganizationService {
     };
 
     for (const userPosition of userPositions) {
-      const position = positionById.get(userPosition.positionId);
+      const position = recognizedPositionById.get(userPosition.positionId);
       if (!position) {
         continue;
       }
       if (userPosition.projectId !== null) {
         addProjectRole(userPosition.userId, userPosition.projectId, position.key);
       } else {
-        const keys = globalRolesByUser.get(userPosition.userId) ?? new Set<RoleKey>();
+        const keys = globalRolesByUser.get(userPosition.userId) ?? new Set<DirectoryRoleKey>();
         keys.add(position.key);
         globalRolesByUser.set(userPosition.userId, keys);
       }
     }
 
     for (const member of projectMembers) {
-      if (!isRoleKey(member.positionKey) || !positionByKey.has(member.positionKey)) {
+      if (
+        !(isRoleKey(member.positionKey) && positionByKey.has(member.positionKey)) &&
+        !isRetiredRoleKey(member.positionKey)
+      ) {
         continue;
       }
-      addProjectRole(member.userId, member.projectId, member.positionKey);
+      addProjectRole(member.userId, member.projectId, member.positionKey as DirectoryRoleKey);
     }
 
     const actorGlobalRoles = effectiveActorUserId
-      ? (globalRolesByUser.get(effectiveActorUserId) ?? new Set<RoleKey>())
-      : new Set<RoleKey>();
-    const canViewAccountSecurity = [...actorGlobalRoles].some((role) =>
-      DIRECTORY_ACCOUNT_ADMIN_ROLES.has(role)
+      ? (globalRolesByUser.get(effectiveActorUserId) ?? new Set<DirectoryRoleKey>())
+      : new Set<DirectoryRoleKey>();
+    const canViewAccountSecurity = [...actorGlobalRoles].some(
+      (role) => isRoleKey(role) && DIRECTORY_ACCOUNT_ADMIN_ROLES.has(role)
     );
 
     const directoryUsers = users
@@ -1405,9 +1454,8 @@ export class OrganizationService {
         const canSeeMustChangePassword = canViewAccountSecurity || isSelf;
         const department = user.departmentId ? departmentById.get(user.departmentId) : undefined;
         const globalPositions = [...(globalRolesByUser.get(user.id) ?? [])]
-          .map((key) => positionByKey.get(key))
-          .filter((position): position is NonNullable<typeof position> => Boolean(position))
-          .map((position) => ({ key: position.key, name: position.name }))
+          .filter((key) => isRetiredRoleKey(key) || positionByKey.has(key))
+          .map((key) => ({ key, name: roleDisplayName(key) }))
           .sort(
             (left, right) =>
               compareText(left.name, right.name) || compareText(left.key, right.key)
@@ -1419,9 +1467,9 @@ export class OrganizationService {
             const keys = [
               ...(projectRolesByUserAndProject.get(`${user.id}\u0000${project.id}`) ?? [])
             ].sort((left, right) => {
-              const leftName = positionByKey.get(left)?.name ?? left;
-              const rightName = positionByKey.get(right)?.name ?? right;
-              return compareText(leftName, rightName);
+              const leftName = roleDisplayName(left);
+              const rightName = roleDisplayName(right);
+              return compareText(leftName, rightName) || compareText(left, right);
             });
             const legacy = legacyByUserAndProject.get(`${user.id}\u0000${project.id}`);
             return {
@@ -1429,7 +1477,7 @@ export class OrganizationService {
               projectCode: project.code,
               projectName: project.name,
               keys,
-              names: keys.map((key) => positionByKey.get(key)?.name ?? key),
+              names: keys.map((key) => roleDisplayName(key)),
               ...(legacy ? { needsReconciliation: true as const, legacySource: "user_position" as const,
                 legacyPositionKeys: [...legacy.keys].sort(), legacyPositionNames: [...legacy.names].sort() } : {})
             };

@@ -872,5 +872,93 @@ describe("OrganizationRoleService", () => {
       await expect(scoped.applyRoleRemoval("actor-user", { ...globalInput, userId: "actor-user" })).rejects.toBeInstanceOf(ForbiddenException);
       expect(auth.confirmPassword).not.toHaveBeenCalled();
     });
+
+    it("新增入口统一拦截已停用岗位 engineering_tech，且允许董事长与综合部主管撤销历史遗留 engineering_tech", async () => {
+      const { service, tx, auth, impacts } = createHarness({
+        actorRole: "chairman",
+        evaluation: {
+          preview: preview({
+            change: {
+              operation: "remove",
+              userId: "target-user",
+              scope: "project",
+              projectId: "project-1",
+              roleKey: "engineering_tech"
+            }
+          }),
+          targetAssignment: { id: "legacy-tech-member", source: "project_member" }
+        }
+      });
+
+      const retiredAdd = {
+        operation: "add" as const,
+        userId: "target-user",
+        scope: "project" as const,
+        projectId: "project-1",
+        roleKey: "engineering_tech" as never,
+        snapshotHash: HASH,
+        confirmationPassword: "password"
+      };
+      await expect(service.applyRoleAddition("actor-user", retiredAdd)).rejects.toEqual(
+        new BadRequestException("该岗位已停用移除，不能新增配置")
+      );
+      expect(auth.confirmPassword).not.toHaveBeenCalled();
+      expect(tx.projectMember.create).not.toHaveBeenCalled();
+
+      const scoped = new OrganizationRoleService(
+        {
+          ...tx,
+          project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) }
+        } as never,
+        auth as never,
+        { record: jest.fn() } as never,
+        impacts as never,
+        { queueNewApprovalDuties: jest.fn() } as never
+      );
+      await expect(
+        scoped.previewRoleAddition("actor-user", {
+          operation: "add",
+          userId: "target-user",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: "engineering_tech" as never
+        })
+      ).rejects.toEqual(new BadRequestException("该岗位已停用移除，不能新增配置"));
+      await expect(
+        scoped.assertCanMaintainBusinessEntryRole("actor-user", "target-user", {
+          operation: "grant",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: "engineering_tech"
+        })
+      ).rejects.toEqual(new BadRequestException("该岗位已停用移除，不能新增配置"));
+
+      // 撤销历史遗留 engineering_tech 放行
+      await expect(
+        scoped.assertCanMaintainBusinessEntryRole("actor-user", "target-user", {
+          operation: "revoke",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: "engineering_tech"
+        })
+      ).resolves.toBeUndefined();
+      await expect(
+        service.applyRoleRemoval("actor-user", {
+          operation: "remove",
+          userId: "target-user",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: "engineering_tech",
+          snapshotHash: HASH,
+          confirmationPassword: "password"
+        })
+      ).resolves.toMatchObject({
+        assignmentId: "legacy-tech-member",
+        source: "project_member"
+      });
+      expect(tx.projectMember.delete).toHaveBeenCalledWith({
+        where: { id: "legacy-tech-member" }
+      });
+    });
   });
 });

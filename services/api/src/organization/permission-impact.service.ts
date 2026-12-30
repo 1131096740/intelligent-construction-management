@@ -3,6 +3,7 @@ import {
   ACTION_REQUIRED_ROLES,
   DUAL_SCOPE_ROLE_KEYS,
   GLOBAL_USER_POSITION_ROLE_KEYS,
+  isRetiredRoleKey,
   ROLE_KEYS,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -10,7 +11,12 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
+import { isLegacyContractParallelRound } from "../contract/contract-approval-cutover";
 import { PrismaService } from "../database/prisma.service";
 import {
   EXPENSE_CURRENT_ROLE_SCOPE,
@@ -19,6 +25,10 @@ import {
 import type { PreviewRoleAdditionDto } from "./dto/preview-role-addition.dto";
 import type { PreviewRoleRemovalBatchDto } from "./dto/preview-role-removal-batch.dto";
 import type { PreviewRoleRemovalDto } from "./dto/preview-role-removal.dto";
+import {
+  RETIRED_ROLE_ADDITION_ERROR,
+  type RemovableRoleKey
+} from "./organization-management-policy";
 import { OrganizationService } from "./organization.service";
 
 const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
@@ -181,7 +191,7 @@ export interface NormalizedRoleRemovalChange {
   userId: string;
   scope: "global" | "project";
   projectId: string | null;
-  roleKey: RoleKey;
+  roleKey: RemovableRoleKey;
 }
 
 export interface NormalizedRoleAdditionChange {
@@ -304,6 +314,7 @@ export interface RoleAdditionEvaluation {
 interface DirectFacts {
   usersByProjectAndRole: Map<string, Set<string>>;
   usersByGlobalRole: Map<RoleKey, Set<string>>;
+  globalSuperAdminUserIds: Set<string>;
 }
 
 @Injectable()
@@ -421,7 +432,7 @@ export class PermissionImpactService {
         ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map((idx) => (instance.frozenNodes as unknown[])[idx])
         : instance.frozenNodes.slice(instance.currentNodeIndex);
       for (const node of nodesToCheck) {
-        if (!isRecord(node)) continue;
+        if (!isRecord(node) || isSkippedFrozenNode(node)) continue;
         // 只检测调出后仍存在的转审/委托职责；公司直接岗位另行保留并在预览说明。
         const identity = resolveApprovalReviewIdentity({
           node, actorUserId: userId, actorRoleKeys: [], actorRoleScopes: { globalRoleKeys: [], projectRoleKeys: [] },
@@ -504,28 +515,35 @@ export class PermissionImpactService {
     const issue = (code: RoleRemovalBlockingIssueCode) =>
       blockingIssues.push({ code, message: BLOCKING_ISSUE_MESSAGES[code] });
     const position = positions.find((row) => row.key === change.roleKey);
+    const isRetiredProjectRemoval =
+      change.scope === "project" && isRetiredRoleKey(change.roleKey);
 
     if (!users.some((user) => user.id === change.userId)) issue("target_user_missing");
-    if (!position) issue("target_position_missing");
+    if (!position && !isRetiredProjectRemoval) issue("target_position_missing");
     if (change.scope === "project" && !projects.some((project) => project.id === change.projectId)) {
       issue("target_project_missing");
     }
-    const targetAssignments = position
-      ? change.scope === "global"
-        ? userPositions.filter(
-            (assignment) =>
-              assignment.userId === change.userId &&
-              assignment.positionId === position.id &&
-              assignment.projectId === null
-          )
-        : projectMembers.filter(
-            (assignment) =>
-              assignment.userId === change.userId &&
-              assignment.projectId === change.projectId &&
-              assignment.positionKey === change.roleKey
-          )
-      : [];
-    if (position && targetAssignments.length === 0) issue("target_assignment_missing");
+    const targetAssignments =
+      change.scope === "global"
+        ? position
+          ? userPositions.filter(
+              (assignment) =>
+                assignment.userId === change.userId &&
+                assignment.positionId === position.id &&
+                assignment.projectId === null
+            )
+          : []
+        : position || isRetiredProjectRemoval
+          ? projectMembers.filter(
+              (assignment) =>
+                assignment.userId === change.userId &&
+                assignment.projectId === change.projectId &&
+                assignment.positionKey === change.roleKey
+            )
+          : [];
+    if ((position || isRetiredProjectRemoval) && targetAssignments.length === 0) {
+      issue("target_assignment_missing");
+    }
     if (targetAssignments.length > 1) issue("target_assignment_ambiguous");
 
     const targetAssignmentId = targetAssignments.length === 1 ? targetAssignments[0]?.id ?? null : null;
@@ -1091,6 +1109,9 @@ function normalizeAdditionChange(input: PreviewRoleAdditionDto): NormalizedRoleA
   if (input.operation !== "add") {
     throw new BadRequestException("只支持新增岗位");
   }
+  if (isRetiredRoleKey(input.roleKey)) {
+    throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+  }
   if (input.scope === "global" && input.projectId !== undefined && input.projectId !== null) {
     throw new BadRequestException("全局岗位不得提交项目标识");
   }
@@ -1212,6 +1233,7 @@ function buildDirectFacts(
   );
   const usersByGlobalRole = new Map<RoleKey, Set<string>>();
   const usersByProjectAndRole = new Map<string, Set<string>>();
+  const globalSuperAdminUserIds = new Set<string>();
   const add = (map: Map<string, Set<string>>, key: string, userId: string) => {
     if (!activeUserIds.has(userId)) return;
     const set = map.get(key) ?? new Set<string>();
@@ -1223,6 +1245,9 @@ function buildDirectFacts(
     const roleKey = roleByPositionId.get(assignment.positionId);
     if (!roleKey) continue;
     if (assignment.projectId === null) {
+      if (roleKey === "super_admin" && activeUserIds.has(assignment.userId)) {
+        globalSuperAdminUserIds.add(assignment.userId);
+      }
       if (!allowGlobalSuperAdmin && roleKey === "super_admin") continue;
       const set = usersByGlobalRole.get(roleKey) ?? new Set<string>();
       if (activeUserIds.has(assignment.userId)) set.add(assignment.userId);
@@ -1239,7 +1264,7 @@ function buildDirectFacts(
       assignment.userId
     );
   }
-  return { usersByGlobalRole, usersByProjectAndRole };
+  return { usersByGlobalRole, usersByProjectAndRole, globalSuperAdminUserIds };
 }
 
 function directUsersForRole(facts: DirectFacts, projectId: string | null, roleKey: RoleKey) {
@@ -1260,21 +1285,89 @@ function usesProcurementFrozenCandidates(businessType: string) {
   return businessType === "general_procurement" || businessType === "expense_claim";
 }
 
+function isSkippedFrozenNode(node: unknown): boolean {
+  return isRecord(node) && node.skipped === true;
+}
+
+function isDynamicContractV2Round(
+  instance: Pick<ApprovalInstanceRow, "businessType" | "frozenNodes">
+): boolean {
+  return (
+    instance.businessType === "contract_version" &&
+    (isSerialApprovalRound(instance.frozenNodes) || isParallelApprovalRound(instance.frozenNodes)) &&
+    !isLegacyContractParallelRound(instance.frozenNodes)
+  );
+}
+
+function allowsAnyBusinessRoleDirectSelfReview(
+  instance: Pick<ApprovalInstanceRow, "businessType" | "frozenNodes">
+): boolean {
+  return usesProcurementFrozenCandidates(instance.businessType) || isDynamicContractV2Round(instance);
+}
+
+function frozenContractDutyRoleScope(
+  node: Record<string, unknown>,
+  role: RoleKey
+): "global" | "project" | null {
+  const scopes = node.roleScopesByRole;
+  if (!scopes || typeof scopes !== "object" || Array.isArray(scopes)) return null;
+  const scope = (scopes as Record<string, unknown>)[role];
+  return scope === "global" || scope === "project" ? scope : null;
+}
+
+function resolveContractV2DutyRole(
+  node: Record<string, unknown>,
+  actorRoleScopes: { globalRoleKeys: readonly RoleKey[]; projectRoleKeys: readonly RoleKey[] },
+  isGlobalSuperAdmin: boolean
+): RoleKey | null {
+  if (isGlobalSuperAdmin || actorRoleScopes.globalRoleKeys.includes("super_admin")) {
+    return null;
+  }
+  if (isSkippedFrozenNode(node) || !Array.isArray(node.roleKeys)) {
+    return null;
+  }
+  const approved = Array.isArray(node.approvedRoleKeys) ? node.approvedRoleKeys : [];
+  const pending = (node.roleKeys as RoleKey[]).filter((role) => !approved.includes(role));
+  if (pending.length === 0) return null;
+  if (pending.some((role) => !frozenContractDutyRoleScope(node, role))) return null;
+  return (
+    pending.find((role) => {
+      const scope = frozenContractDutyRoleScope(node, role);
+      if (scope === "global") return actorRoleScopes.globalRoleKeys.includes(role);
+      return scope === "project" && actorRoleScopes.projectRoleKeys.includes(role);
+    }) ?? null
+  );
+}
+
 function directUsersForApprovalRole(facts: DirectFacts, instance: MappedApprovalInstance, roleKey: RoleKey) {
   const candidates = directUsersForRole(facts, instance.projectId, roleKey);
   const node = Array.isArray(instance.frozenNodes) ? instance.frozenNodes[instance.currentNodeIndex] : null;
-  if (!usesProcurementFrozenCandidates(instance.businessType) && !isGovernedFrozenApprovalNode(node)) return candidates;
-  if (!isRecord(node)) return [];
+  const dynamicContractV2 = isDynamicContractV2Round(instance);
+  if (
+    !dynamicContractV2 &&
+    !usesProcurementFrozenCandidates(instance.businessType) &&
+    !isGovernedFrozenApprovalNode(node)
+  ) {
+    return candidates;
+  }
+  if (!isRecord(node) || isSkippedFrozenNode(node)) return [];
   const dynamicExpenseNode =
     instance.businessType === "expense_claim" &&
     node.candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE;
   return candidates.filter((userId) => {
     const { globalRoleKeys, projectRoleKeys } = approvalActorScopes(facts, instance.projectId, userId);
+    const isGlobalSuperAdmin = facts.globalSuperAdminUserIds.has(userId);
+    if (dynamicContractV2) {
+      return (
+        resolveContractV2DutyRole(node, { globalRoleKeys, projectRoleKeys }, isGlobalSuperAdmin) ===
+        roleKey
+      );
+    }
     const identity = dynamicExpenseNode
       ? resolveExpenseParallelDutyIdentity({
           node: node as FrozenApprovalNode & { candidatePolicy?: unknown },
           actorUserId: userId,
-          actorRoleScopes: { globalRoleKeys, projectRoleKeys }
+          actorRoleScopes: { globalRoleKeys, projectRoleKeys, isGlobalSuperAdmin }
         })
       : resolveApprovalReviewIdentity({
           node: node as FrozenApprovalNode,
@@ -1339,11 +1432,13 @@ function buildImpact(
       }
     }
   }
+  const anyRoleSelfReview = allowsAnyBusinessRoleDirectSelfReview(instance);
   const roleCoverage = instance.parsedNode.pendingRoleKeys.map((roleKey) => {
     const rawDirect = directUsersForApprovalRole(directFacts, instance, roleKey);
+    const roleAllowsSelfReview =
+      LEADER_ROLE_KEYS.has(roleKey) || (anyRoleSelfReview && roleKey !== "super_admin");
     const directSelfReviewAllowed = (userId: string) =>
-      userId !== instance.applicantUserId ||
-      LEADER_ROLE_KEYS.has(roleKey) || usesProcurementFrozenCandidates(instance.businessType);
+      userId !== instance.applicantUserId || roleAllowsSelfReview;
     const directApproverUserIdsAfter = stableText(
       [...directRoleByUser.entries()]
         .filter(
@@ -1392,8 +1487,7 @@ function buildImpact(
       assignmentApproverUserIds,
       delegationApproverUserIds,
       requiresSelfReviewConfirmation:
-        directApproverUserIdsAfter.includes(instance.applicantUserId) &&
-        (LEADER_ROLE_KEYS.has(roleKey) || usesProcurementFrozenCandidates(instance.businessType)),
+        directApproverUserIdsAfter.includes(instance.applicantUserId) && roleAllowsSelfReview,
       executable: allApprovers.length > 0
     };
   });
@@ -1433,13 +1527,14 @@ function collectCandidateNodeIndexes(instance: MappedApprovalInstance): number[]
     return null;
   }
   if (
-    usesProcurementFrozenCandidates(instance.businessType) &&
+    (usesProcurementFrozenCandidates(instance.businessType) ||
+      instance.businessType === "contract_version") &&
     isParallelApprovalRound(instance.frozenNodes)
   ) {
     const activeIndexes = activeApprovalNodeIndexes(
       instance.frozenNodes,
       instance.currentNodeIndex
-    );
+    ).filter((nodeIndex) => !isSkippedFrozenNode((instance.frozenNodes as unknown[])[nodeIndex]));
     return activeIndexes.length > 0 ? activeIndexes : null;
   }
   const indexes: number[] = [];
@@ -1448,9 +1543,10 @@ function collectCandidateNodeIndexes(instance: MappedApprovalInstance): number[]
     nodeIndex < instance.frozenNodes.length;
     nodeIndex += 1
   ) {
+    if (isSkippedFrozenNode(instance.frozenNodes[nodeIndex])) continue;
     indexes.push(nodeIndex);
   }
-  return indexes;
+  return indexes.length > 0 ? indexes : null;
 }
 
 function collectRelevantAdditionNodes(
@@ -1514,7 +1610,7 @@ function collectRelevantRemovalNodes(
         nodeIndex,
         spotApprovalRoleSetForBusinessType(instance.businessType) ?? undefined
       );
-      if (!parsedNode || parsedNode.pendingRoleKeys.includes(change.roleKey)) {
+      if (!parsedNode || parsedNode.pendingRoleKeys.includes(change.roleKey as RoleKey)) {
         relevant.push({ ...instance, currentNodeIndex: nodeIndex, parsedNode });
       }
     }
@@ -1600,7 +1696,8 @@ function resolveUserOnNode(
   if (directRole) {
     const requiresSelfReviewConfirmation =
       userId === instance.applicantUserId &&
-      (LEADER_ROLE_KEYS.has(directRole) || usesProcurementFrozenCandidates(instance.businessType));
+      (LEADER_ROLE_KEYS.has(directRole) ||
+        (allowsAnyBusinessRoleDirectSelfReview(instance) && directRole !== "super_admin"));
     return {
       channel: "direct",
       roleKey: directRole,

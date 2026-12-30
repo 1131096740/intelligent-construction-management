@@ -1,7 +1,7 @@
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
+import { isRetiredRoleKey, ROLE_LABELS, roleLabel, type RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import type { AdjustProjectConstructionEnterpriseEffectiveDateDto } from "./dto/adjust-project-construction-enterprise-effective-date.dto";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
@@ -734,7 +734,10 @@ export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, user
     ? await deps.prisma.position.findMany({ where: { id: { in: globalPositionIds } } })
     : [];
   const globalPositionById = new Map(
-    globalPositions.map((position) => [position.id, { key: position.key as RoleKey, name: position.name }])
+    globalPositions.map((position) => [
+      position.id,
+      { key: position.key as RoleKey, name: roleLabel(position.key, position.name) }
+    ])
   );
   const globalRolesByUser = new Map<string, Array<{ key: RoleKey; name: string }>>();
   for (const assignment of globalAssignments) {
@@ -749,8 +752,10 @@ export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, user
     const key = `${assignment.projectId}:${assignment.userId}`;
     const legacy = legacyByProjectUser.get(key) ?? { keys: new Set<RoleKey>(), names: new Set<string>() };
     const position = globalPositionById.get(assignment.positionId);
-    if (position && ROLE_LABELS[position.key]) legacy.keys.add(position.key);
-    legacy.names.add(position?.name ?? "未识别旧岗位");
+    if (position && (Object.hasOwn(ROLE_LABELS, position.key) || isRetiredRoleKey(position.key))) {
+      legacy.keys.add(position.key);
+    }
+    legacy.names.add(position ? roleLabel(position.key, position.name) : "未识别旧岗位");
     legacyByProjectUser.set(key, legacy);
   }
 
@@ -764,7 +769,7 @@ export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, user
       const globalRoles = (globalRolesByUser.get(rowUserId) ?? []).sort((left, right) =>
         left.name.localeCompare(right.name, "zh-CN")
       );
-      const projectPositionNames = positions.map((role) => ROLE_LABELS[role] ?? "未识别项目岗位");
+      const projectPositionNames = positions.map((role) => roleLabel(role, "未识别项目岗位"));
       const legacy = legacyByProjectUser.get(key);
       const actorRoles = actorRolesByProject.get(project.id) ?? [];
       const isSelf = user.id === userId;
