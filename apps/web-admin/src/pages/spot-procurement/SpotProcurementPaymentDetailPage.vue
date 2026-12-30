@@ -418,6 +418,24 @@ usePageTitle(
   { fallback: "零星材料付款详情" }
 );
 const isRealPayment = computed(() => payment.value?.form === "real_payment");
+const hasMainCardRefund = computed(() => {
+  const raw = payment.value?.refundAmountCents;
+  if (!raw) return false;
+  try {
+    return BigInt(raw) > 0n;
+  } catch {
+    return false;
+  }
+});
+const hasMainCardCanceled = computed(() => {
+  const raw = payment.value?.canceledCompanyPaymentAmountCents;
+  if (!raw) return false;
+  try {
+    return BigInt(raw) > 0n;
+  } catch {
+    return false;
+  }
+});
 const canRegisterInWorkbench = computed(() => isRealPayment.value && actionEnabled("record_execution"));
 const reviewRequiresSelfReviewConfirmation = computed(() =>
   spotProcurementPaymentCapability.value?.availableActions.some(
@@ -3332,6 +3350,24 @@ function canInvalidateInvoiceRow(row: {
               <dt>累计实付</dt>
               <dd class="jg-money">
                 {{ money(payment.actualPaidAmountCents) }}
+              </dd>
+            </div>
+            <div v-if="isRealPayment && hasMainCardRefund">
+              <dt>累计退款</dt>
+              <dd class="jg-money">
+                {{ money(payment.refundAmountCents) }}
+              </dd>
+            </div>
+            <div v-if="isRealPayment && hasMainCardRefund">
+              <dt>净实付</dt>
+              <dd class="jg-money">
+                {{ money(payment.netPaidAmountCents) }}
+              </dd>
+            </div>
+            <div v-if="isRealPayment && hasMainCardCanceled">
+              <dt>已作废未付</dt>
+              <dd class="jg-money">
+                {{ money(payment.canceledCompanyPaymentAmountCents) }}
               </dd>
             </div>
             <div v-if="isRealPayment">

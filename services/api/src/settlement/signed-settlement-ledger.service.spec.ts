@@ -82,7 +82,11 @@ describe("SignedSettlementLedgerService", () => {
     const { service, prisma } = build({ "project-a": ["contract_staff"], "project-b": [] });
     const page = await service.list(["project-a", "project-b"], "staff-user");
     expect(prisma.signedContractSettlement.findMany).toHaveBeenCalledWith({
-      where: { projectId: { in: ["project-a", "project-b"] }, state: "confirmed" },
+      where: {
+        projectId: { in: ["project-a", "project-b"] },
+        state: "confirmed",
+        contractKind: { not: "upward" }
+      },
       orderBy: [{ reviewedAt: "desc" }, { createdAt: "desc" }]
     });
     expect(page.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001"]);
@@ -381,5 +385,65 @@ describe("SignedSettlementLedgerService", () => {
     expect(sheet.getRow(4).getCell(col("扣款金额（元）")).value).toBe(10);
     expect(sheet.getRow(4).getCell(col("质保金扣留（元）")).value).toBe(5);
     expect(sheet.getRow(4).getCell(col("应付金额（元）")).value).toBe(120.5);
+  });
+
+  it("P1-E: excludes upward internal settlements from list rows, summary totals, and Excel export sums", async () => {
+    const withUpward = [
+      ...settlements,
+      {
+        id: "signed-upward-1",
+        projectId: "project-a",
+        contractKind: "upward",
+        number: "UP-2026-001",
+        amountYuan: new Prisma.Decimal("999999.0000"),
+        confirmationNo: 9n,
+        confirmedContractSource: {
+          relationship: "upward",
+          name: "对上总包结算协议",
+          signingParty: "施工企业",
+          counterparty: "我方公司"
+        },
+        reviewedAt: new Date("2026-11-21T01:30:00.000Z"),
+        updatedAt: new Date("2026-11-21T01:30:00.000Z"),
+        reviewedByUserId: "reviewer-1"
+      }
+    ];
+    const prisma = {
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue(withUpward) },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "project-a", name: "总部综合楼" },
+          { id: "project-b", name: "数据中心" }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "reviewer-1", name: "合同部主管" }]) }
+    };
+    const visibility = {
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["project-a", ["contract_director"]],
+          ["project-b", ["contract_director"]]
+        ])
+      )
+    };
+    const service = new SignedSettlementLedgerService(
+      prisma as never,
+      visibility as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    const page = await service.list(["project-a", "project-b"], "director");
+    expect(page.rows.map((r) => r.settlementNo)).toEqual(["JS-A-001", "JS-B-001"]);
+    expect(page.summary.totalAmountYuan).toBe("125.5000");
+    expect(page.summary.totalPayableYuan).toBe("125.5000");
+
+    const sheet = await workbookOf(
+      (await service.exportLedger(["project-a", "project-b"], "director")).buffer
+    );
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1);
+    const moneyCol = headers.indexOf("结算金额（元）") + 1;
+    // Only 2 downstream/outside rows (rows 2 & 3); row 4 is totals = 125.5 (never 1,000,124.5)
+    expect(sheet.getRow(4).getCell(1).value).toBe("合计（不含待确定金额）");
+    expect(sheet.getRow(4).getCell(moneyCol).value).toBe(125.5);
   });
 });

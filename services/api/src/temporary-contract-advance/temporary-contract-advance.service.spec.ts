@@ -1484,7 +1484,15 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
         code: "ZFK-20261220-001",
         status: "abandoned"
       });
-      expect(fixture.updatedCalls).toEqual([{ status: "abandoned" }]);
+      expect(fixture.updatedCalls).toEqual([
+        expect.objectContaining({
+          status: "abandoned",
+          voidedRemainingAmountCents: 450000n,
+          closedShortAt: expect.any(Date),
+          closedShortByUserId: actorUserId,
+          closedShortReason: "重复提交且未打款，作废处理"
+        })
+      ]);
       expect(fixture.auth.preparePasswordConfirmation).toHaveBeenCalledWith(
         actorUserId,
         rawPasswordWithSpace

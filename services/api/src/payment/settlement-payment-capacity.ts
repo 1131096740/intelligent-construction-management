@@ -460,6 +460,10 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
     dbMoneyToBigInt(input.proxyPaidAmountCents ?? 0n, "项目代付金额") +
     dbMoneyToBigInt(input.convertedTemporaryAdvanceCents ?? 0n, "已转正暂付款金额") +
     outstandingPaymentCents +
+    unscheduledSystemAdvanceOccupancyCents(
+      input.advancePaymentRequests ?? [],
+      input.paymentTermsStages
+    ) +
     historicalOccupiedCents(capacityHistoricalBalance, input.paymentTermsStages);
   const remainingCents = duePayableCents - occupiedCents - advanceDeductionCents;
 
@@ -654,10 +658,11 @@ export function buildContractPaymentApplicationPreview(input: {
     ...input,
     advancePaymentRequests: input.advancePaymentRequests ?? []
   });
-  const systemPaidAdvanceCents = [
-    ...paidAdvanceCentsByTerms(input.advancePaymentRequests ?? []).values()
-  ].reduce(
-    (total, amount) => total + amount,
+  const systemPaidAdvanceCents = (input.advancePaymentRequests ?? []).reduce<bigint>(
+    (total, payment) => {
+      const paid = dbMoneyToBigInt(payment.paidAmountCents ?? 0n, "预付款实付金额");
+      return total + (paid > 0n ? paid : 0n);
+    },
     0n
   );
   const paidAdvanceCents = systemPaidAdvanceCents + historicalBalance.advancePaidCents;
@@ -1023,21 +1028,64 @@ function historicalBalanceReadModel(balance: NormalizedHistoricalContractPayment
   };
 }
 
+function scheduledAdvanceDeductionTermsIds(
+  stages: readonly ContractDuePaymentTermsStage[]
+): Set<string> {
+  const ids = new Set<string>();
+  for (const stage of stages) {
+    if (
+      isContractAdvanceStage(stage) &&
+      (stage.advanceDeductionMode ?? "none") !== "none"
+    ) {
+      ids.add(stage.paymentTermsVersionId);
+    }
+  }
+  return ids;
+}
+
 function hasScheduledAdvanceDeductionStage(
   stages: readonly ContractDuePaymentTermsStage[]
 ): boolean {
-  return stages.some(
-    (stage) =>
-      isContractAdvanceStage(stage) &&
-      (stage.advanceDeductionMode ?? "none") !== "none"
-  );
+  return scheduledAdvanceDeductionTermsIds(stages).size > 0;
+}
+
+/**
+ * 无分期扣回规则的系统合同预付款（如 #559 合同预付款，无 `advanceDeductionMode != "none"` 分期）
+ * 必须在 `contract_due` 可付容量中按「已付 + 未结占用」实扣，防止预付后再按全额结算重复超付。
+ */
+function unscheduledSystemAdvanceOccupancyCents(
+  advancePaymentRequests: readonly ContractAdvancePaymentRequest[],
+  stages: readonly ContractDuePaymentTermsStage[]
+): bigint {
+  const scheduledTermsIds = scheduledAdvanceDeductionTermsIds(stages);
+  let total = 0n;
+  for (const payment of advancePaymentRequests) {
+    if (payment.sourceType && payment.sourceType !== "contract_advance") {
+      continue;
+    }
+    if (
+      payment.paymentTermsVersionId &&
+      scheduledTermsIds.has(payment.paymentTermsVersionId)
+    ) {
+      continue;
+    }
+    const paid = dbMoneyToBigInt(payment.paidAmountCents ?? 0n, "预付款实付金额");
+    const safePaid = paid > 0n ? paid : 0n;
+    const outstanding = outstandingPaymentRequestCents(payment);
+    total += safePaid + outstanding;
+  }
+  return total;
 }
 
 function unscheduledHistoricalAdvanceOccupancyCents(
   balance: NormalizedHistoricalContractPaymentBalance,
   stages: readonly ContractDuePaymentTermsStage[]
 ): bigint {
-  if (hasScheduledAdvanceDeductionStage(stages)) {
+  const scheduledTermsIds = scheduledAdvanceDeductionTermsIds(stages);
+  const coveredBySchedule = balance.paymentTermsVersionId
+    ? scheduledTermsIds.has(balance.paymentTermsVersionId)
+    : hasScheduledAdvanceDeductionStage(stages);
+  if (coveredBySchedule) {
     return 0n;
   }
 
@@ -1070,6 +1118,10 @@ function withHistoricalAdvancePaid(
   balance: NormalizedHistoricalContractPaymentBalance
 ): ReadonlyMap<string, bigint> {
   const totals = new Map(paidAdvanceCentsByTermsValue);
+  // takeoverLevel === "NONE" 时历史预付已计入 historicalPaidCents，禁止在分期扣回中二次扣减。
+  if (balance.takeoverLevel === "NONE") {
+    return totals;
+  }
   if (balance.paymentTermsVersionId && balance.advancePaidCents > 0n) {
     addMapBigInt(totals, balance.paymentTermsVersionId, balance.advancePaidCents);
   }
@@ -1081,6 +1133,9 @@ function historicalAdvanceDeductedCentsByTerms(
   balance: NormalizedHistoricalContractPaymentBalance
 ): ReadonlyMap<string, bigint> {
   const totals = new Map<string, bigint>();
+  if (balance.takeoverLevel === "NONE") {
+    return totals;
+  }
   if (balance.paymentTermsVersionId && balance.advanceDeductedCents > 0n) {
     totals.set(balance.paymentTermsVersionId, balance.advanceDeductedCents);
   }

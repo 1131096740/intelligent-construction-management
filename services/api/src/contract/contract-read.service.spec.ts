@@ -6707,5 +6707,154 @@ describe("ContractReadService", () => {
         unconfirmedPaidCents: "50000"
       });
     });
+
+    it("P1-E: reads V2 amountYuan for remaining contract quota, prevents short-closed refund from inflating approvedPending, and includes contract-level proxy payments", async () => {
+      const now = new Date("2026-12-20T00:00:00.000Z");
+      const prisma = {
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-p1e",
+            projectId: "proj-p1e",
+            code: "HT-P1E-V2",
+            temporaryCode: null,
+            name: "V2直签分包合同",
+            counterparty: "测试劳务队",
+            contractTypeKey: "labor_subcontract",
+            source: "system",
+            ownerUserId: "u-owner",
+            voidedAt: null,
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-p1e",
+              contractId: "c-p1e",
+              versionNo: 1,
+              status: "effective",
+              numericProtocolVersion: 2,
+              amountCents: 0n,
+              amountYuan: new Prisma.Decimal("500000.0000"),
+              amountLimitType: "capped",
+              pricingNature: "fixed_total",
+              signingSubjectType: "our_company",
+              contractGovernanceVersion: 1,
+              taxFactStatus: "confirmed",
+              invoiceType: "vat_special",
+              defaultTaxRatePercent: new Prisma.Decimal("9"),
+              draftData: {},
+              draftRevision: 1,
+              createdAt: now,
+              updatedAt: now
+            }
+          ])
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-p1e", name: "示范项目" }) },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "terms-p1e", versionNo: 1, status: "effective" })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractSealTask: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "scs-p1e",
+              number: "YSJS-P1E-01",
+              amountYuan: new Prisma.Decimal("200000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("200000.0000"),
+              confirmationNo: 1n,
+              reviewedAt: now,
+              createdAt: now,
+              updatedAt: now
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              // Approved ¥100,000, paid ¥60,000, short-closed withdrawn ¥40,000, then refunded ¥20,000 -> net paid ¥40,000, approvedPending MUST be ¥0!
+              id: "pr-short-ref",
+              settlementId: null,
+              sourceType: "signed_settlement",
+              code: "FK-SHORT-REF-1",
+              status: "partially_paid",
+              requestedAmountCents: 100_000_00n,
+              approvedAmountCents: 100_000_00n,
+              paidAmountCents: 40_000_00n,
+              remainingWithdrawnCents: 40_000_00n,
+              updatedAt: now
+            }
+          ])
+        },
+        paymentExecution: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "exec-short-1",
+              paymentRequestId: "pr-short-ref",
+              amountCents: 60_000_00n,
+              paidAt: now,
+              voucherFileId: null
+            }
+          ])
+        },
+        paymentExecutionRefund: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              paymentExecutionId: "exec-short-1",
+              paymentRequestId: "pr-short-ref",
+              amountCents: 20_000_00n
+            }
+          ])
+        },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredPaymentVoucher: { findUnique: jest.fn().mockResolvedValue(null) },
+        projectProxyPayment: {
+          // Contract-level proxy payment (settlementId: null) MUST be included even when legacy settlements is empty!
+          findMany: jest.fn().mockResolvedValue([
+            { settlementId: null, amountCents: 15_000_00n }
+          ])
+        },
+        contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+
+      const detail = await new ContractReadService(prisma as never).getDetail(
+        "HT-P1E-V2",
+        undefined,
+        undefined,
+        undefined,
+        "2"
+      );
+      expect(detail.settlementPayment.summary).toEqual(
+        expect.arrayContaining([
+          { label: "累计生效结算", value: "¥200,000.00", tone: "success" },
+          { label: "已批待付", value: "¥0.00", tone: "warning" },
+          { label: "已实付", value: "¥40,000.00", tone: "success" },
+          { label: "总包代付", value: "¥15,000.00", tone: "success" },
+          { label: "累计已支付", value: "¥55,000.00", tone: "success" },
+          { label: "最新合同剩余额度", value: "¥300,000.00", tone: "primary" }
+        ])
+      );
+      expect(prisma.projectProxyPayment.findMany).toHaveBeenCalledWith({
+        where: {
+          voidedAt: null,
+          OR: [{ contractId: "c-p1e" }]
+        },
+        select: { settlementId: true, amountCents: true }
+      });
+    });
   });
 });

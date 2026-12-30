@@ -1,4 +1,4 @@
--- Migration #428: Align ContractWorkCompletionFact approval guard trigger with serial approval overhaul (#417/#418)
+-- Migration #429: Align ContractWorkCompletionFact approval guard trigger with serial approval overhaul (#417/#418)
 --
 -- Root cause:
 --   Migration #417 (20261223010000_serial_approval_triggers_alignment) updated

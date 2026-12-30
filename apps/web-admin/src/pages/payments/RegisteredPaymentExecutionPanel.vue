@@ -372,12 +372,21 @@ const selectedAccountBalanceCheck = computed<{ blocked: boolean; reason: string 
   : form.amountYuan.trim()
    ? parseYuanToTenThousandthsBigInt(form.amountYuan)
    : null;
+ const rawBankFeeUnits =
+  selectedAccountKind.value === "company" && form.bankFeeYuan.trim()
+   ? parseYuanToTenThousandthsBigInt(form.bankFeeYuan)
+   : null;
+ const bankFeeUnits = rawBankFeeUnits !== null && rawBankFeeUnits > 0n ? rawBankFeeUnits : 0n;
+ const totalIntendedUnits =
+  intendedUnits !== null && intendedUnits > 0n ? intendedUnits + bankFeeUnits : null;
  const intendedLabel = useOffsetCash ? "本次实际打款" : "本次拟付";
- if (intendedUnits !== null && intendedUnits > 0n && availableUnits < intendedUnits) {
-  const deficitUnits = intendedUnits - availableUnits;
+ if (totalIntendedUnits !== null && availableUnits < totalIntendedUnits) {
+  const deficitUnits = totalIntendedUnits - availableUnits;
   return {
    blocked: true,
-   reason: `可用余额 ${formatScaled10kYuan(availableUnits)}，${intendedLabel} ${formatScaled10kYuan(intendedUnits)}，差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
+   reason: bankFeeUnits > 0n
+    ? `可用余额 ${formatScaled10kYuan(availableUnits)}，${intendedLabel} ${formatScaled10kYuan(intendedUnits!)} ＋ 随单银行手续费 ${formatScaled10kYuan(bankFeeUnits)}（合计 ${formatScaled10kYuan(totalIntendedUnits)}），差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
+    : `可用余额 ${formatScaled10kYuan(availableUnits)}，${intendedLabel} ${formatScaled10kYuan(intendedUnits!)}，差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
   };
  }
  if (availableUnits <= 0n) {

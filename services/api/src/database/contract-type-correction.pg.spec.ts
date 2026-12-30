@@ -1106,7 +1106,7 @@ run(
       });
 
       // Register & confirm 3-duty serial ContractWorkCompletion (including a return_to_previous
-      // re-approval loop to verify migration #428 jg_check_contract_work_completion_fact_v1)
+      // re-approval loop to verify migration #429 jg_check_contract_work_completion_fact_v1)
       // for ¥6,000.0000 -> auto-clears both reminders and keeps OperatingSourceReplay zero-diff!
       const wcDraft = await workCompletionService.createDraft(
         contractA.version.id,

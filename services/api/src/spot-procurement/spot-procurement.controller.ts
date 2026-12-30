@@ -36,6 +36,8 @@ import { CloseSpotProcurementDto } from "./dto/close-spot-procurement.dto";
 import { CreateDirectSpotPaymentDto } from "./dto/create-direct-spot-payment.dto";
 import { CreateProcurementDiscrepancyDto } from "./dto/create-procurement-discrepancy.dto";
 import { ConfirmAbnormalTerminationDto } from "./dto/confirm-abnormal-termination.dto";
+import { RejectAbnormalTerminationDto } from "./dto/reject-abnormal-termination.dto";
+import { WithdrawAbnormalTerminationDto } from "./dto/withdraw-abnormal-termination.dto";
 import { CreateSpotProcurementDto } from "./dto/create-spot-procurement.dto";
 import { CreateSpotProcurementVersionDto } from "./dto/create-spot-procurement-version.dto";
 import { RecordProcurementRefundDto } from "./dto/record-procurement-refund.dto";
@@ -394,6 +396,34 @@ export class SpotProcurementController {
     @Body() body: ConfirmAbnormalTerminationDto
   ) {
     return this.applications.confirmAbnormalTermination(
+      procurementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":procurementId/abnormal-termination/rejection")
+  @RequireProjectRole("spot_procurement.abnormal_termination.confirm")
+  rejectAbnormalTermination(
+    @Param("procurementId") procurementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RejectAbnormalTerminationDto
+  ) {
+    return this.applications.rejectAbnormalTermination(
+      procurementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":procurementId/abnormal-termination/withdrawal")
+  @RequireProjectRole("spot_procurement.abnormal_termination.request")
+  withdrawAbnormalTermination(
+    @Param("procurementId") procurementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawAbnormalTerminationDto
+  ) {
+    return this.applications.withdrawAbnormalTermination(
       procurementId,
       user.id,
       body

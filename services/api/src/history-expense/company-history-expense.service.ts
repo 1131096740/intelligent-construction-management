@@ -570,6 +570,7 @@ export class CompanyHistoryExpenseService {
         where: { id: batchId },
         data: {
           status: "abandoned",
+          importFingerprint: `${batch.importFingerprint}:abandoned:${batch.id}`,
           abandonedAt: new Date(),
           abandonedByUserId: actorUserId,
           abandonReason: reason,
@@ -594,7 +595,10 @@ export class CompanyHistoryExpenseService {
   private async precheckRows(tx: Tx, company: { id: string; name: string }, input: PrecheckHistoryExpenseDto) {
     const rows = normalizeHistoryExpenseInputRows(input, (values, options) => companyRow(company.name, values, options));
     const existing = await tx.companyHistoryExpenseRow.findMany({
-      where: { batch: { companyEntityId: company.id }, businessRef: { in: rows.flatMap(row => row.businessRef ? [row.businessRef] : []) } },
+      where: {
+        batch: { companyEntityId: company.id, status: { not: "abandoned" } },
+        businessRef: { in: rows.flatMap(row => row.businessRef ? [row.businessRef] : []) }
+      },
       select: { businessRef: true, occurredAt: true, amountCents: true, reviewStatus: true }
     });
     return {

@@ -8,7 +8,7 @@
 | --- | --- |
 | Controller 源码路由 | 已扫描 308 条 |
 | Web API 请求 | 已扫描 109 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 902 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 904 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 12 条合同专项候选；物理删除授权固定为否 |
 
@@ -234,7 +234,7 @@
 | POST | `/contracts/:param/signed-archive-submissions/:param/confirm` | confirmSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/return` | returnSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/withdraw` | withdrawSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
-| GET | `/contracts/:param/signed-changes` | fetchSignedContractChanges | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| GET | `/contracts/:param/signed-changes` | fetchSignedContractChanges | apps/web-admin/src/pages/contracts/SignedContractChanges.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes` | submitSignedContractChange | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes/:param/abandon` | abandonSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | PATCH | `/contracts/:param/signed-changes/:param/draft` | updateSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |

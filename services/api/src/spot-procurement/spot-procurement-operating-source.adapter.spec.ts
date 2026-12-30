@@ -245,25 +245,48 @@ describe("POL-07 spot procurement operating sources", () => {
     );
   });
 
-  it("excludes included_in_opening spot payment executions from operating fund outflow projection (#704)", async () => {
+  it("includes included_in_opening spot payment executions in replay snapshots as opening_paid notice without fund outflow (P1-30)", async () => {
     const adapter = new SpotProcurementPaymentExecutionOperatingSourceAdapter();
+    const paymentRow = {
+      id: "pay-1",
+      projectId: "project-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      code: "LXFK-20261101-001",
+      paymentType: "direct",
+      payerAccountKind: "public_cash",
+      payerCompanyEntityId: null,
+      payeePartyId: null,
+      payeeUserId: null,
+      payeeNameSnapshot: "供应商甲",
+      procurement: { code: "LXCG-2026-0001" }
+    };
     const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: new Date("2026-12-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-assign-1",
+          businessPartyVersionId: "bpv-aff-1",
+          affiliateNameSnapshot: "挂靠施工企业",
+          affiliateCreditCodeSnapshot: "91310000000000000A"
+        })
+      },
+      spotProcurement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "proc-1",
+          code: "LXCG-2026-0001"
+        })
+      },
       spotProcurementPayment: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "pay-1",
-            projectId: "project-1",
-            procurementId: "proc-1",
-            procurementVersionId: "ver-1",
-            code: "LXFK-20261101-001",
-            paymentType: "direct",
-            payerAccountKind: "public_cash",
-            payerCompanyEntityId: null,
-            payeePartyId: null,
-            payeeUserId: null,
-            payeeNameSnapshot: "供应商甲"
-          }
-        ])
+        findMany: jest.fn().mockResolvedValue([paymentRow]),
+        findFirst: jest.fn().mockResolvedValue(paymentRow)
+      },
+      spotProcurementPaymentExecutionVoucher: {
+        findMany: jest.fn().mockResolvedValue([])
       },
       spotProcurementPaymentExecution: {
         findMany: jest.fn().mockResolvedValue([
@@ -302,32 +325,29 @@ describe("POL-07 spot procurement operating sources", () => {
       }
     };
 
-    await expect(adapter.readProjectSnapshots(tx as never, "project-1")).resolves.toEqual([]);
-    await expect(
-      adapter.readSourceSnapshot(tx as never, {
-        projectId: "project-1",
-        sourceType: "spot_procurement_payment_execution",
-        sourceBusinessId: "exec-opening-1"
-      })
-    ).resolves.toBeNull();
-
-    // Defense-in-depth: direct snapshot with openingTreatment=included_in_opening skips funds_decrease and never emits spurious payable_decrease
-    const mappedOpening = adapter.toOperatingFactInput(
-      snapshot("spot_procurement_payment_execution", "exec-opening-direct-1", {
-        paymentId: "pay-1",
-        procurementId: "proc-1",
-        procurementCode: "LXCG-2026-0001",
+    const projectSnapshots = await adapter.readProjectSnapshots(tx as never, "project-1");
+    expect(projectSnapshots).toHaveLength(1);
+    expect(projectSnapshots[0]).toMatchObject({
+      sourceBusinessId: "exec-opening-1",
+      sourceSnapshot: expect.objectContaining({
         openingTreatment: "included_in_opening",
-        amountCents: "8800",
-        paidAt: "2026-11-01T00:00:00.000Z",
-        confirmedAt: "2026-12-10T00:00:00.000Z",
-        executedByUserId: "keeper-1",
-        paymentType: "company_direct",
-        payerCompanyEntityId: "company-1",
-        payeeId: "downstream:供应商甲",
-        voucherFileIds: ["v-1"]
+        amountCents: "8800"
       })
-    );
+    });
+    const singleSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "spot_procurement_payment_execution",
+      sourceBusinessId: "exec-opening-1"
+    });
+    expect(singleSnapshot).toMatchObject({
+      sourceBusinessId: "exec-opening-1",
+      sourceSnapshot: expect.objectContaining({
+        openingTreatment: "included_in_opening"
+      })
+    });
+
+    // Direct snapshot with openingTreatment=included_in_opening emits opening_paid notice, skips funds_decrease and never emits spurious payable_decrease
+    const mappedOpening = adapter.toOperatingFactInput(singleSnapshot!);
     expect(mappedOpening.input.factKind).toBe("downstream_payment");
     expect(mappedOpening.input.amountCents).toBe(8800n);
     expect(mappedOpening.input.sourceSnapshot).toMatchObject({

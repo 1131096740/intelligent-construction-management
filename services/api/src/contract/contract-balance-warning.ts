@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { businessAmountFromLegacyCents, businessAmountToLegacyCents } from "@jiangkong/shared-domain";
+import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 
@@ -120,12 +121,28 @@ export async function readContractBalancePosition(
       ...(takeover?.historicalInitialSettlementId ? [takeover.historicalInitialSettlementId] : [])
     ])
   ];
-  const proxyPayments = proxySettlementIds.length
-    ? await tx.projectProxyPayment.findMany({
-        where: { settlementId: { in: proxySettlementIds }, voidedAt: null },
-        select: { amountCents: true }
-      })
-    : [];
+  const [proxyPayments, contractProxyExecutionPaidCents] = await Promise.all([
+    typeof (tx as unknown as { projectProxyPayment?: { findMany?: unknown } })
+      .projectProxyPayment?.findMany === "function"
+      ? tx.projectProxyPayment.findMany({
+          where: {
+            voidedAt: null,
+            OR: [
+              { contractId },
+              ...(proxySettlementIds.length > 0
+                ? [{ settlementId: { in: proxySettlementIds } }]
+                : [])
+            ]
+          },
+          select: { amountCents: true }
+        })
+      : Promise.resolve([]),
+    typeof (tx as unknown as { contractProxyExecution?: { findMany?: unknown } })
+      .contractProxyExecution?.findMany === "function" &&
+    typeof tx.settlement?.findMany === "function"
+      ? contractProxyPaidForContract(tx, contractId)
+      : Promise.resolve(0n)
+  ]);
   const systemSettledCents = systemSettlements.reduce((total, row) => total + row.amountCents, 0n);
   const seenSignedSettlementIds = new Set<string>();
   let signedSettledCents = 0n;
@@ -168,7 +185,9 @@ export async function readContractBalancePosition(
     const net = row.amountCents + delta - refund;
     return total + (net > 0n ? net : 0n);
   }, 0n);
-  const proxyPaidCents = proxyPayments.reduce((total, row) => total + row.amountCents, 0n);
+  const proxyPaidCents =
+    proxyPayments.reduce((total, row) => total + row.amountCents, 0n) +
+    contractProxyExecutionPaidCents;
   const settledPaidCents =
     systemPaidCents +
     convertedTempAdvanceCents +

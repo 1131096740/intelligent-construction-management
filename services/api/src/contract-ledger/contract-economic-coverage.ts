@@ -1,4 +1,7 @@
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
+import { isUpwardContractVersion } from "../contract/contract-subject-guard";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { normalizeSettlementPeriod } from "../operating-ledger/settlement-source-dedup";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { normalizeEconomicScope } from "./contract-economic-scope";
 import { confirmEconomicSettlementCoverage,assertSettledScopesPreserved } from "./contract-economic-settlement";
@@ -101,32 +104,156 @@ export function suspectedOverlap(a: EconomicDocument, b: EconomicDocument, amoun
 export async function lockEconomicProject(tx: Prisma.TransactionClient, projectId: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`);
 }
+function isHistoricalOpeningSettlementRow(row: {
+  code?: string | null;
+  sourceType?: string | null;
+  sourceTakeoverId?: string | null;
+}): boolean {
+  return (
+    row.sourceType === "historical_takeover" ||
+    Boolean(row.sourceTakeoverId) ||
+    (typeof row.code === "string" && row.code.startsWith("HT-OPEN-"))
+  );
+}
+
+function decimalYuanToCents(value: Prisma.Decimal | string | number | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const dec = value instanceof Prisma.Decimal ? value : new Prisma.Decimal(String(value));
+  return BigInt(dec.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0));
+}
+
 export async function economicDocuments(tx: Prisma.TransactionClient, projectId: string, selection?: { targetRef: string; targetVersionId?: string }): Promise<EconomicDocument[]> {
-  const [contracts, external, settlements, externalSettlements] = await Promise.all([
+  const signedSettlementClient = (tx as unknown as {
+    signedContractSettlement?: {
+      findMany?: Prisma.TransactionClient["signedContractSettlement"]["findMany"];
+    };
+  }).signedContractSettlement;
+  const contractTakeoverClient = (tx as unknown as {
+    contractTakeover?: {
+      findMany?: Prisma.TransactionClient["contractTakeover"]["findMany"];
+    };
+  }).contractTakeover;
+  const [contracts, external, settlements, externalSettlements, signedSettlements] = await Promise.all([
     tx.contract.findMany({ where: { projectId, voidedAt: null }, take: 10001 }),
     tx.projectAffiliateContractFact.findMany({ where: { projectId, status: { in: ["pending_confirm", "confirmed"] } }, take: 10001 }),
-    tx.settlement.findMany({ where: { projectId, status: { in: ["effective", "partially_paid", "paid"] } }, select: { contractId: true, amountCents: true }, take: 10001 }),
-    tx.projectAffiliateSettlementFact.findMany({ where: { projectId, status: "confirmed", affiliateCompanyContractId: null }, select: { contractLedgerId: true, amountCents: true, effectDirection: true }, take: 10001 })
+    tx.settlement.findMany({
+      where: { projectId, status: { in: ["effective", "partially_paid", "paid"] } },
+      select: { id: true, contractId: true, code: true, periodLabel: true, sourceType: true, sourceTakeoverId: true, amountCents: true },
+      take: 10001
+    }),
+    tx.projectAffiliateSettlementFact.findMany({
+      where: { projectId, status: "confirmed", affiliateCompanyContractId: null },
+      select: { contractLedgerId: true, periodLabel: true, amountCents: true, effectDirection: true },
+      take: 10001
+    }),
+    typeof signedSettlementClient?.findMany === "function"
+      ? signedSettlementClient.findMany({
+          where: {
+            projectId,
+            state: "confirmed",
+            contractKind: { in: ["downstream", "outside_fact"] }
+          },
+          select: { id: true, contractKind: true, contractId: true, number: true, amountYuan: true },
+          take: 10001
+        })
+      : Promise.resolve([])
   ]);
-  if ([contracts,external,settlements,externalSettlements].some(rows=>rows.length>10000)) throw new BadRequestException("项目履约资料过多，不能使用不完整范围确认复核");
-  const versions = await tx.contractVersion.findMany({ where: { contractId: { in: contracts.map(c=>c.id) } }, orderBy: { versionNo: "desc" } });
+  if ([contracts, external, settlements, externalSettlements, signedSettlements].some(rows => rows.length > 10000)) throw new BadRequestException("项目履约资料过多，不能使用不完整范围确认复核");
+  const contractIds = contracts.map(c => c.id);
+  const [versions, confirmedTakeovers] = await Promise.all([
+    tx.contractVersion.findMany({ where: { contractId: { in: contractIds } }, orderBy: { versionNo: "desc" } }),
+    contractIds.length > 0 && typeof contractTakeoverClient?.findMany === "function"
+      ? contractTakeoverClient.findMany({
+          where: {
+            contractId: { in: contractIds },
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: { not: null }
+          },
+          select: { contractId: true, historicalSettledCents: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const takeoverByContractId = new Map<string, bigint>();
+  for (const tk of confirmedTakeovers) {
+    if (!takeoverByContractId.has(tk.contractId)) {
+      takeoverByContractId.set(tk.contractId, tk.historicalSettledCents > 0n ? tk.historicalSettledCents : 0n);
+    }
+  }
   const documents: EconomicDocument[] = [];
   for (const c of contracts) {
     const own=versions.filter(v=>v.contractId===c.id);
     const v = selection ? (selection.targetRef===`contract:${c.id}` && selection.targetVersionId ? own.find(v=>v.id===selection.targetVersionId) : own.find(v=>v.effectiveAt) ?? own[0]) : own[0];
     if (!v || hasDirectSigningInput(v.draftData)) continue;
+    if (isUpwardContractVersion(v) || isBridgedChangeSupplementCarrier(c, v)) continue;
+    const isUnlimited = v.amountLimitType === "unlimited" || v.amountLimitType === "uncapped";
+    const ownSettlements = settlements.filter(s => s.contractId === c.id);
+    const hasConfirmedTakeover = takeoverByContractId.has(c.id);
+    const effectiveLegacySettlements = hasConfirmedTakeover
+      ? ownSettlements.filter(s => !isHistoricalOpeningSettlementRow(s))
+      : ownSettlements;
+    const legacyDedupKeys = new Set<string>();
+    for (const s of effectiveLegacySettlements) {
+      if (s.code?.trim()) legacyDedupKeys.add(normalizeSettlementPeriod(s.code.trim()));
+      if (s.periodLabel?.trim()) legacyDedupKeys.add(normalizeSettlementPeriod(s.periodLabel.trim()));
+    }
+    const legacySettledCents =
+      effectiveLegacySettlements.reduce((a, s) => a + s.amountCents, 0n) +
+      (takeoverByContractId.get(c.id) ?? 0n);
+    const seenSignedIds = new Set<string>();
+    let signedSettledCents = 0n;
+    for (const s of signedSettlements) {
+      if (s.contractKind !== "downstream" || s.contractId !== c.id) continue;
+      if (s.id) {
+        if (seenSignedIds.has(s.id)) continue;
+        seenSignedIds.add(s.id);
+      }
+      const normNum = s.number?.trim() ? normalizeSettlementPeriod(s.number.trim()) : "";
+      if (normNum && legacyDedupKeys.has(normNum)) continue;
+      if (s.amountYuan !== null && s.amountYuan !== undefined) {
+        signedSettledCents += decimalYuanToCents(s.amountYuan);
+      }
+    }
     documents.push({ ref: `contract:${c.id}`, projectId, reference: c.code ?? c.temporaryCode ?? "", title: c.name, counterparty: c.counterparty,
-      ...(v.numericProtocolVersion===2?{numericProtocolVersion:2 as const,amountCents:null,amountYuan:normalizeBusinessAmount(v.amountYuan===null?null:v.amountYuan.toString())}:{amountCents:v.amountLimitType === "uncapped" ? null : v.amountCents}), version: `${v.id}:${v.documentContentRevision}`,targetVersionId:v.id,
-      formal: Boolean(v.effectiveAt), hasFormalHistory: own.some(v=>Boolean(v.effectiveAt)), settledCents: settlements.filter(s=>s.contractId===c.id).reduce((a,s)=>a+s.amountCents,0n) });
+      ...(v.numericProtocolVersion===2
+        ? { numericProtocolVersion: 2 as const, amountCents: null, amountYuan: isUnlimited || v.amountYuan === null || v.amountYuan === undefined ? null : normalizeBusinessAmount(v.amountYuan.toString()) }
+        : { amountCents: isUnlimited ? null : v.amountCents }),
+      version: `${v.id}:${v.documentContentRevision}`, targetVersionId: v.id,
+      formal: Boolean(v.effectiveAt), hasFormalHistory: own.some(v=>Boolean(v.effectiveAt)),
+      settledCents: legacySettledCents + signedSettledCents });
   }
   for (const c of external.filter(c=>c.entryKind==="original")) {
     const pending=external.filter(a=>a.ledgerId===c.ledgerId&&a.entryKind!=="original"&&a.status==="pending_confirm");
     const target=selection?(selection.targetRef===`affiliate:${c.ledgerId}`?pending.find(a=>a.id===selection.targetVersionId):undefined):pending[0];
     const adjustments = external.filter(a=>a.ledgerId===c.ledgerId && (a.status==="confirmed"||a.id===target?.id));
-    const amount = c.amountCents === null ? null : c.amountCents + adjustments.filter(a=>a.id!==c.id).reduce((a,c)=>a+(c.effectDirection==="decrease"?-1n:1n)*(c.amountCents??0n),0n);
+    const isExternalUncapped = c.amountNature === "uncapped" || c.amountNature === "unlimited" || c.amountCents === null;
+    const amount = isExternalUncapped ? null : c.amountCents! + adjustments.filter(a=>a.id!==c.id).reduce((a,c)=>a+(c.effectDirection==="decrease"?-1n:1n)*(c.amountCents??0n),0n);
+    const ownExternalSettlements = externalSettlements.filter(s => s.contractLedgerId === c.ledgerId);
+    const externalDedupKeys = new Set<string>();
+    for (const s of ownExternalSettlements) {
+      if (s.periodLabel?.trim()) externalDedupKeys.add(normalizeSettlementPeriod(s.periodLabel.trim()));
+    }
+    const externalFactSettledCents = ownExternalSettlements.reduce(
+      (a, s) => a + (s.effectDirection === "decrease" ? -s.amountCents : s.amountCents),
+      0n
+    );
+    const seenExternalSignedIds = new Set<string>();
+    let externalSignedSettledCents = 0n;
+    for (const s of signedSettlements) {
+      if (s.contractKind !== "outside_fact" || s.contractId !== c.ledgerId) continue;
+      if (s.id) {
+        if (seenExternalSignedIds.has(s.id)) continue;
+        seenExternalSignedIds.add(s.id);
+      }
+      const normNum = s.number?.trim() ? normalizeSettlementPeriod(s.number.trim()) : "";
+      if (normNum && externalDedupKeys.has(normNum)) continue;
+      if (s.amountYuan !== null && s.amountYuan !== undefined) {
+        externalSignedSettledCents += decimalYuanToCents(s.amountYuan);
+      }
+    }
     documents.push({ ref: `affiliate:${c.ledgerId}`, projectId, reference: c.externalContractReference, title: c.description ?? c.externalContractReference,
       counterparty: c.counterpartyName, amountCents: amount, version: `${c.id}:${c.documentVersion}:${adjustments.filter(a=>a.id!==c.id).map(a=>a.id).sort().join(",")}`,
-      targetVersionId:target?.id,formal: c.status==="confirmed"&&!target, hasFormalHistory:c.status==="confirmed", settledCents: externalSettlements.filter(s=>s.contractLedgerId===c.ledgerId).reduce((a,s)=>a+(s.effectDirection==="decrease"?-s.amountCents:s.amountCents),0n) });
+      targetVersionId:target?.id,formal: c.status==="confirmed"&&!target, hasFormalHistory:c.status==="confirmed",
+      settledCents: externalFactSettledCents + externalSignedSettledCents });
   }
   return documents;
 }

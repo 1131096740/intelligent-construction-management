@@ -823,10 +823,15 @@ export class SpotProcurementSettlementService {
           tx,
           context.receipt.id
         );
+        const refundableDiscrepancyStatuses = new Set([
+          "awaiting_refund",
+          "awaiting_replenishment",
+          "awaiting_supplier_balance"
+        ]);
         if (
           !discrepancy ||
-          discrepancy.status !== "awaiting_refund" ||
-          discrepancy.resolutionType !== "full_refund"
+          !refundableDiscrepancyStatuses.has(discrepancy.status) ||
+          discrepancy.supplierBalanceEntryId !== null
         ) {
           throw new ConflictException(
             "当前采购不存在待登记到账的整笔供应商退款"
@@ -895,7 +900,7 @@ export class SpotProcurementSettlementService {
           await tx.spotProcurementDiscrepancy.updateMany({
             where: {
               id: discrepancy.id,
-              status: "awaiting_refund",
+              status: discrepancy.status,
               supplierBalanceEntryId: null
             },
             data: {

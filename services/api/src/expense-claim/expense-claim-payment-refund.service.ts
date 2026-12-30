@@ -25,6 +25,7 @@ interface ClaimLockRow {
   companyEntityNameSnapshot: string | null;
   companyPayableAmountCents: bigint;
   fundedAmountCents: bigint;
+  closedShortAt?: Date | null;
   handledByUserId: string;
   applicantUserId: string | null;
 }
@@ -141,7 +142,7 @@ export class ExpenseClaimPaymentRefundService {
       const roles = await this.requireRefundActor(tx, actorUserId);
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "companyEntityNameSnapshot",
-               "companyPayableAmountCents", "fundedAmountCents", "handledByUserId", "applicantUserId"
+               "companyPayableAmountCents", "fundedAmountCents", "closedShortAt", "handledByUserId", "applicantUserId"
         FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在，请刷新后重试");
@@ -229,7 +230,21 @@ export class ExpenseClaimPaymentRefundService {
         }
       });
       const capacity = await this.projectionFor(tx, claim, 0n);
-      await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: capacity.status } });
+      const shouldReopenShortClose =
+        capacity.remainingPayableCents > 0n && claim.closedShortAt != null;
+      await tx.expenseClaim.update({
+        where: { id: claim.id },
+        data: {
+          status: capacity.status,
+          ...(shouldReopenShortClose
+            ? {
+                closedShortAt: null,
+                closedShortByUserId: null,
+                closedShortReason: null
+              }
+            : {})
+        }
+      });
       await this.audit.record(tx, {
         actorUserId,
         action: "incidental_expense.refund.record",

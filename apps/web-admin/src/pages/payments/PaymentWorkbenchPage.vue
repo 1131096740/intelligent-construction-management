@@ -268,8 +268,11 @@
             </strong>
             <span>
               累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents)">
+                · 扣留质保金 {{ formatCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents ?? '0') }}
+              </template>
               · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
-              <template v-if="affiliatePaymentPreview.proxyPaidCents !== '0'">
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
                 · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
               </template>
               · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
@@ -314,6 +317,9 @@
             <span>
               合同金额 {{ affiliatePaymentPreview.amountNature === 'uncapped' ? '无固定总价' : formatCents(affiliatePaymentPreview.effectiveContractAmountCents) }}
               · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
+                · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
+              </template>
               · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
               · 当前可申请 {{ affiliatePaymentPreview.remainingDirectPaymentCents === null ? '按审批把关（无固定总价）' : formatCents(affiliatePaymentPreview.remainingDirectPaymentCents) }}
             </span>
@@ -343,7 +349,13 @@
               </strong>
               <span>
                 累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+                <template v-if="hasPositiveCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents)">
+                  · 扣留质保金 {{ formatCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents ?? '0') }}
+                </template>
                 · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+                <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
+                  · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
+                </template>
                 · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
                 · 当前可申请 {{ formatCents(affiliatePaymentPreview.remainingSettlementPayableCents) }}
               </span>
@@ -1829,10 +1841,20 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           ? formatCents(settlement.payableAmountCents)
           : "请先校验可付款额度"
     },
+    ...(affiliatePreview &&
+    createForm.sourceType !== "affiliate_direct_payment" &&
+    hasPositiveCents(affiliatePreview.confirmedSignedRetentionWithheldCents)
+      ? [
+          {
+            label: "扣留质保金",
+            value: formatCents(affiliatePreview.confirmedSignedRetentionWithheldCents ?? "0")
+          }
+        ]
+      : []),
     {
       label: contractPaymentRoute.value === "generic_direct" && !affiliatePreview ? "合同累计占用" : "已付金额",
       value: affiliatePreview
-        ? formatCents(affiliatePreview.actualPaidCents)
+        ? formatAffiliateTotalPaid(affiliatePreview.actualPaidCents, affiliatePreview.proxyPaidCents)
         : contractPaymentRoute.value === "generic_direct" && preview
         ? formatCents(preview.genericContractCapacity.contractOccupiedCents)
         : signedCapacity
@@ -1854,6 +1876,27 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
 
 function formatCents(amountCents: string | null) {
   return formatCentsDisplay(amountCents, { emptyText: "无法计算余额" });
+}
+
+function hasPositiveCents(amountCents?: string | null): boolean {
+  if (!amountCents) return false;
+  try {
+    return BigInt(amountCents.trim()) > 0n;
+  } catch {
+    return false;
+  }
+}
+
+function formatAffiliateTotalPaid(actualPaidCents: string, proxyPaidCents?: string | null): string {
+  if (!hasPositiveCents(proxyPaidCents)) {
+    return formatCents(actualPaidCents);
+  }
+  try {
+    const totalCents = BigInt(actualPaidCents.trim() || "0") + BigInt((proxyPaidCents ?? "0").trim() || "0");
+    return `${formatCents(totalCents.toString())}（含已代付 ${formatCents(proxyPaidCents ?? "0")}）`;
+  } catch {
+    return formatCents(actualPaidCents);
+  }
 }
 
 function formatInputAmount(value: string) {

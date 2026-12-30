@@ -2241,6 +2241,56 @@
       ]
     },
     {
+      "id": "spot-procurement.abnormal-termination-reject",
+      "usage": "page_action",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "trigger": {
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
+        "handler": "rejectAbnormalTerminationAction"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "spotProcurementCapability.availableActions",
+        "key": "reject_abnormal_termination"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "rejectSpotProcurementAbnormalTermination"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.abnormal-termination-withdraw",
+      "usage": "page_action",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "trigger": {
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
+        "handler": "withdrawAbnormalTerminationAction"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "spotProcurementCapability.availableActions",
+        "key": "withdraw_abnormal_termination"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "withdrawSpotProcurementAbnormalTermination"
+        }
+      ]
+    },
+    {
       "id": "spot-procurement.abnormal-termination-request",
       "usage": "page_action",
       "routePaths": [

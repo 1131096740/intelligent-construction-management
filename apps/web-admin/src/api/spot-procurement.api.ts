@@ -1832,6 +1832,26 @@ export function confirmSpotProcurementAbnormalTermination(procurementId: string)
   );
 }
 
+export function rejectSpotProcurementAbnormalTermination(
+  procurementId: string,
+  body: { reason: string }
+) {
+  return postJson<unknown>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/abnormal-termination/rejection`,
+    body
+  );
+}
+
+export function withdrawSpotProcurementAbnormalTermination(
+  procurementId: string,
+  body: { reason?: string } = {}
+) {
+  return postJson<unknown>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/abnormal-termination/withdrawal`,
+    body
+  );
+}
+
 export function createSpotProcurementDraft(
   body: CreateSpotProcurementDraftPayload
 ) {

@@ -91,7 +91,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         where: { advance: { projectId } },
         include: {
           advance: true,
-          account: { select: { companyEntityId: true } },
+          account: { select: { kind: true, companyEntityId: true } },
           execution: { select: { companyEntityIdSnapshot: true } }
         },
         orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
@@ -153,7 +153,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         where: { id, advance: { projectId: locator.projectId } },
         include: {
           advance: true,
-          account: { select: { companyEntityId: true } },
+          account: { select: { kind: true, companyEntityId: true } },
           execution: { select: { companyEntityIdSnapshot: true } }
         }
       });
@@ -289,27 +289,47 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         "temporaryAdvanceId",
         "待补合同暂付款"
       );
+      const creditorAllocations = this.readCreditorAllocationsFromSnapshot(
+        source,
+        company.id,
+        amountCents
+      );
+      const primaryCreditor: OperatingSubjectReference = {
+        kind: "participating_company",
+        id: creditorAllocations[0]!.companyEntityId
+      };
+      const receivableImpacts: AppendOperatingFactInput["impacts"] = creditorAllocations.map(
+        (alloc) => {
+          const single = creditorAllocations.length === 1;
+          return {
+            idempotencyKey: single
+              ? `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`
+              : `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable:${alloc.companyEntityId}`,
+            sourceImpactKey: single ? "receivable" : `receivable:${alloc.companyEntityId}`,
+            impactKind: "receivable_decrease",
+            amountCents: alloc.amountCents,
+            direction: "decrease",
+            subjectRole: "creditor",
+            subject: {
+              kind: "participating_company",
+              id: alloc.companyEntityId
+            },
+            description: "补签合同生效并转挂为合同预付款，冲销待补合同暂付往来"
+          };
+        }
+      );
       const input: AppendOperatingFactInput = {
         ...commonBase,
         factKind: "fund_movement",
         direction: "neutral",
         subjects: {
           debtor: company,
-          actualPayer: company,
+          actualPayer: primaryCreditor,
           payee: counterparty,
-          creditor: company
+          creditor: primaryCreditor
         },
         impacts: [
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
-            sourceImpactKey: "receivable",
-            impactKind: "receivable_decrease",
-            amountCents,
-            direction: "decrease",
-            subjectRole: "creditor",
-            subject: company,
-            description: "补签合同生效并转挂为合同预付款，冲销待补合同暂付往来"
-          },
+          ...receivableImpacts,
           {
             idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
             sourceImpactKey: contractId ? `payable:${contractId}` : "payable",
@@ -331,25 +351,43 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
     }
 
     if (eventKind === "refund") {
+      const isPublicCash =
+        source.fundingChannel === "public_cash" || source.payeeKind === "public_cash";
+      const creditorCompanyId =
+        typeof source.creditorCompanyEntityId === "string" &&
+        source.creditorCompanyEntityId.trim()
+          ? source.creditorCompanyEntityId.trim()
+          : company.id;
+      const creditorCompany: OperatingSubjectReference = {
+        kind: "participating_company",
+        id: creditorCompanyId
+      };
+      const payeeSubject: OperatingSubjectReference = isPublicCash
+        ? { kind: "public_cash", id: "public_cash" }
+        : company;
       const input: AppendOperatingFactInput = {
         ...commonBase,
         factKind: "fund_movement",
         direction: "inflow",
         subjects: {
-          actualPayer: company,
-          payee: company,
-          creditor: company
+          actualPayer: creditorCompany,
+          payee: payeeSubject,
+          creditor: creditorCompany
         },
         impacts: [
           {
             idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
             sourceImpactKey: "funds",
-            impactKind: "company_project_funds_increase",
+            impactKind: isPublicCash
+              ? "public_cash_funds_increase"
+              : "company_project_funds_increase",
             amountCents,
             direction: "increase",
             subjectRole: "payee",
-            subject: company,
-            description: "待补合同暂付款对方退款回流项目资金"
+            subject: payeeSubject,
+            description: isPublicCash
+              ? "待补合同暂付款对方退款回流公共现金"
+              : "待补合同暂付款对方退款回流项目资金"
           },
           {
             idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
@@ -358,7 +396,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
             amountCents,
             direction: "decrease",
             subjectRole: "creditor",
-            subject: company,
+            subject: creditorCompany,
             description: "待补合同暂付款对方退款冲销暂付往来"
           }
         ]
@@ -372,13 +410,42 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       if (!primaryCostCategory) {
         throw new BadRequestException("待补合同暂付款转无合同费用分类不受支持");
       }
+      const creditorAllocations = this.readCreditorAllocationsFromSnapshot(
+        source,
+        company.id,
+        amountCents
+      );
+      const primaryCreditor: OperatingSubjectReference = {
+        kind: "participating_company",
+        id: creditorAllocations[0]!.companyEntityId
+      };
+      const receivableImpacts: AppendOperatingFactInput["impacts"] = creditorAllocations.map(
+        (alloc) => {
+          const single = creditorAllocations.length === 1;
+          return {
+            idempotencyKey: single
+              ? `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`
+              : `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable:${alloc.companyEntityId}`,
+            sourceImpactKey: single ? "receivable" : `receivable:${alloc.companyEntityId}`,
+            impactKind: "receivable_decrease",
+            amountCents: alloc.amountCents,
+            direction: "decrease",
+            subjectRole: "creditor",
+            subject: {
+              kind: "participating_company",
+              id: alloc.companyEntityId
+            },
+            description: "待补合同暂付款转无合同费用冲销暂付往来"
+          };
+        }
+      );
       const input: AppendOperatingFactInput = {
         ...commonBase,
         factKind: "expense",
         direction: "neutral",
         subjects: {
           costBearingCompany: company,
-          creditor: company,
+          creditor: primaryCreditor,
           payee: counterparty
         },
         impacts: [
@@ -393,16 +460,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
             costCategoryCode: primaryCostCategory,
             description: "待补合同暂付款经审批转为无合同项目费用，一次性确认项目成本"
           },
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
-            sourceImpactKey: "receivable",
-            impactKind: "receivable_decrease",
-            amountCents,
-            direction: "decrease",
-            subjectRole: "creditor",
-            subject: company,
-            description: "待补合同暂付款转无合同费用冲销暂付往来"
-          }
+          ...receivableImpacts
         ]
       };
       return { entryKind: "original", input };
@@ -478,6 +536,279 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
     };
   }
 
+  private readCreditorAllocationsFromSnapshot(
+    source: Record<string, unknown>,
+    fallbackCompanyId: string,
+    totalAmountCents: bigint
+  ): Array<{ companyEntityId: string; amountCents: bigint }> {
+    const rawList = source.creditorAllocations;
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      const parsed: Array<{ companyEntityId: string; amountCents: bigint }> = [];
+      let sum = 0n;
+      for (const entry of rawList) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+        const rec = entry as Record<string, unknown>;
+        const companyEntityId =
+          typeof rec.companyEntityId === "string" ? rec.companyEntityId.trim() : "";
+        const rawAmount = rec.amountCents;
+        const amountCents =
+          typeof rawAmount === "string" && /^\d+$/.test(rawAmount) ? BigInt(rawAmount) : 0n;
+        if (companyEntityId && amountCents > 0n) {
+          parsed.push({ companyEntityId, amountCents });
+          sum += amountCents;
+        }
+      }
+      if (parsed.length > 0 && sum === totalAmountCents) {
+        return parsed;
+      }
+    }
+    const singleCreditor =
+      typeof source.creditorCompanyEntityId === "string" &&
+      source.creditorCompanyEntityId.trim()
+        ? source.creditorCompanyEntityId.trim()
+        : fallbackCompanyId;
+    return [{ companyEntityId: singleCreditor, amountCents: totalAmountCents }];
+  }
+
+  private async resolveCreditorAllocations(
+    tx: OperatingLedgerTransaction,
+    params: {
+      advanceId: string;
+      targetKind: "contract_bind" | "expense_conversion";
+      targetId: string;
+      targetAmountCents: bigint;
+      fallbackCompanyEntityId: string;
+    }
+  ): Promise<Array<{ companyEntityId: string; amountCents: bigint }>> {
+    const client = tx as TemporaryAdvancePrismaTx;
+    if (typeof client.temporaryContractAdvanceExecution?.findMany !== "function") {
+      return [
+        {
+          companyEntityId: params.fallbackCompanyEntityId,
+          amountCents: params.targetAmountCents
+        }
+      ];
+    }
+    const executions = await client.temporaryContractAdvanceExecution.findMany({
+      where: { temporaryAdvanceId: params.advanceId },
+      select: {
+        id: true,
+        amountCents: true,
+        companyEntityIdSnapshot: true,
+        paidAt: true,
+        createdAt: true
+      },
+      orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+    });
+    if (!executions.length) {
+      return [
+        {
+          companyEntityId: params.fallbackCompanyEntityId,
+          amountCents: params.targetAmountCents
+        }
+      ];
+    }
+    const distinctCompanies = [
+      ...new Set(
+        executions
+          .map((item) => item.companyEntityIdSnapshot?.trim())
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
+    if (distinctCompanies.length === 1) {
+      return [
+        {
+          companyEntityId: distinctCompanies[0]!,
+          amountCents: params.targetAmountCents
+        }
+      ];
+    }
+
+    const [refunds, contractConversions, expenseConversions] = await Promise.all([
+      typeof client.temporaryContractAdvanceRefund?.findMany === "function"
+        ? client.temporaryContractAdvanceRefund.findMany({
+            where: { temporaryAdvanceId: params.advanceId },
+            select: {
+              id: true,
+              executionId: true,
+              amountCents: true,
+              receivedAt: true,
+              createdAt: true
+            },
+            orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
+      typeof client.temporaryContractAdvanceContractConversion?.findMany === "function"
+        ? client.temporaryContractAdvanceContractConversion.findMany({
+            where: { temporaryAdvanceId: params.advanceId },
+            select: { id: true, amountCents: true, convertedAt: true },
+            orderBy: [{ convertedAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
+      typeof client.temporaryContractAdvanceExpenseConversion?.findMany === "function"
+        ? client.temporaryContractAdvanceExpenseConversion.findMany({
+            where: {
+              temporaryAdvanceId: params.advanceId,
+              status: "approved",
+              approvedAt: { not: null }
+            },
+            select: { id: true, amountCents: true, approvedAt: true },
+            orderBy: [{ approvedAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([])
+    ]);
+
+    type TimelineEvent =
+      | {
+          kind: "execution";
+          rank: 0;
+          at: number;
+          id: string;
+          companyEntityId: string;
+          amountCents: bigint;
+        }
+      | {
+          kind: "refund";
+          rank: 1;
+          at: number;
+          id: string;
+          executionId: string;
+          amountCents: bigint;
+        }
+      | {
+          kind: "contract_bind";
+          rank: 2;
+          at: number;
+          id: string;
+          amountCents: bigint;
+        }
+      | {
+          kind: "expense_conversion";
+          rank: 3;
+          at: number;
+          id: string;
+          amountCents: bigint;
+        };
+
+    const events: TimelineEvent[] = [
+      ...executions.map((item) => ({
+        kind: "execution" as const,
+        rank: 0 as const,
+        at: item.paidAt.getTime(),
+        id: item.id,
+        companyEntityId: item.companyEntityIdSnapshot || params.fallbackCompanyEntityId,
+        amountCents: item.amountCents
+      })),
+      ...refunds.map((item) => ({
+        kind: "refund" as const,
+        rank: 1 as const,
+        at: item.receivedAt.getTime(),
+        id: item.id,
+        executionId: item.executionId,
+        amountCents: item.amountCents
+      })),
+      ...contractConversions.map((item) => ({
+        kind: "contract_bind" as const,
+        rank: 2 as const,
+        at: item.convertedAt.getTime(),
+        id: item.id,
+        amountCents: item.amountCents
+      })),
+      ...expenseConversions.map((item) => ({
+        kind: "expense_conversion" as const,
+        rank: 3 as const,
+        at: (item.approvedAt ?? new Date(0)).getTime(),
+        id: item.id,
+        amountCents: item.amountCents
+      }))
+    ];
+    events.sort((a, b) => a.at - b.at || a.rank - b.rank || a.id.localeCompare(b.id));
+
+    const buckets: Array<{ executionId: string; companyEntityId: string; remaining: bigint }> = [];
+    const execCompanyById = new Map(
+      executions.map((item) => [
+        item.id,
+        item.companyEntityIdSnapshot || params.fallbackCompanyEntityId
+      ])
+    );
+
+    const consumeFifo = (
+      needed: bigint
+    ): Array<{ companyEntityId: string; amountCents: bigint }> => {
+      let left = needed;
+      const byCompany = new Map<string, bigint>();
+      const order: string[] = [];
+      for (const bucket of buckets) {
+        if (left <= 0n) break;
+        if (bucket.remaining <= 0n) continue;
+        const take = bucket.remaining < left ? bucket.remaining : left;
+        bucket.remaining -= take;
+        left -= take;
+        if (!byCompany.has(bucket.companyEntityId)) {
+          order.push(bucket.companyEntityId);
+        }
+        byCompany.set(
+          bucket.companyEntityId,
+          (byCompany.get(bucket.companyEntityId) ?? 0n) + take
+        );
+      }
+      if (left > 0n) {
+        const fb = params.fallbackCompanyEntityId;
+        if (!byCompany.has(fb)) order.push(fb);
+        byCompany.set(fb, (byCompany.get(fb) ?? 0n) + left);
+      }
+      return order
+        .map((companyEntityId) => ({
+          companyEntityId,
+          amountCents: byCompany.get(companyEntityId) ?? 0n
+        }))
+        .filter((item) => item.amountCents > 0n);
+    };
+
+    for (const event of events) {
+      if (event.kind === "execution") {
+        buckets.push({
+          executionId: event.id,
+          companyEntityId: event.companyEntityId,
+          remaining: event.amountCents
+        });
+        continue;
+      }
+      if (event.kind === "refund") {
+        let left = event.amountCents;
+        const exactBucket = buckets.find((b) => b.executionId === event.executionId);
+        if (exactBucket && exactBucket.remaining > 0n) {
+          const take = exactBucket.remaining < left ? exactBucket.remaining : left;
+          exactBucket.remaining -= take;
+          left -= take;
+        }
+        if (left > 0n) {
+          const targetCompany = execCompanyById.get(event.executionId);
+          for (const b of buckets) {
+            if (left <= 0n) break;
+            if (b.remaining <= 0n) continue;
+            if (targetCompany && b.companyEntityId !== targetCompany) continue;
+            const take = b.remaining < left ? b.remaining : left;
+            b.remaining -= take;
+            left -= take;
+          }
+        }
+        continue;
+      }
+      const allocated = consumeFifo(event.amountCents);
+      if (event.kind === params.targetKind && event.id === params.targetId) {
+        return allocated;
+      }
+    }
+
+    return [
+      {
+        companyEntityId: params.fallbackCompanyEntityId,
+        amountCents: params.targetAmountCents
+      }
+    ];
+  }
+
   private async buildContractBindSnapshot(
     tx: OperatingLedgerTransaction,
     effectiveDate: Date,
@@ -498,10 +829,22 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       };
     }
   ): Promise<OperatingSourceSnapshot> {
-    const affiliate = await readAffiliateSnapshot(tx, {
-      projectId: row.advance.projectId,
-      occurredAt: row.convertedAt
-    });
+    const [affiliate, creditorAllocations] = await Promise.all([
+      readAffiliateSnapshot(tx, {
+        projectId: row.advance.projectId,
+        occurredAt: row.convertedAt
+      }),
+      this.resolveCreditorAllocations(tx, {
+        advanceId: row.advance.id,
+        targetKind: "contract_bind",
+        targetId: row.id,
+        targetAmountCents: row.amountCents,
+        fallbackCompanyEntityId: row.advance.payerCompanyEntityId
+      })
+    ]);
+    const isSingleSameCompany =
+      creditorAllocations.length === 1 &&
+      creditorAllocations[0]!.companyEntityId === row.advance.payerCompanyEntityId;
     return {
       projectId: row.advance.projectId,
       sourceType: this.sourceType,
@@ -517,6 +860,18 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         contractId: row.contractId,
         contractVersionId: row.contractVersionId,
         companyEntityId: row.advance.payerCompanyEntityId,
+        ...(!isSingleSameCompany && creditorAllocations.length === 1
+          ? { creditorCompanyEntityId: creditorAllocations[0]!.companyEntityId }
+          : {}),
+        ...(creditorAllocations.length > 1
+          ? {
+              creditorCompanyEntityId: creditorAllocations[0]!.companyEntityId,
+              creditorAllocations: creditorAllocations.map((alloc) => ({
+                companyEntityId: alloc.companyEntityId,
+                amountCents: alloc.amountCents.toString()
+              }))
+            }
+          : {}),
         counterpartySubjectId: this.counterpartySubjectId(row.advance),
         payeeNameSnapshot: row.advance.payeeNameSnapshot,
         amountCents: row.amountCents.toString(),
@@ -540,7 +895,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       voucherFileId: string;
       recordedByUserId: string;
       createdAt: Date;
-      account?: { companyEntityId: string | null } | null;
+      account?: { kind?: string; companyEntityId: string | null } | null;
       execution?: { companyEntityIdSnapshot: string } | null;
       advance: {
         id: string;
@@ -556,10 +911,12 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       projectId: row.advance.projectId,
       occurredAt: row.receivedAt
     });
-    const companyEntityId =
-      row.account?.companyEntityId ??
-      row.execution?.companyEntityIdSnapshot ??
-      row.advance.payerCompanyEntityId;
+    const isPublicCash = row.account?.kind === "public_cash";
+    const creditorCompanyEntityId =
+      row.execution?.companyEntityIdSnapshot ?? row.advance.payerCompanyEntityId;
+    const companyEntityId = isPublicCash
+      ? creditorCompanyEntityId
+      : (row.account?.companyEntityId ?? creditorCompanyEntityId);
     return {
       projectId: row.advance.projectId,
       sourceType: this.sourceType,
@@ -574,6 +931,10 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         refundId: row.id,
         executionId: row.executionId,
         companyEntityId,
+        ...(isPublicCash ? { fundingChannel: "public_cash" } : {}),
+        ...(creditorCompanyEntityId !== companyEntityId
+          ? { creditorCompanyEntityId }
+          : {}),
         counterpartySubjectId: this.counterpartySubjectId(row.advance),
         payeeNameSnapshot: row.advance.payeeNameSnapshot,
         voucherFileId: row.voucherFileId,
@@ -609,10 +970,22 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
     }
   ): Promise<OperatingSourceSnapshot> {
     const approvedAt = row.approvedAt ?? new Date();
-    const affiliate = await readAffiliateSnapshot(tx, {
-      projectId: row.advance.projectId,
-      occurredAt: approvedAt
-    });
+    const [affiliate, creditorAllocations] = await Promise.all([
+      readAffiliateSnapshot(tx, {
+        projectId: row.advance.projectId,
+        occurredAt: approvedAt
+      }),
+      this.resolveCreditorAllocations(tx, {
+        advanceId: row.advance.id,
+        targetKind: "expense_conversion",
+        targetId: row.id,
+        targetAmountCents: row.amountCents,
+        fallbackCompanyEntityId: row.advance.payerCompanyEntityId
+      })
+    ]);
+    const isSingleSameCompany =
+      creditorAllocations.length === 1 &&
+      creditorAllocations[0]!.companyEntityId === row.advance.payerCompanyEntityId;
     return {
       projectId: row.advance.projectId,
       sourceType: this.sourceType,
@@ -627,6 +1000,18 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         expenseConversionId: row.id,
         costCategoryCode: row.costCategoryCode,
         companyEntityId: row.advance.payerCompanyEntityId,
+        ...(!isSingleSameCompany && creditorAllocations.length === 1
+          ? { creditorCompanyEntityId: creditorAllocations[0]!.companyEntityId }
+          : {}),
+        ...(creditorAllocations.length > 1
+          ? {
+              creditorCompanyEntityId: creditorAllocations[0]!.companyEntityId,
+              creditorAllocations: creditorAllocations.map((alloc) => ({
+                companyEntityId: alloc.companyEntityId,
+                amountCents: alloc.amountCents.toString()
+              }))
+            }
+          : {}),
         counterpartySubjectId: this.counterpartySubjectId(row.advance),
         payeeNameSnapshot: row.advance.payeeNameSnapshot,
         amountCents: row.amountCents.toString(),

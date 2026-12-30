@@ -18,9 +18,10 @@ import {
   OperatingLedgerService
 } from "../operating-ledger/operating-ledger.service";
 import {
-  OTHER_PROJECT_PAYMENT_CATEGORIES,
-  projectClaimPaymentCapacity
-} from "./other-project-payment";
+  resolveExpenseClaimDebtorCompanyId,
+  resolveIncidentalExpenseCostCategoryCode
+} from "./expense-claim-operating-source.adapter";
+import { projectClaimPaymentCapacity } from "./other-project-payment";
 
 const CORRECTION_CONFIRM_ROLES = ["finance_director"] as const;
 const EXPENSE_SOURCE_TYPE = "expense_claim_approval";
@@ -37,6 +38,7 @@ interface ClaimLockRow {
   incidentalExpenseCategory: string | null;
   payeeNameSnapshot: string | null;
   companyPayableAmountCents: bigint;
+  closedShortAt?: Date | null;
   handledByUserId: string;
   applicantUserId: string | null;
 }
@@ -108,6 +110,7 @@ export class ExpenseClaimCorrectionService {
           incidentalExpenseCategory: true,
           payeeNameSnapshot: true,
           companyPayableAmountCents: true,
+          closedShortAt: true,
           handledByUserId: true,
           applicantUserId: true
         }
@@ -182,7 +185,7 @@ export class ExpenseClaimCorrectionService {
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "costBearingCompanySpecified",
                "costBearingCompanyEntityId", "incidentalExpenseCategory",
-               "payeeNameSnapshot", "companyPayableAmountCents", "handledByUserId", "applicantUserId"
+               "payeeNameSnapshot", "companyPayableAmountCents", "closedShortAt", "handledByUserId", "applicantUserId"
         FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在，请刷新后重试");
@@ -260,10 +263,10 @@ export class ExpenseClaimCorrectionService {
       const direction = deltaCents < 0n ? "inflow" as const : "outflow" as const;
       const impactDirection = deltaCents < 0n ? "decrease" as const : "increase" as const;
       const confirmedAt = new Date();
-      const costCategoryCode = OTHER_PROJECT_PAYMENT_CATEGORIES.find(
-        (item) => item.key === claim.incidentalExpenseCategory
-      )?.costCategoryCode ?? "other_project_cost";
-      const companyId = claim.costBearingCompanySpecified ? claim.costBearingCompanyEntityId : claim.companyEntityId;
+      const costCategoryCode = resolveIncidentalExpenseCostCategoryCode(
+        claim.incidentalExpenseCategory
+      );
+      const companyId = resolveExpenseClaimDebtorCompanyId(claim);
       const company: AppendOperatingFactInput["subjects"]["costBearingCompany"] = companyId
         ? { kind: "participating_company", id: companyId } : undefined;
       const payee: AppendOperatingFactInput["subjects"]["payee"] = {
@@ -299,14 +302,34 @@ export class ExpenseClaimCorrectionService {
           : {}),
         sourceSnapshot: sourceJson({
           formalStatus: "confirmed",
+          correctionKind: "amount_correction",
           claimId: claim.id,
+          claimType: claim.claimType,
+          incidentalExpenseCategory: claim.incidentalExpenseCategory ?? null,
+          companyEntityId: claim.companyEntityId ?? null,
+          ...(claim.costBearingCompanySpecified
+            ? { costBearingCompanyEntityId: claim.costBearingCompanyEntityId ?? null }
+            : {}),
+          payeeNameSnapshot: claim.payeeNameSnapshot,
           originalOperatingFactId: original.id,
           originalAmountCents: originalAmountCents.toString(),
           correctedAmountCents: correctedAmountCents.toString(),
           deltaCents: deltaCents.toString(),
           reason,
           selfReviewReason,
-          fingerprint
+          fingerprint,
+          confirmedAt: confirmedAt.toISOString(),
+          confirmedByUserId: actorUserId,
+          operatingLedgerEffectiveDate:
+            original.operatingLedgerEffectiveDateSnapshot.toISOString(),
+          affiliate: {
+            assignmentId: original.affiliateAssignmentId,
+            businessPartyVersionId: original.affiliateBusinessPartyVersionId,
+            name: original.affiliateNameSnapshot,
+            ...(original.affiliateCreditCodeSnapshot
+              ? { creditCode: original.affiliateCreditCodeSnapshot }
+              : {})
+          }
         }),
         basisSnapshot: sourceJson({
           authority: "other_project_payment_correction",
@@ -314,7 +337,7 @@ export class ExpenseClaimCorrectionService {
           originalAmountCents: originalAmountCents.toString(),
           correctedAmountCents: correctedAmountCents.toString()
         }),
-        subjects: { ...(company ? { costBearingCompany: company } : {}), payee },
+        subjects: { ...(company ? { costBearingCompany: company, debtor: company } : {}), payee },
         impacts: [
           {
             idempotencyKey: `${EXPENSE_SOURCE_TYPE}:${correctionBusinessId}:confirmed_cost`,
@@ -339,9 +362,21 @@ export class ExpenseClaimCorrectionService {
         ]
       };
       await this.ledger.appendConfirmedSourceInTransaction(tx, factInput, actorUserId, "correction");
+      const shouldReopenShortClose =
+        capacity.remainingPayableCents > 0n && claim.closedShortAt != null;
       await tx.expenseClaim.update({
         where: { id: claim.id },
-        data: { companyPayableAmountCents: correctedAmountCents, status: capacity.status }
+        data: {
+          companyPayableAmountCents: correctedAmountCents,
+          status: capacity.status,
+          ...(shouldReopenShortClose
+            ? {
+                closedShortAt: null,
+                closedShortByUserId: null,
+                closedShortReason: null
+              }
+            : {})
+        }
       });
       await this.audit.record(tx, {
         actorUserId,

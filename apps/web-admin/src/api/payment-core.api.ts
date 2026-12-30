@@ -327,6 +327,8 @@ export interface AffiliateContractPaymentApplicationReadModel {
   paymentSubjectType: "affiliate";
   executionNotice: string;
   totalConfirmedSettledCents: string;
+  confirmedSignedRetentionWithheldCents?: string;
+  totalConfirmedPayableCents?: string;
   actualPaidCents: string;
   proxyPaidCents: string;
   outstandingPaymentRequestCents: string;

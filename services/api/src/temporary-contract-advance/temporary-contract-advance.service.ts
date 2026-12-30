@@ -2107,24 +2107,37 @@ export class TemporaryContractAdvanceService {
           } else {
             await this.auth.confirmPassword(actorUserId, rawConfirmationPassword, tx);
           }
+          const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
+          const now = new Date();
           const updated = await tx.temporaryContractAdvance.update({
             where: { id: current.id },
-            data: { status: "abandoned" }
+            data: {
+              status: "abandoned",
+              voidedRemainingAmountCents: approvedCents,
+              closedShortAt: now,
+              closedShortByUserId: actorUserId,
+              closedShortReason: reason
+            }
           });
-          await this.audit.record(tx, {
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
             actorUserId,
-            action: "temporary_contract_advance.void_approved",
+            domainAction: "temporary_contract_advance.void_approved",
             businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
             businessId: current.id,
-            metadata: {
-              code: current.code,
+            code: current.code,
+            projectId: current.projectId,
+            originalApprovedCents: approvedCents,
+            paidCents: 0n,
+            voidedRemainingCents: approvedCents,
+            reason,
+            applicantUserId: current.applicantUserId,
+            extraMetadata: {
               fromStatus: current.status,
-              approvedAmountCents: moneyCentsToApi(
-                current.approvedAmountCents ?? current.requestedAmountCents
-              ),
-              reason,
+              approvedAmountCents: moneyCentsToApi(approvedCents),
               actorRoles,
-              actedAsApplicant: isApplicant
+              actedAsApplicant: isApplicant,
+              mode: "full_unpaid_void"
             }
           });
           return {
@@ -2177,6 +2190,7 @@ export class TemporaryContractAdvanceService {
         actorUserId,
         "temporary_contract_advance.void_approved"
       );
+      afterVoidRemainingCommitted();
     }
     return result;
   }

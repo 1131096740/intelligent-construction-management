@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
-import { fingerprint } from "../common/takeover-record.utils";
+import { historyExpenseUnpostedFingerprint } from "../history-expense/history-expense.domain";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 
 const NOW = new Date("2026-12-14T10:00:00Z");
@@ -681,11 +681,12 @@ describe("independentPendingWorkItems", () => {
       rowNo: 1,
       sceneKey: "historical_expense",
       revision: 1,
+      reviewStatus: "verified",
+      amountCents: 20000n,
+      generatedFactId: null,
       valuesSnapshot: { businessRef: "费用-01", amountYuan: "200.00" }
     };
-    const expSnap = fingerprint({
-      rows: [{ id: expenseRow.id, revision: expenseRow.revision, values: expenseRow.valuesSnapshot }]
-    });
+    const expSnap = historyExpenseUnpostedFingerprint([expenseRow]);
     const expenseUnconfirmed = {
       id: "otb-exp",
       projectId: "p-1",
@@ -719,6 +720,36 @@ describe("independentPendingWorkItems", () => {
         currentNode: "待激活项目历史费用批次",
         nextAction: "专业确认已完成，去激活入账",
         targetPath: "/历史费用核实入账?projectId=p-1&recordId=otb-exp"
+      }
+    ]);
+
+    // Partially activated batches stay visible for finance_director and exclude already-posted rows from fingerprint.
+    const postedRow = {
+      id: "row-posted",
+      rowNo: 1,
+      sceneKey: "historical_expense",
+      revision: 2,
+      reviewStatus: "activated",
+      amountCents: 50000n,
+      generatedFactId: "fact-1",
+      valuesSnapshot: { businessRef: "费用-00", amountYuan: "500.00" }
+    };
+    const partialBatch = {
+      ...expenseUnconfirmed,
+      id: "otb-partial",
+      status: "partially_activated",
+      revision: 3,
+      totalRows: 2,
+      rows: [postedRow, expenseRow],
+      confirmations: [
+        { profession: "finance", revision: 2, snapshot: { fingerprint: expSnap, rowCount: 1 } }
+      ]
+    };
+    expect(await runWithBatch(partialBatch, ["finance_director"])).toMatchObject([
+      {
+        currentNode: "待激活项目历史费用批次",
+        nextAction: "专业确认已完成，去激活入账",
+        targetPath: "/历史费用核实入账?projectId=p-1&recordId=otb-partial"
       }
     ]);
   });
