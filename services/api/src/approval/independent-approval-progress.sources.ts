@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import {
+  HISTORICAL_EXPENSE_SCENE_KEY,
   fingerprint,
   isHistoricalExpenseTakeoverBatch
 } from "../common/takeover-record.utils";
@@ -1514,7 +1515,8 @@ function takeoverSnapshotFingerprint(value: unknown): string | undefined {
 }
 
 const operatingTakeoverBatch = source("operating_takeover_batch", "项目历史费用批次确认", "operatingTakeoverBatch", {
-  status: { in: ["under_review", "activated", "cancelled"] }
+  status: { in: ["under_review", "activated", "cancelled"] },
+  sceneKeys: { array_contains: [HISTORICAL_EXPENSE_SCENE_KEY] }
 }, async (db, row, identity) => {
   const state = str(row, "status");
   if (!["under_review", "activated", "cancelled"].includes(state)) return null;
@@ -1524,7 +1526,7 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "项目历史�
     many(db, "operatingTakeoverConfirmation", { batchId }, { confirmedAt: "asc" }),
     many(db, "operatingTakeoverRow", { batchId }, { rowNo: "asc" })
   ]);
-  const isHistoricalExpense = isHistoricalExpenseTakeoverBatch(batchRows, row.sceneKeys);
+  if (!isHistoricalExpenseTakeoverBatch(batchRows, row.sceneKeys)) return null;
   const currentSnapshot = batchRows.length > 0 ? takeoverRowsSnapshotFromRaw(batchRows) : null;
   const confirmedProfessions = new Set(
     currentSnapshot
@@ -1540,21 +1542,22 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "项目历史�
     code: str(row, "batchNo") || "历史费用批次",
     roles: pendingRoles.length > 0 ? pendingRoles : ["finance_director"],
     scope: "global_or_project",
-    pending: state === "under_review" && isHistoricalExpense,
+    pending: state === "under_review",
     approved: state === "activated",
     cancelled: state === "cancelled",
-    targetPath: isHistoricalExpense
-      ? (projectId
-          ? `/历史费用核实入账?projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(batchId)}`
-          : `/历史费用核实入账?recordId=${encodeURIComponent(batchId)}`)
-      : undefined,
+    targetPath: projectId
+      ? `/历史费用核实入账?projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(batchId)}`
+      : `/历史费用核实入账?recordId=${encodeURIComponent(batchId)}`,
     participants: people(str(row, "activatedByUserId"), ...confirmations.map(c => str(c, "confirmedByUserId"))),
     history: [
       ...confirmations.flatMap(c => event(c, "confirmedByUserId", "confirmedAt", str(c, "profession") === "contract" ? "合同侧确认" : "财务侧确认")),
       ...event(row, "activatedByUserId", "activatedAt", "批次激活")
     ]
   });
-}, { status: "under_review" });
+}, {
+  status: "under_review",
+  sceneKeys: { array_contains: [HISTORICAL_EXPENSE_SCENE_KEY] }
+});
 const companyHistoryExpenseBatch = source("company_history_expense_batch", "公司历史费用批次复核", "companyHistoryExpenseBatch", {
   OR: [
     { status: { in: ["under_review", "partially_activated", "activated"] } },
