@@ -148,6 +148,7 @@ import { TemporaryContractAdvanceNotificationService } from "./temporary-contrac
 
 const LIST_VIEWS = [
   "all",
+  "draft",
   "pending_approval",
   "pending_payment",
   "open",
@@ -720,7 +721,11 @@ export class TemporaryContractAdvanceService {
     const keyword = query.keyword?.trim().toLowerCase() ?? "";
 
     const filtered = mapped.filter((item) => {
-      if (view === "pending_approval") {
+      if (view === "draft") {
+        if (item.status !== "draft") {
+          return false;
+        }
+      } else if (view === "pending_approval") {
         if (item.status !== "approval_pending" && item.status !== "returned_for_revision") {
           return false;
         }
@@ -4924,6 +4929,8 @@ export class TemporaryContractAdvanceService {
         payeeNormalizedName: true,
         payeeNameSnapshot: true,
         expectedSignDate: true,
+        requestedAmountCents: true,
+        approvedAmountCents: true,
         paidAmountCents: true,
         convertedAmountCents: true,
         refundedAmountCents: true,
@@ -4942,11 +4949,13 @@ export class TemporaryContractAdvanceService {
 
     if (blocking.length > 0) {
       const first = blocking[0];
-      const openText = formatYuanFromCents(
+      const displayCents =
         first.balances.openBalanceCents > 0n
           ? first.balances.openBalanceCents
-          : first.item.paidAmountCents
-      );
+          : first.item.paidAmountCents > 0n
+            ? first.item.paidAmountCents
+            : (first.item.approvedAmountCents ?? first.item.requestedAmountCents ?? 0n);
+      const openText = formatYuanFromCents(displayCents);
       throw new ConflictException(
         `本项目对「${first.item.payeeNameSnapshot}」已有超期 ${first.balances.overdueDays} 天未补签合同的暂付款（单号 ${first.item.code}，原定 ${dateOnlyStringFromDbDate(first.item.expectedSignDate)} 补签，尚有 ${openText} 元未核销），须先补签转挂、退款或转费用核销后，才能在本项目对该收款方发起新的未签合同急付`
       );

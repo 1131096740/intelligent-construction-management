@@ -82,7 +82,7 @@ describe("independent review source eligibility", () => {
 
     await source("settlement_archive").listActiveIds!(client);
     expect(delegates.settlement.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { status: "pending_archive_confirm" }, select: { id: true } })
+      expect.objectContaining({ where: { status: { in: ["pending_archive_confirm", "archive_pending"] } }, select: { id: true } })
     );
 
     // employeeLoanRepayment is never pending -> 0 DB queries

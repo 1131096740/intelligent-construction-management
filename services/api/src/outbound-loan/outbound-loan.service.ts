@@ -5477,6 +5477,69 @@ export class OutboundLoanService {
       }
     }
 
+    const disbursementIds = row.disbursements.map((d) => d.id);
+    const [activeOffsetSlices, activeWriteOffs] = await Promise.all([
+      typeof tx.paymentExecutionOutboundLoanOffsetSlice?.findMany === "function"
+        ? tx.paymentExecutionOutboundLoanOffsetSlice.findMany({
+            where: {
+              OR: [
+                { originKind: "backfill_loan", outboundLoanId: row.id },
+                ...(disbursementIds.length
+                  ? [{ originKind: "approved_disbursement", outboundLoanDisbursementId: { in: disbursementIds } }]
+                  : [])
+              ],
+              offset: { status: "confirmed", reversedAt: null }
+            },
+            select: {
+              originKind: true,
+              outboundLoanId: true,
+              outboundLoanDisbursementId: true,
+              offset: { select: { code: true } }
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.outboundLoanWriteOff?.findMany === "function"
+        ? tx.outboundLoanWriteOff.findMany({
+            where: {
+              OR: [
+                { originKind: "backfill_loan", outboundLoanId: row.id },
+                ...(disbursementIds.length
+                  ? [{ originKind: "approved_disbursement", outboundLoanDisbursementId: { in: disbursementIds } }]
+                  : [])
+              ],
+              status: { in: ["approval_pending", "approved"] }
+            },
+            select: {
+              originKind: true,
+              outboundLoanId: true,
+              outboundLoanDisbursementId: true,
+              code: true,
+              status: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+    const offsetCodeByOriginKey = new Map<string, string>();
+    for (const slice of activeOffsetSlices) {
+      const key =
+        slice.originKind === "approved_disbursement" && slice.outboundLoanDisbursementId
+          ? `disb:${slice.outboundLoanDisbursementId}`
+          : `backfill:${slice.outboundLoanId}`;
+      if (!offsetCodeByOriginKey.has(key)) {
+        offsetCodeByOriginKey.set(key, slice.offset.code);
+      }
+    }
+    const writeOffByOriginKey = new Map<string, { code: string; status: string }>();
+    for (const wo of activeWriteOffs) {
+      const key =
+        wo.originKind === "approved_disbursement" && wo.outboundLoanDisbursementId
+          ? `disb:${wo.outboundLoanDisbursementId}`
+          : `backfill:${wo.outboundLoanId}`;
+      if (!writeOffByOriginKey.has(key)) {
+        writeOffByOriginKey.set(key, { code: wo.code, status: wo.status });
+      }
+    }
+
     const isFinanceDirector = roles.includes("finance_director");
     let canReverseBackfill = false;
     let backfillReversalBlockedReason: string | null = null;
@@ -5486,7 +5549,19 @@ export class OutboundLoanService {
       const ctx = row.accountId ? contextsByAccountId.get(row.accountId) : undefined;
       const isCustodian = ctx?.isCustodian ?? false;
       if (canActorReverseOutboundLoanRecord({ channel, roles, isCustodian })) {
-        if (row.openingTreatment === "post_opening_deduct") {
+        const backfillKey = `backfill:${row.id}`;
+        const offsetCode = offsetCodeByOriginKey.get(backfillKey);
+        const activeWo = writeOffByOriginKey.get(backfillKey);
+        if (offsetCode) {
+          canReverseBackfill = false;
+          backfillReversalBlockedReason = `该出借补录已被生效合同实付抵扣（单号 ${offsetCode}）占用，暂不可直接冲销`;
+        } else if (activeWo) {
+          canReverseBackfill = false;
+          backfillReversalBlockedReason =
+            activeWo.status === "approval_pending"
+              ? `该出借补录存在审批中的坏账核销申请（单号 ${activeWo.code}），暂不可直接冲销`
+              : `该出借补录已完成坏账核销（单号 ${activeWo.code}），不可冲销`;
+        } else if (row.openingTreatment === "post_opening_deduct") {
           const evalResult = evaluatePostOpeningOutboundLoanDeductReversal({
             currentConfirmed: ctx?.currentConfirmed ?? null,
             available: ctx?.available ?? null,
@@ -5522,7 +5597,19 @@ export class OutboundLoanService {
           isCustodian: ctx?.isCustodian ?? false
         })
       ) {
-        if (disb.openingTreatment === "post_opening_deduct") {
+        const disbKey = `disb:${disb.id}`;
+        const offsetCode = offsetCodeByOriginKey.get(disbKey);
+        const activeWo = writeOffByOriginKey.get(disbKey);
+        if (offsetCode) {
+          canReverse = false;
+          reversalBlockedReason = `该出借放款已被生效合同实付抵扣（单号 ${offsetCode}）占用，暂不可直接冲销`;
+        } else if (activeWo) {
+          canReverse = false;
+          reversalBlockedReason =
+            activeWo.status === "approval_pending"
+              ? `该出借放款存在审批中的坏账核销申请（单号 ${activeWo.code}），暂不可直接冲销`
+              : `该出借放款已完成坏账核销（单号 ${activeWo.code}），不可冲销`;
+        } else if (disb.openingTreatment === "post_opening_deduct") {
           const evalResult = evaluatePostOpeningOutboundLoanDeductReversal({
             currentConfirmed: ctx?.currentConfirmed ?? null,
             available: ctx?.available ?? null,

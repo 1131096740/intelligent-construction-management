@@ -1053,17 +1053,47 @@ export async function sumContractDueAllocatedCentsForSettlement(
   tx: Prisma.TransactionClient,
   settlementId: string
 ): Promise<bigint> {
-  const allocationClient = (tx as unknown as {
+  const client = tx as unknown as {
     paymentExecutionAllocation?: {
       findMany: (args: {
         where: {
-          settlementId: string;
-          allocationType: { in: string[] };
+          settlementId?: string;
+          paymentExecutionId?: { in: string[] };
+          allocationType: { in: string[] } | string;
         };
-        select: { amountCents: true };
-      }) => Promise<Array<{ amountCents: bigint }>>;
+        select: {
+          paymentExecutionId?: true;
+          allocationType?: true;
+          amountCents: true;
+        };
+      }) => Promise<
+        Array<{
+          paymentExecutionId?: string;
+          allocationType?: string;
+          amountCents: bigint;
+        }>
+      >;
     };
-  }).paymentExecutionAllocation;
+    paymentExecution?: {
+      findMany?: (args: {
+        where: { id: { in: string[] } };
+        select: { id: true; amountCents: true };
+      }) => Promise<Array<{ id: string; amountCents: bigint }>>;
+    };
+    paymentExecutionRefund?: {
+      findMany?: (args: {
+        where: { paymentExecutionId: { in: string[] }; executionType: string };
+        select: { paymentExecutionId: true; amountCents: true };
+      }) => Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+    };
+    paymentExecutionCorrection?: {
+      findMany?: (args: {
+        where: { paymentExecutionId: { in: string[] }; status: string };
+        select: { paymentExecutionId: true; amountDeltaCents: true };
+      }) => Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
+    };
+  };
+  const allocationClient = client.paymentExecutionAllocation;
 
   if (!allocationClient) {
     return 0n;
@@ -1074,10 +1104,101 @@ export async function sumContractDueAllocatedCentsForSettlement(
       settlementId,
       allocationType: { in: ["contract_due_payment", "advance_deduction"] }
     },
-    select: { amountCents: true }
+    select: { paymentExecutionId: true, allocationType: true, amountCents: true }
   });
+  if (!allocations.length) {
+    return 0n;
+  }
 
-  return sumMoneyCents(allocations.map((allocation) => allocation.amountCents));
+  const cashExecutionIds = [
+    ...new Set(
+      allocations
+        .filter((a) => a.allocationType !== "advance_deduction" && typeof a.paymentExecutionId === "string" && a.paymentExecutionId.length > 0)
+        .map((a) => a.paymentExecutionId!)
+    )
+  ];
+
+  const [executions, refunds, corrections] = cashExecutionIds.length
+    ? await Promise.all([
+        typeof client.paymentExecution?.findMany === "function"
+          ? client.paymentExecution.findMany({
+              where: { id: { in: cashExecutionIds } },
+              select: { id: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        typeof client.paymentExecutionRefund?.findMany === "function"
+          ? client.paymentExecutionRefund.findMany({
+              where: {
+                paymentExecutionId: { in: cashExecutionIds },
+                executionType: "payment_execution"
+              },
+              select: { paymentExecutionId: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        typeof client.paymentExecutionCorrection?.findMany === "function"
+          ? client.paymentExecutionCorrection.findMany({
+              where: {
+                paymentExecutionId: { in: cashExecutionIds },
+                status: "confirmed"
+              },
+              select: { paymentExecutionId: true, amountDeltaCents: true }
+            })
+          : Promise.resolve([])
+      ])
+    : [[], [], []];
+
+  const execAmountById = new Map(executions.map((e) => [e.id, e.amountCents]));
+  const refundByExecId = new Map<string, bigint>();
+  for (const r of refunds) {
+    if (!r.paymentExecutionId) continue;
+    refundByExecId.set(
+      r.paymentExecutionId,
+      (refundByExecId.get(r.paymentExecutionId) ?? 0n) + r.amountCents
+    );
+  }
+  const correctionDeltaByExecId = new Map<string, bigint>();
+  for (const c of corrections) {
+    correctionDeltaByExecId.set(
+      c.paymentExecutionId,
+      (correctionDeltaByExecId.get(c.paymentExecutionId) ?? 0n) + c.amountDeltaCents
+    );
+  }
+
+  // Group settlement's cash allocations by executionId to handle proportional reductions cleanly.
+  const cashAllocatedInSettlementByExecId = new Map<string, bigint>();
+  let totalCents = 0n;
+  for (const allocation of allocations) {
+    if (
+      allocation.allocationType === "advance_deduction" ||
+      !allocation.paymentExecutionId
+    ) {
+      totalCents += allocation.amountCents;
+      continue;
+    }
+    cashAllocatedInSettlementByExecId.set(
+      allocation.paymentExecutionId,
+      (cashAllocatedInSettlementByExecId.get(allocation.paymentExecutionId) ?? 0n) +
+        allocation.amountCents
+    );
+  }
+
+  for (const [execId, allocatedCents] of cashAllocatedInSettlementByExecId) {
+    const refunded = refundByExecId.get(execId) ?? 0n;
+    const delta = correctionDeltaByExecId.get(execId) ?? 0n;
+    const downwardReduction = refunded + (delta < 0n ? -delta : 0n);
+    if (downwardReduction <= 0n) {
+      totalCents += allocatedCents;
+      continue;
+    }
+    const execOriginal = execAmountById.get(execId) ?? 0n;
+    const denom = execOriginal > allocatedCents ? execOriginal : allocatedCents;
+    const proportionalReduction =
+      denom > 0n ? (allocatedCents * downwardReduction) / denom : downwardReduction;
+    const net = allocatedCents - proportionalReduction;
+    totalCents += net > 0n ? net : 0n;
+  }
+
+  return totalCents;
 }
 
 export function paymentRequestOutstandingCents(payment: {

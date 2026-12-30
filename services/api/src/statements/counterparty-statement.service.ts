@@ -36,6 +36,10 @@ import {
   summarizeContractInvoiceReceiptsByContractIds,
   toShanghaiDateOnlyUtc
 } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
+import {
+  allocatedProxyAmountForRefs,
+  loadContractProxyExecutionsForSourceRefs
+} from "../contract-ledger/contract-proxy-capacity";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
@@ -533,7 +537,15 @@ export class CounterpartyStatementService {
         findMany?: PrismaService["temporaryContractAdvanceContractConversion"]["findMany"];
       };
     }).temporaryContractAdvanceContractConversion;
-    const [executions, proxyPayments, convertedTempAdvances] = await Promise.all([
+    const contractProxySourceRefs = [
+      ...new Set([
+        `contract:${contract.id}`,
+        `contract_version:${effectiveVersion.id}`,
+        ...settlementIds.map((sid) => `settlement:${sid}`),
+        ...signedSettlements.map((ss) => `signed_settlement:${ss.id}`)
+      ])
+    ];
+    const [executions, proxyPayments, convertedTempAdvances, contractProxyExecutions] = await Promise.all([
       paymentRequestIds.length
         ? this.prisma.paymentExecution.findMany({
             where: { paymentRequestId: { in: paymentRequestIds } },
@@ -566,7 +578,12 @@ export class CounterpartyStatementService {
               }
             }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      loadContractProxyExecutionsForSourceRefs(
+        this.prisma as unknown as Prisma.TransactionClient,
+        contractProxySourceRefs,
+        { includePending: false, unlinkedOnly: true }
+      )
     ]);
 
     const executionIds = executions.map((row) => row.id);
@@ -745,7 +762,7 @@ export class CounterpartyStatementService {
 
     const legacySettlementKeys = new Set<string>();
     for (const row of systemSettlements) {
-      const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
+      const refDate = row.periodEnd ?? row.periodStart ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
       if (row.code?.trim()) {
         legacySettlementKeys.add(normalizeSettlementPeriod(row.code.trim()));
@@ -972,6 +989,36 @@ export class CounterpartyStatementService {
       });
     }
 
+    for (const proxyExec of contractProxyExecutions) {
+      if (proxyExec.entryKind !== "payment") continue;
+      const paidAt = proxyExec.occurredAt ?? proxyExec.createdAt ?? cutoffEnd;
+      if (paidAt > cutoffEnd) continue;
+      const allocatedCents = allocatedProxyAmountForRefs(proxyExec, contractProxySourceRefs);
+      if (allocatedCents <= 0n) continue;
+      const frozen = proxyExec.frozenSource as
+        | { actualPayer?: { name?: string | null }; reference?: string | null }
+        | null
+        | undefined;
+      const proxyPayerName = frozen?.actualPayer?.name?.trim() || ourCompanyName;
+      const desc = proxyExec.reason?.trim() || frozen?.reference?.trim() || "";
+      const paymentMethodSummary = desc ? `受控代付（${desc}）` : "受控代付";
+      grossPaidCents += allocatedCents;
+      sortablePayments.push({
+        sortBucket: 1,
+        order: paymentOrder++,
+        item: {
+          id: `contract-proxy-${proxyExec.id ?? paymentOrder}`,
+          paidDate: shanghaiDateOnly(paidAt),
+          payerCompanyName: proxyPayerName,
+          paymentMethodSummary,
+          amountCents: allocatedCents.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(allocatedCents),
+          amountDisplay: formatDisplayMoney(allocatedCents),
+          source: "project_proxy_payment"
+        }
+      });
+    }
+
     for (const converted of convertedTempAdvances) {
       const convRecord = converted as {
         id: string;
@@ -1038,6 +1085,37 @@ export class CounterpartyStatementService {
       });
     }
 
+    for (const proxyExec of contractProxyExecutions) {
+      if (proxyExec.entryKind !== "refund") continue;
+      const refundAt = proxyExec.occurredAt ?? proxyExec.createdAt ?? cutoffEnd;
+      if (refundAt > cutoffEnd) continue;
+      const allocatedCents = allocatedProxyAmountForRefs(proxyExec, contractProxySourceRefs);
+      if (allocatedCents <= 0n) continue;
+      refundedCents += allocatedCents;
+      const negativeCents = -allocatedCents;
+      const frozen = proxyExec.frozenSource as
+        | { actualPayer?: { name?: string | null }; reference?: string | null }
+        | null
+        | undefined;
+      const proxyPayerName = frozen?.actualPayer?.name?.trim() || ourCompanyName;
+      const desc = proxyExec.reason?.trim() || frozen?.reference?.trim() || "";
+      sortablePayments.push({
+        sortBucket: 1,
+        order: paymentOrder++,
+        item: {
+          id: `contract-proxy-refund-${proxyExec.id ?? paymentOrder}`,
+          paidDate: shanghaiDateOnly(refundAt),
+          payerCompanyName: proxyPayerName,
+          paymentMethodSummary: desc ? `受控代付退回（${desc}）` : "受控代付退回",
+          amountCents: negativeCents.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(negativeCents),
+          amountDisplay: formatDisplayMoney(negativeCents),
+          source: "payment_refund",
+          isRefund: true
+        }
+      });
+    }
+
     sortablePayments.sort((a, b) => {
       if (a.sortBucket !== b.sortBucket) return a.sortBucket - b.sortBucket;
       if (a.item.paidDate !== b.item.paidDate) return a.item.paidDate.localeCompare(b.item.paidDate);
@@ -1046,10 +1124,12 @@ export class CounterpartyStatementService {
     const paymentItems = sortablePayments.map((entry) => entry.item);
 
     const invoiceSummary = invoiceSummaryMap.get(contract.id);
+    const takeoverInvoicedAt = takeover?.historicalBalanceConfirmedAt ?? cutoffEnd;
     const fallbackHistoricalInvoicedCents =
       invoiceSummary &&
       invoiceSummary.historicalInvoicedCents === 0n &&
       !invoiceSummary.confirmedTakeoverId &&
+      takeoverInvoicedAt <= cutoffEnd &&
       typeof (this.prisma.contractTakeover as { findMany?: unknown } | undefined)?.findMany !==
         "function"
         ? BigInt(takeover?.historicalInvoicedCents ?? 0n)

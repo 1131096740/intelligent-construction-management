@@ -823,7 +823,7 @@ export class GeneralProcurementRequestService {
               }))
             : [],
           actions: actions
-            .filter(action => action.approvalInstanceId === item.id && ["approve", "return_to_applicant", "withdraw"].includes(action.action))
+            .filter(action => action.approvalInstanceId === item.id && ["approve", "return_to_applicant", "return_to_previous", "withdraw"].includes(action.action))
             .map(action => ({
               action: action.action,
               actorName: userNameById.get(action.actorUserId) ?? "原办理人",

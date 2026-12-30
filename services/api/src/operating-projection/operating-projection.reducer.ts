@@ -1310,10 +1310,11 @@ function classifyFactOpeningAdjustments(params: {
         ? -params.payableSignedCents
         : signedOpeningFactAmount(fact);
   }
-  // ④ 线下已付补录（非员工借款且无资金分录，即 included_in_opening）
+  // ④ 线下已付补录（非员工借款且非 post_opening_deduct，即 included_in_opening）
   else if (
     fact.sourceType === "offline_paid_backfill" &&
-    fact.factKind !== "employee_loan"
+    fact.factKind !== "employee_loan" &&
+    jsonText(source.openingTreatment) !== "post_opening_deduct"
   ) {
     openingPaid =
       params.confirmedCostImpactCount > 0

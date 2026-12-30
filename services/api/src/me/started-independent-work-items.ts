@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import type { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
@@ -901,6 +902,7 @@ export async function startedAdditionalIndependentWorkItems(
           contractGovernanceVersion: true,
           numericProtocolVersion: true,
           amountCents: true,
+          amountYuan: true,
           signingSubjectType: true,
           companyEntityNameSnapshot: true,
           affiliateNameSnapshot: true,
@@ -1040,7 +1042,21 @@ export async function startedAdditionalIndependentWorkItems(
           payeeName: cleanText(contract.counterparty),
           projectId: contract.projectId,
           projectName: projectName(contract.projectId),
-          amountText: formatCents(version.amountCents),
+          amountText: (() => {
+            if (version.numericProtocolVersion === 2) {
+              if (version.amountYuan !== null && version.amountYuan !== undefined) {
+                const cents = BigInt(
+                  new Prisma.Decimal(version.amountYuan.toString())
+                    .mul(100)
+                    .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                    .toFixed(0)
+                );
+                return formatCents(cents);
+              }
+              return version.amountCents !== 0n ? formatCents(version.amountCents) : "预计金额待明确";
+            }
+            return formatCents(version.amountCents);
+          })(),
           currentNode: isSeal
             ? "待综合部主管同意用章"
             : version.status === "pending_archive_confirm"

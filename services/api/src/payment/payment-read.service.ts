@@ -292,6 +292,25 @@ function canActorAdjustApprovedAmountOnSerialNode(input: {
   );
 }
 
+function effectiveDirectPaymentRequestedCents(payment: {
+  status: string;
+  requestedAmountCents: bigint;
+  paidAmountCents: bigint;
+  remainingWithdrawnCents?: bigint | null;
+}): bigint {
+  if (payment.status === "voided") {
+    return 0n;
+  }
+  if (payment.remainingWithdrawnCents != null) {
+    if (payment.paidAmountCents === 0n) {
+      return 0n;
+    }
+    const net = payment.requestedAmountCents - payment.remainingWithdrawnCents;
+    return net > 0n ? net : 0n;
+  }
+  return payment.requestedAmountCents;
+}
+
 function directPaymentSummary(
   amountLimitType: string | null | undefined,
   payments: Array<{
@@ -300,22 +319,34 @@ function directPaymentSummary(
     requestedAmountCents: bigint;
     approvedAmountCents: bigint | null;
     paidAmountCents: bigint;
+    remainingWithdrawnCents?: bigint | null;
   }>
 ) {
   const directPayments = payments.filter(
-    (payment) => payment.sourceType === "contract_due"
+    (payment) =>
+      payment.sourceType === "contract_due" &&
+      payment.status !== "voided" &&
+      !(payment.remainingWithdrawnCents != null && payment.paidAmountCents === 0n)
   );
   const cumulativeRequestedCents = sumMoneyCents(
-    directPayments.map((payment) => payment.requestedAmountCents)
+    directPayments.map((payment) => effectiveDirectPaymentRequestedCents(payment))
   );
   const cumulativeApprovedCents = sumMoneyCents(
-    directPayments.map((payment) =>
-      ["approved_pending_payment", "partially_paid", "paid"].includes(
-        payment.status
-      )
-        ? (payment.approvedAmountCents ?? payment.requestedAmountCents)
-        : 0n
-    )
+    directPayments.map((payment) => {
+      if (
+        !["approved_pending_payment", "partially_paid", "paid"].includes(
+          payment.status
+        )
+      ) {
+        return 0n;
+      }
+      const base = payment.approvedAmountCents ?? payment.requestedAmountCents;
+      if (payment.remainingWithdrawnCents != null) {
+        const net = base - payment.remainingWithdrawnCents;
+        return net > 0n ? net : 0n;
+      }
+      return base;
+    })
   );
   const cumulativePaidCents = sumMoneyCents(
     directPayments.map((payment) => payment.paidAmountCents)
@@ -597,6 +628,10 @@ export class PaymentReadService {
       amountDeltaCents: bigint;
       correctedPaidAt?: Date;
       confirmedAt?: Date | null;
+    }> = [],
+    refunds: Array<{
+      paymentExecutionId?: string | null;
+      amountCents: bigint;
     }> = []
   ): PaymentDetailReadModel["executionCoverages"] {
     let remainingFinanceCents = sumDbMoneyToBigInt(
@@ -627,12 +662,21 @@ export class PaymentReadService {
         }
       }
     }
+    const refundedByExecutionId = new Map<string, bigint>();
+    for (const refund of refunds) {
+      if (!refund.paymentExecutionId) continue;
+      refundedByExecutionId.set(
+        refund.paymentExecutionId,
+        (refundedByExecutionId.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents
+      );
+    }
 
     return [...executions]
       .sort((left, right) => this.executionTime(left) - this.executionTime(right))
       .map((execution, index) => {
         const execDelta = deltaByExecutionId.get(execution.id) ?? 0n;
-        const effectiveAmountCents = execution.amountCents + execDelta;
+        const execRefund = refundedByExecutionId.get(execution.id) ?? 0n;
+        const effectiveAmountCents = execution.amountCents + execDelta - execRefund;
         const positiveEffectiveCents = effectiveAmountCents > 0n ? effectiveAmountCents : 0n;
         const financeRecordedAmountCents =
           positiveEffectiveCents < remainingFinanceCents
@@ -645,8 +689,8 @@ export class PaymentReadService {
           ? chinaDateOnly(correctedPaid)
           : ((execution.paidAt ?? execution.createdAt)?.toISOString() ?? "-");
         const paidAmountText =
-          execDelta !== 0n
-            ? `${this.formatMoney(positiveEffectiveCents)}（原 ${this.formatMoney(execution.amountCents)}）`
+          execDelta !== 0n || execRefund > 0n
+            ? `${this.formatMoney(positiveEffectiveCents)}（原 ${this.formatMoney(execution.amountCents)}${execRefund > 0n ? `，已退 ${this.formatMoney(execRefund)}` : ""}）`
             : this.formatMoney(execution.amountCents);
         return {
           id: execution.id,
@@ -1227,7 +1271,7 @@ export class PaymentReadService {
       const remainderWithdrawn = payment.remainingWithdrawnCents != null;
       const remainingVoidedAt = (payment as { remainingVoidedAt?: Date | null }).remainingVoidedAt ?? null;
       const isZeroPaidFullVoid =
-        remainderWithdrawn && remainingVoidedAt !== null && paidAmountCents === 0n;
+        remainderWithdrawn && paidAmountCents === 0n;
       const ended =
         ["abandoned", "withdrawn", "approval_rejected", "rejected", "voided"].includes(
           payment.status
@@ -2191,7 +2235,8 @@ export class PaymentReadService {
               status: true,
               requestedAmountCents: true,
               approvedAmountCents: true,
-              paidAmountCents: true
+              paidAmountCents: true,
+              remainingWithdrawnCents: true
             }
           })
         : [];
@@ -2204,8 +2249,8 @@ export class PaymentReadService {
             ),
             afterCurrentRequestCents: moneyCentsToApi(
               sumMoneyCents(
-                directPaymentRows.map(
-                  (row) => row.requestedAmountCents
+                directPaymentRows.map((row) =>
+                  effectiveDirectPaymentRequestedCents(row)
                 )
               )
             ),
@@ -2602,7 +2647,10 @@ export class PaymentReadService {
     const lifecycleKind = returnedForRevision || payment.status === "abandoned"
       ? "approval_draft"
       : "formal_record";
-    const ledgerView = payment.status === "abandoned"
+    const isDetailEnded =
+      ["abandoned", "withdrawn", "approval_rejected", "rejected", "voided"].includes(payment.status) ||
+      (remainingWithdrawnCents !== null && paidAmountCents === 0n);
+    const ledgerView = isDetailEnded
       ? "ended"
       : returnedForRevision
         ? "returned_for_revision"
@@ -3257,7 +3305,7 @@ export class PaymentReadService {
                 };
               })
               .reverse()
-          : this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows),
+          : this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows, refundRows),
       ...(registeredExecutionCapability ? {registeredExecutionCapability} : {}),
       traceRules: [
         isContractAdvance

@@ -499,11 +499,7 @@ export class LoanLedgerService {
         const includeReversed = query.includeReversed === "true";
         const whereConditions: Prisma.OutboundLoanWhereInput[] = [];
         if (query.status) {
-          if (query.status === "reversed" && !includeReversed) {
-            whereConditions.push({ status: { in: [] } });
-          } else {
-            whereConditions.push({ status: query.status });
-          }
+          whereConditions.push({ status: query.status });
         } else if (!includeReversed) {
           whereConditions.push({
             status: { notIn: ["reversed", "cancelled", "abandoned"] }
@@ -550,9 +546,14 @@ export class LoanLedgerService {
                 loan.status === "approved_pending_disbursement" ||
                 loan.status === "partially_disbursed"
               ) {
+                const isPublicCash =
+                  loan.fundingChannel === "public_cash" ||
+                  loan.preferredFundingChannel === "public_cash";
                 return [{
                   key: loan.id,
-                  roleKeys: ["finance_staff", "finance_director"],
+                  roleKeys: isPublicCash
+                    ? ["comprehensive_director"]
+                    : ["finance_staff", "finance_director"],
                   scope: "global"
                 }];
               }

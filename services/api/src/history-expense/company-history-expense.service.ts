@@ -160,7 +160,7 @@ export class CompanyHistoryExpenseService {
     await this.company(this.prisma, companyEntityId, false);
     const batches = await this.prisma.companyHistoryExpenseBatch.findMany({
       where: { companyEntityId }, orderBy: { createdAt: "desc" },
-      include: { rows: { select: { reviewStatus: true } } }
+      include: { rows: { select: { id: true, reviewStatus: true, correctedRowId: true } } }
     });
     return batches
       .map(batch => ({ batch, view: batchView(batch) }))
@@ -207,18 +207,24 @@ export class CompanyHistoryExpenseService {
     const untouchedReview = !batch.activatedAt && !batch.confirmedAt && batch.confirmedRevision === null &&
       batch.rows.every(row => row.reviewStatus === "pending");
     const reviewActive = view.status !== "draft" && view.status !== "abandoned";
+    const effectiveRows = batch.rows.filter(row => !correctedIds.has(row.id));
+    const allNotOccurredUnactivated =
+      !batch.activatedAt &&
+      effectiveRows.length > 0 &&
+      effectiveRows.every(row => row.reviewStatus === "not_occurred");
+    const canProceedReview = view.verifiedRows > 0 || allNotOccurredUnactivated;
     return {
       ...view, projectId: null, companyEntityId, rows,
       sourceFileId: null, sourceFileName: null, importFingerprint: batch.importFingerprint,
-      summary: summarizeHistoryExpenseRows(batch.rows.filter(row => !correctedIds.has(row.id)).map(row => ({
+      summary: summarizeHistoryExpenseRows(effectiveRows.map(row => ({
         ...row, posted: row.reviewStatus === "activated"
       }))),
       confirmation: batch.confirmedAt && batch.confirmedByUserId && batch.confirmedRevision !== null
         ? { confirmedAt: batch.confirmedAt.toISOString(), confirmedByUserId: batch.confirmedByUserId, revision: batch.confirmedRevision }
         : null,
       canVerify: company.isActive && reviewActive && canPerform("history_expense.verify", roles),
-      canConfirm: company.isActive && reviewActive && view.verifiedRows > 0 && canPerform("history_expense.confirm", roles),
-      canActivate: company.isActive && reviewActive && view.verifiedRows > 0 && batch.confirmedRevision === batch.revision && canPerform("history_expense.activate", roles),
+      canConfirm: company.isActive && reviewActive && canProceedReview && canPerform("history_expense.confirm", roles),
+      canActivate: company.isActive && reviewActive && canProceedReview && batch.confirmedRevision === batch.revision && canPerform("history_expense.activate", roles),
       canCorrect: company.isActive && reviewActive && canPerform("history_expense.correct", roles),
       canWithdraw: company.isActive && isCreator && view.status === "under_review" && untouchedReview,
       canEditDraft: company.isActive && isCreator && view.status === "draft" && untouchedReview,
@@ -300,7 +306,13 @@ export class CompanyHistoryExpenseService {
         return { batchId, revision: input.expectedRevision, idempotencyKey: input.idempotencyKey, confirmedAt: receipt.confirmedAt };
       }
       requireBatchRevision(batch, input.expectedRevision);
-      if (!batch.rows.some(row => row.reviewStatus === "verified")) throw new BadRequestException("没有已核实待入账的费用");
+      const allNotOccurred =
+        !batch.activatedAt &&
+        batch.rows.length > 0 &&
+        batch.rows.every(row => row.reviewStatus === "not_occurred");
+      if (!batch.rows.some(row => row.reviewStatus === "verified") && !allNotOccurred) {
+        throw new BadRequestException("没有已核实待入账的费用");
+      }
       const confirmedAt = new Date();
       await tx.companyHistoryExpenseBatch.update({ where: { id: batchId }, data: {
         confirmedRevision: batch.revision, confirmationKey: input.idempotencyKey, confirmedAt, confirmedByUserId: actorUserId
@@ -319,7 +331,11 @@ export class CompanyHistoryExpenseService {
       this.assertBatchOpenForReview(batch);
       requireBatchRevision(batch, input.expectedRevision);
       const verified = batch.rows.filter(row => row.reviewStatus === "verified");
-      if (!verified.length || batch.confirmedRevision !== batch.revision) {
+      const allNotOccurred =
+        !batch.activatedAt &&
+        batch.rows.length > 0 &&
+        batch.rows.every(row => row.reviewStatus === "not_occurred");
+      if ((!verified.length && !allNotOccurred) || batch.confirmedRevision !== batch.revision) {
         throw new ConflictException("请先复核当前批次内容，再将已核实行入账");
       }
       const hasRemaining = batch.rows.some(row => row.reviewStatus === "pending");
@@ -327,21 +343,23 @@ export class CompanyHistoryExpenseService {
         ? "partially_activated"
         : "activated";
       assertCompanyHistoryExpenseBatchTransition(batch.status, nextStatus);
-      const refs = [...new Set(verified.map(row => row.businessRef))];
-      const posted = await tx.companyHistoryExpenseFact.findMany({
-        where: { companyEntityId, entryKind: { in: ["original", "replacement"] }, businessRef: { in: refs } },
-        select: { businessRef: true, occurredAt: true, costCents: true }
-      });
-      const sourceKeys = new Set(posted.map(fact => identityKey(fact.businessRef, fact.occurredAt, fact.costCents)));
-      for (const row of verified) {
-        const key = identityKey(row.businessRef, row.occurredAt, row.amountCents);
-        if (sourceKeys.has(key)) throw new ConflictException("发现已入账的重复费用，请查看原批次并按需更正");
-        sourceKeys.add(key);
-        await tx.companyHistoryExpenseFact.create({ data: postedData(row, company, actorUserId, "original", null) });
+      if (verified.length > 0) {
+        const refs = [...new Set(verified.map(row => row.businessRef))];
+        const posted = await tx.companyHistoryExpenseFact.findMany({
+          where: { companyEntityId, entryKind: { in: ["original", "replacement"] }, businessRef: { in: refs } },
+          select: { businessRef: true, occurredAt: true, costCents: true }
+        });
+        const sourceKeys = new Set(posted.map(fact => identityKey(fact.businessRef, fact.occurredAt, fact.costCents)));
+        for (const row of verified) {
+          const key = identityKey(row.businessRef, row.occurredAt, row.amountCents);
+          if (sourceKeys.has(key)) throw new ConflictException("发现已入账的重复费用，请查看原批次并按需更正");
+          sourceKeys.add(key);
+          await tx.companyHistoryExpenseFact.create({ data: postedData(row, company, actorUserId, "original", null) });
+        }
+        await tx.companyHistoryExpenseRow.updateMany({
+          where: { id: { in: verified.map(row => row.id) } }, data: { reviewStatus: "activated" }
+        });
       }
-      await tx.companyHistoryExpenseRow.updateMany({
-        where: { id: { in: verified.map(row => row.id) } }, data: { reviewStatus: "activated" }
-      });
       await tx.companyHistoryExpenseBatch.update({ where: { id: batchId }, data: {
         status: nextStatus, activatedAt: batch.activatedAt ?? new Date(), revision: { increment: 1 }
       } });
@@ -765,14 +783,20 @@ function normalizeBatchStatus(status: string): CompanyHistoryExpenseBatchStatus 
 }
 
 function batchView(
-  batch: CompanyHistoryExpenseBatch & { rows: Array<{ reviewStatus: string }> }
+  batch: CompanyHistoryExpenseBatch & {
+    rows: Array<{ id?: string; reviewStatus: string; correctedRowId?: string | null }>;
+  }
 ) {
-  const pendingRows = batch.rows.filter(row => row.reviewStatus === "pending").length;
-  const verifiedRows = batch.rows.filter(row => row.reviewStatus === "verified").length;
+  const correctedIds = new Set(
+    batch.rows.flatMap(row => (row.correctedRowId ? [row.correctedRowId] : []))
+  );
+  const effectiveRows = batch.rows.filter(row => !row.id || !correctedIds.has(row.id));
+  const pendingRows = effectiveRows.filter(row => row.reviewStatus === "pending").length;
+  const verifiedRows = effectiveRows.filter(row => row.reviewStatus === "verified").length;
   const status = normalizeBatchStatus(batch.status);
   return {
     id: batch.id, batchNo: batch.batchNo, status, statusLabel: statusLabels[status], revision: batch.revision,
-    totalRows: batch.rows.length, activatedRows: batch.rows.filter(row => row.reviewStatus === "activated").length,
+    totalRows: effectiveRows.length, activatedRows: effectiveRows.filter(row => row.reviewStatus === "activated").length,
     pendingRows, verifiedRows, createdAt: batch.createdAt.toISOString(), activatedAt: batch.activatedAt?.toISOString() ?? null
   };
 }

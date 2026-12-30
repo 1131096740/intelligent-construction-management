@@ -451,6 +451,56 @@ export interface ExpenseClaimVoidRemainingOperatingSnapshotParams {
   reason: string;
   confirmedAt: Date;
   sourceBusinessId?: string;
+  reimbursementLines?: ReadonlyArray<{
+    expenseCategory: string;
+    amountCents: bigint;
+  }>;
+}
+
+function reimbursementCostCategoryForLine(categoryName: string): PrimaryCostCategoryCode {
+  return categoryName === "零星材料"
+    ? "material"
+    : categoryName === "零星机械"
+      ? "machinery_and_rental"
+      : categoryName === "零星人工"
+        ? "crew_and_labor"
+        : "project_daily_expense";
+}
+
+function allocateVoidRemainingByCostCategory(
+  voidedCents: bigint,
+  reimbursementLines: ReadonlyArray<{ expenseCategory: string; amountCents: bigint }>
+): Array<{ costCategoryCode: PrimaryCostCategoryCode; amountCents: bigint }> {
+  const weightByCategory = new Map<PrimaryCostCategoryCode, bigint>();
+  let totalWeight = 0n;
+  for (const line of reimbursementLines) {
+    if (line.amountCents <= 0n) continue;
+    const code = reimbursementCostCategoryForLine(line.expenseCategory);
+    weightByCategory.set(code, (weightByCategory.get(code) ?? 0n) + line.amountCents);
+    totalWeight += line.amountCents;
+  }
+  if (totalWeight <= 0n || weightByCategory.size === 0) {
+    return [];
+  }
+  const entries = [...weightByCategory.entries()];
+  if (entries.length === 1) {
+    return [{ costCategoryCode: entries[0]![0], amountCents: voidedCents }];
+  }
+  const allocated: Array<{ costCategoryCode: PrimaryCostCategoryCode; amountCents: bigint }> = [];
+  let remaining = voidedCents;
+  for (let i = 0; i < entries.length; i += 1) {
+    const [code, weight] = entries[i]!;
+    const share =
+      i === entries.length - 1
+        ? remaining
+        : (voidedCents * weight) / totalWeight;
+    const clamped = share > remaining ? remaining : share;
+    remaining -= clamped;
+    if (clamped > 0n) {
+      allocated.push({ costCategoryCode: code, amountCents: clamped });
+    }
+  }
+  return allocated;
 }
 
 export function buildExpenseClaimVoidRemainingOperatingSnapshot(
@@ -458,6 +508,15 @@ export function buildExpenseClaimVoidRemainingOperatingSnapshot(
 ): OperatingSourceSnapshot {
   const { claim, originalFact, voidedCents, actorUserId, reason, confirmedAt } = params;
   const correctionBusinessId = params.sourceBusinessId ?? `${claim.id}:void_remaining`;
+  const rawBreakdown =
+    claim.claimType === "reimbursement" && params.reimbursementLines?.length
+      ? allocateVoidRemainingByCostCategory(voidedCents, params.reimbursementLines)
+      : [];
+  const costCategoryBreakdown = rawBreakdown.some(
+    (item) => item.costCategoryCode !== "project_daily_expense"
+  )
+    ? rawBreakdown
+    : [];
   return {
     projectId: claim.projectId,
     sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
@@ -478,6 +537,14 @@ export function buildExpenseClaimVoidRemainingOperatingSnapshot(
       companyEntityId: claim.companyEntityId ?? null,
       ...(claim.costBearingCompanySpecified
         ? { costBearingCompanyEntityId: claim.costBearingCompanyEntityId ?? null }
+        : {}),
+      ...(costCategoryBreakdown.length > 0
+        ? {
+            costCategoryBreakdown: costCategoryBreakdown.map((item) => ({
+              costCategoryCode: item.costCategoryCode,
+              amountCents: item.amountCents.toString()
+            }))
+          }
         : {}),
       applicantUserId: claim.applicantUserId,
       applicantNameSnapshot: claim.applicantNameSnapshot,
@@ -929,6 +996,15 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
     ) {
       return null;
     }
+    const reimbursementLines =
+      row.claimType === "reimbursement" &&
+      typeof tx.expenseClaimLine?.findMany === "function"
+        ? await tx.expenseClaimLine.findMany({
+            where: { expenseClaimId: row.id },
+            select: { expenseCategory: true, amountCents: true },
+            orderBy: { sortOrder: "asc" }
+          })
+        : undefined;
     return buildExpenseClaimVoidRemainingOperatingSnapshot({
       claim: {
         id: row.id,
@@ -956,7 +1032,8 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
       voidedCents,
       actorUserId: row.closedShortByUserId,
       reason: row.closedShortReason?.trim() ?? "",
-      confirmedAt: row.closedShortAt
+      confirmedAt: row.closedShortAt,
+      reimbursementLines
     });
   }
 
@@ -1009,19 +1086,69 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
       claimType === "incidental_expense"
         ? resolveIncidentalExpenseCostCategoryCode(incidentalCategory)
         : "project_daily_expense";
+    const parsedBreakdown: Array<{ costCategoryCode: PrimaryCostCategoryCode; amountCents: bigint }> = [];
+    if (Array.isArray(source.costCategoryBreakdown)) {
+      let sumBreakdown = 0n;
+      let valid = true;
+      for (const rawItem of source.costCategoryBreakdown) {
+        if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+          valid = false;
+          break;
+        }
+        const item = rawItem as Record<string, Prisma.InputJsonValue>;
+        const code = typeof item.costCategoryCode === "string" ? item.costCategoryCode.trim() : "";
+        const rawAmt = typeof item.amountCents === "string" ? item.amountCents.trim() : "";
+        if (!code || !/^\d+$/u.test(rawAmt)) {
+          valid = false;
+          break;
+        }
+        const amt = BigInt(rawAmt);
+        if (amt <= 0n) {
+          valid = false;
+          break;
+        }
+        sumBreakdown += amt;
+        parsedBreakdown.push({
+          costCategoryCode: code as PrimaryCostCategoryCode,
+          amountCents: amt
+        });
+      }
+      if (!valid || sumBreakdown !== voidedCents) {
+        parsedBreakdown.length = 0;
+      }
+    }
 
     const impacts: OperatingImpactInput[] = [];
     if (!batchLinked) {
-      impacts.push({
-        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
-        sourceImpactKey: "confirmed_cost",
-        impactKind: "confirmed_cost",
-        amountCents: voidedCents,
-        direction: "decrease",
-        ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
-        costCategoryCode,
-        description: "作废费用未付余额调减项目成本"
-      });
+      if (parsedBreakdown.length > 1) {
+        for (const item of parsedBreakdown) {
+          impacts.push({
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost:${item.costCategoryCode}`,
+            sourceImpactKey: `confirmed_cost:${item.costCategoryCode}`,
+            impactKind: "confirmed_cost",
+            amountCents: item.amountCents,
+            direction: "decrease",
+            ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
+            costCategoryCode: item.costCategoryCode,
+            description: "作废费用未付余额调减项目成本"
+          });
+        }
+      } else {
+        const effectiveCostCategoryCode =
+          parsedBreakdown.length === 1
+            ? parsedBreakdown[0]!.costCategoryCode
+            : costCategoryCode;
+        impacts.push({
+          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+          sourceImpactKey: "confirmed_cost",
+          impactKind: "confirmed_cost",
+          amountCents: voidedCents,
+          direction: "decrease",
+          ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
+          costCategoryCode: effectiveCostCategoryCode,
+          description: "作废费用未付余额调减项目成本"
+        });
+      }
     }
     impacts.push({
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
@@ -2153,14 +2280,7 @@ function reimbursementCostImpacts(
     if (exactAmountYuan !== null) exactLines.push(exactAmountYuan);
     const sortOrder = requiredJsonText(line, "sortOrder", "报销费用明细");
     const categoryName = requiredJsonText(line, "expenseCategory", "报销费用明细");
-    const costCategoryCode: PrimaryCostCategoryCode =
-      categoryName === "零星材料"
-        ? "material"
-        : categoryName === "零星机械"
-          ? "machinery_and_rental"
-          : categoryName === "零星人工"
-            ? "crew_and_labor"
-            : "project_daily_expense";
+    const costCategoryCode = reimbursementCostCategoryForLine(categoryName);
     return {
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost:${sortOrder}`,
       sourceImpactKey: `confirmed_cost:${sortOrder}`,

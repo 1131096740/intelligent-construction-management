@@ -591,37 +591,70 @@ export class AuthService implements OnApplicationShutdown {
       return { ok: true };
     }
     const tokenHash = this.tokens.hashToken(refreshToken);
-    const stored = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash }
-    });
-
-    if (!stored || !timingSafeDigestEqual(stored.tokenHash, tokenHash)) {
-      await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
-      return { ok: true };
-    }
-
     const now = new Date();
+    let foundValidStored = false;
     const runLogout = async (tx: Prisma.TransactionClient | PrismaService) => {
+      const stored = await tx.refreshToken.findUnique({
+        where: { tokenHash }
+      });
+
+      if (!stored || !timingSafeDigestEqual(stored.tokenHash, tokenHash)) {
+        return;
+      }
+      foundValidStored = true;
+
       if (!stored.revokedAt) {
         await tx.refreshToken.update({
           where: { id: stored.id },
           data: { revokedAt: now }
         });
+      }
+
+      const familyId = stored.familyId ?? stored.id;
+      const familyActiveSessions =
+        typeof tx.refreshToken?.findMany === "function"
+          ? await tx.refreshToken.findMany({
+              where: {
+                userId: stored.userId,
+                familyId,
+                revokedAt: null
+              },
+              select: { id: true }
+            })
+          : [];
+      const sessionIdsToRevoke = [
+        ...new Set([stored.id, ...familyActiveSessions.map((item) => item.id)])
+      ];
+      const rotatedChildIds = sessionIdsToRevoke.filter((id) => id !== stored.id);
+      if (rotatedChildIds.length > 0 && typeof tx.refreshToken?.updateMany === "function") {
+        await tx.refreshToken.updateMany({
+          where: {
+            id: { in: rotatedChildIds },
+            userId: stored.userId,
+            revokedAt: null
+          },
+          data: { revokedAt: now }
+        });
+      }
+      if (!stored.revokedAt || rotatedChildIds.length > 0) {
         await this.audit.record(tx, {
           actorUserId: stored.userId,
           action: "auth.logout",
           businessType: "user",
           businessId: stored.userId,
-          metadata: { sessionId: stored.id }
+          metadata: {
+            sessionId: stored.id,
+            ...(rotatedChildIds.length > 0 ? { revokedFamilySessionIds: rotatedChildIds } : {})
+          }
         });
       }
 
-      await this.markSessionsExplicitlyRevoked(tx, stored.userId, [stored.id], now);
+      await this.markSessionsExplicitlyRevoked(tx, stored.userId, sessionIdsToRevoke, now);
 
       const deviceIds = await this.findAuditTrustedDeviceIdsForSessions(
         tx,
         stored.userId,
-        new Set([stored.id])
+        new Set(sessionIdsToRevoke)
       );
       if (trustedDeviceToken) {
         const verifiedDid = await this.verifyTrustedDeviceIdForUser(tx, stored.userId, trustedDeviceToken);
@@ -636,6 +669,10 @@ export class AuthService implements OnApplicationShutdown {
       await this.prisma.$transaction((tx) => runLogout(tx));
     } else {
       await runLogout(this.prisma);
+    }
+
+    if (!foundValidStored) {
+      await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
     }
 
     return { ok: true };
@@ -752,25 +789,56 @@ export class AuthService implements OnApplicationShutdown {
       throw new UnauthorizedException("当前登录会话已失效，请重新登录");
     }
 
-    const existing = await this.prisma.refreshToken.findFirst({
-      where: {
-        id: sessionId,
-        userId: user.id
-      }
-    });
-    if (!existing) {
-      throw new NotFoundException("未找到对应的在线设备会话");
-    }
-
-    const revokedCurrent = Boolean(currentSessionId && currentSessionId === existing.id);
     const now = new Date();
 
     const runRevoke = async (tx: Prisma.TransactionClient | PrismaService) => {
+      const existing = await tx.refreshToken.findFirst({
+        where: {
+          id: sessionId,
+          userId: user.id
+        }
+      });
+      if (!existing) {
+        throw new NotFoundException("未找到对应的在线设备会话");
+      }
+
       if (!existing.revokedAt) {
         await tx.refreshToken.update({
           where: { id: existing.id },
           data: { revokedAt: now }
         });
+      }
+
+      const familyId = existing.familyId ?? existing.id;
+      const familyActiveSessions =
+        typeof tx.refreshToken?.findMany === "function"
+          ? await tx.refreshToken.findMany({
+              where: {
+                userId: user.id,
+                familyId,
+                revokedAt: null
+              },
+              select: { id: true }
+            })
+          : [];
+      const sessionIdsToRevoke = [
+        ...new Set([existing.id, ...familyActiveSessions.map((item) => item.id)])
+      ];
+      const revokedCurrent = Boolean(
+        currentSessionId && sessionIdsToRevoke.includes(currentSessionId)
+      );
+      const rotatedChildIds = sessionIdsToRevoke.filter((id) => id !== existing.id);
+      if (rotatedChildIds.length > 0 && typeof tx.refreshToken?.updateMany === "function") {
+        await tx.refreshToken.updateMany({
+          where: {
+            id: { in: rotatedChildIds },
+            userId: user.id,
+            revokedAt: null
+          },
+          data: { revokedAt: now }
+        });
+      }
+      if (!existing.revokedAt || rotatedChildIds.length > 0) {
         await this.audit.record(tx, {
           actorUserId: user.id,
           action: "auth.session.revoke",
@@ -778,17 +846,18 @@ export class AuthService implements OnApplicationShutdown {
           businessId: user.id,
           metadata: {
             sessionId: existing.id,
-            revokedCurrent
+            revokedCurrent,
+            ...(rotatedChildIds.length > 0 ? { revokedFamilySessionIds: rotatedChildIds } : {})
           }
         });
       }
 
-      await this.markSessionsExplicitlyRevoked(tx, user.id, [existing.id], now);
+      await this.markSessionsExplicitlyRevoked(tx, user.id, sessionIdsToRevoke, now);
 
       const deviceIds = await this.findAuditTrustedDeviceIdsForSessions(
         tx,
         user.id,
-        new Set([existing.id])
+        new Set(sessionIdsToRevoke)
       );
       if (revokedCurrent && trustedDeviceToken) {
         const verifiedDid = await this.verifyTrustedDeviceIdForUser(tx, user.id, trustedDeviceToken, user.sessionVersion);
@@ -797,19 +866,17 @@ export class AuthService implements OnApplicationShutdown {
         }
       }
       await this.revokeTrustedDeviceIds(tx, user.id, deviceIds, now);
+      return {
+        ok: true as const,
+        revokedSessionId: existing.id,
+        revokedCurrent
+      };
     };
 
     if (typeof this.prisma.$transaction === "function") {
-      await this.prisma.$transaction((tx) => runRevoke(tx));
-    } else {
-      await runRevoke(this.prisma);
+      return this.prisma.$transaction((tx) => runRevoke(tx));
     }
-
-    return {
-      ok: true,
-      revokedSessionId: existing.id,
-      revokedCurrent
-    };
+    return runRevoke(this.prisma);
   }
 
   async revokeOtherSessions(

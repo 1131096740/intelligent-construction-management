@@ -375,25 +375,29 @@ export class HistoryExpenseService {
         { ownerFields: ["createdByUserId"] }
       ) as Prisma.OperatingTakeoverBatchWhereInput,
       orderBy: { createdAt: "desc" },
-      include: { rows: { select: { reviewStatus: true, generatedFactId: true } }, activation: true }
+      include: { rows: { select: { id: true, reviewStatus: true, generatedFactId: true, valuesSnapshot: true } }, activation: true }
     });
     const batches = filterVisibleDraftRecords(rawBatches, {
       actorUserId,
       getStatus: (batch) => batch.status,
       getOwnerUserIds: (batch) => [batch.createdByUserId]
     });
-    return batches.map((batch) => ({
-      id: batch.id,
-      batchNo: batch.batchNo,
-      status: batch.status,
-      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
-      revision: batch.revision,
-      totalRows: batch.totalRows,
-      activatedRows: batch.rows.filter((row) => row.generatedFactId).length,
-      pendingRows: batch.rows.filter((row) => row.reviewStatus === "pending").length,
-      createdAt: batch.createdAt?.toISOString() ?? null,
-      activatedAt: batch.activatedAt?.toISOString() ?? null
-    }));
+    return batches.map((batch) => {
+      const supersededIds = supersededHistoryExpenseRowIds(batch.rows);
+      const effectiveRows = batch.rows.filter((row) => !supersededIds.has(row.id));
+      return {
+        id: batch.id,
+        batchNo: batch.batchNo,
+        status: batch.status,
+        statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
+        revision: batch.revision,
+        totalRows: effectiveRows.length,
+        activatedRows: effectiveRows.filter((row) => row.generatedFactId).length,
+        pendingRows: effectiveRows.filter((row) => row.reviewStatus === "pending").length,
+        createdAt: batch.createdAt?.toISOString() ?? null,
+        activatedAt: batch.activatedAt?.toISOString() ?? null
+      };
+    });
   }
 
   async detail(projectId: string, batchId: string, actorUserId: string): Promise<HistoryExpenseBatchView> {
@@ -448,10 +452,10 @@ export class HistoryExpenseService {
       statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
       revision: batch.revision,
       importFingerprint: batch.importFingerprint,
-      totalRows: batch.totalRows,
-      activatedRows: batch.rows.filter((row) => row.generatedFactId).length,
-      pendingRows: batch.rows.filter((row) => row.reviewStatus === "pending").length,
-      verifiedRows: batch.rows.filter((row) => row.reviewStatus === "verified").length,
+      totalRows: effectiveRowsForSummary.length,
+      activatedRows: effectiveRowsForSummary.filter((row) => row.generatedFactId).length,
+      pendingRows: effectiveRowsForSummary.filter((row) => row.reviewStatus === "pending").length,
+      verifiedRows: effectiveRowsForSummary.filter((row) => row.reviewStatus === "verified").length,
       createdAt: batch.createdAt?.toISOString() ?? null,
       activatedAt: batch.activatedAt?.toISOString() ?? null,
       summary,
@@ -1174,7 +1178,9 @@ export class HistoryExpenseService {
     const paymentStatus = textValue(values.paymentStatus) as HistoryExpensePaymentStatus;
     const paidCents = textValue(values.paidAmountYuan)
       ? parseAmountCents(textValue(values.paidAmountYuan))
-      : null;
+      : paymentStatus === "paid"
+        ? amountCents
+        : null;
     const payerCompanyName = textValue(values.payerCompanyName) ?? null;
     const impacts = this.impactInputsFor({
       rowId: row.id,
@@ -1274,7 +1280,9 @@ export class HistoryExpenseService {
     const paymentStatus = textValue(values.paymentStatus) as HistoryExpensePaymentStatus;
     const paidCents = textValue(values.paidAmountYuan)
       ? parseAmountCents(textValue(values.paidAmountYuan))
-      : null;
+      : paymentStatus === "paid"
+        ? amountCents
+        : null;
     const suffix = reverse ? ":reversal" : "";
     const impacts: OperatingImpactInput[] = [
       {
@@ -1431,17 +1439,19 @@ export class HistoryExpenseService {
   private async refreshBatchCounts(tx: Tx, batchId: string) {
     const rows = await tx.operatingTakeoverRow.findMany({
       where: { batchId },
-      select: { reviewStatus: true, generatedFactId: true }
+      select: { id: true, reviewStatus: true, generatedFactId: true, valuesSnapshot: true }
     });
+    const supersededIds = supersededHistoryExpenseRowIds(rows);
+    const effectiveRows = rows.filter((row) => !supersededIds.has(row.id));
     await tx.operatingTakeoverBatch.update({
       where: { id: batchId },
       data: {
         revision: { increment: 1 },
-        totalRows: rows.length,
-        readyRows: rows.filter((row) => ["verified", "activated"].includes(row.reviewStatus)).length,
-        blockedRows: rows.filter((row) => row.reviewStatus === "pending").length,
+        totalRows: effectiveRows.length,
+        readyRows: effectiveRows.filter((row) => ["verified", "activated"].includes(row.reviewStatus)).length,
+        blockedRows: effectiveRows.filter((row) => row.reviewStatus === "pending").length,
         warningRows: 0,
-        status: rows.some((row) => row.generatedFactId) ? "partially_activated" : "under_review"
+        status: effectiveRows.some((row) => row.generatedFactId) ? "partially_activated" : "under_review"
       }
     });
   }
@@ -1494,7 +1504,9 @@ export class HistoryExpenseService {
               today: chinaDateOnly(new Date())
             }).paidCents ?? null
           )?.toString() ?? null
-        : null,
+        : paymentStatus === "paid" && row.amountCents !== null
+          ? row.amountCents.toString()
+          : null,
       costCategoryCode: textValue(values.costCategoryCode) ?? null,
       reviewStatus: row.reviewStatus,
       reviewStatusLabel: ROW_STATUS_LABELS[row.reviewStatus] ?? "待核对",

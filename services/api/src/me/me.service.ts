@@ -1811,7 +1811,7 @@ export class MeService {
         ),
         () => this.contractTakeoverWorkItems(
           this.projectIdsFor(scopes, ["contract.takeover.cashier.submit"]),
-          ["pending_cashier"],
+          ["pending_cashier", "pending_finance"],
           projectNameById,
           "出纳填期初已付",
           "核实并填写期初已付/已收金额",
@@ -2558,7 +2558,7 @@ export class MeService {
       takeoverVersionIds.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: takeoverVersionIds } },
-            select: { id: true, amountCents: true, signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true }
+            select: { id: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true }
           })
         : Promise.resolve([]),
       this.myTemplateDraftWorkItems(userId),
@@ -2590,7 +2590,11 @@ export class MeService {
           businessCode: direct?.businessCode ?? contract.code ?? contract.temporaryCode ?? contract.id,
           businessType: "contract",
           businessId: contract.id,
-          amountText: direct?.amountText ?? this.amountText(version.amountCents),
+          amountText:
+            direct?.amountText ??
+            (version.amountCents !== 0n
+              ? this.amountText(version.amountCents)
+              : this.contractVersionAmountText(version)),
           currentNode: direct?.invalid ? "资料待核对" : "合同草稿",
           [workItemNoticeAt]: version.updatedAt,
           stayedText: this.stayedText(version.updatedAt),
@@ -2618,7 +2622,7 @@ export class MeService {
           businessCode: contract?.code ?? contract?.temporaryCode ?? takeover.contractId,
           businessType: "contract_takeover",
           businessId: takeover.id,
-          amountText: this.amountText(takeoverVersionById.get(takeover.contractVersionId)?.amountCents ?? 0n),
+          amountText: this.contractVersionAmountText(takeoverVersion),
           currentNode: "历史接管草稿",
           [workItemNoticeAt]: takeover.updatedAt,
           stayedText: this.stayedText(takeover.updatedAt),
@@ -3242,6 +3246,8 @@ export class MeService {
           select: {
             id: true,
             amountCents: true,
+            amountYuan: true,
+            numericProtocolVersion: true,
             signingSubjectType: true,
             companyEntityIdSnapshot: true,
             companyEntityVersionId: true,
@@ -3319,7 +3325,7 @@ export class MeService {
         payeeName: cleanOptionalText(contract?.counterparty),
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: code,
-        amountText: this.amountText(version?.amountCents ?? 0n),
+        amountText: this.contractVersionAmountText(version),
         currentNode,
         [workItemNoticeAt]: takeover.updatedAt,
         stayedText: this.stayedText(takeover.updatedAt),
@@ -3372,6 +3378,8 @@ export class MeService {
             select: {
               id: true,
               amountCents: true,
+              amountYuan: true,
+              numericProtocolVersion: true,
               signingSubjectType: true,
               companyEntityIdSnapshot: true,
               companyEntityVersionId: true,
@@ -3406,7 +3414,7 @@ export class MeService {
         payeeName: cleanOptionalText(contract?.counterparty),
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: contract?.code ?? contract?.temporaryCode ?? takeover.contractId,
-        amountText: this.amountText(version?.amountCents ?? 0n),
+        amountText: this.contractVersionAmountText(version),
         currentNode: isPendingCashier
           ? "待出纳填期初已付"
           : isPendingFinance
@@ -4232,6 +4240,7 @@ export class MeService {
         contractId: true,
         status: true,
         amountCents: true,
+        amountYuan: true,
         numericProtocolVersion: true,
         signingSubjectType: true,
         companyEntityNameSnapshot: true,
@@ -4301,7 +4310,7 @@ export class MeService {
         title: contract.name,
         payerName: resolveContractPayerName(contract, version),
         payeeName: cleanOptionalText(contract.counterparty),
-        amountText: this.amountText(version.amountCents),
+        amountText: this.contractVersionAmountText(version),
         currentNode: "待同意用章",
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
@@ -4421,7 +4430,7 @@ export class MeService {
           select: {
             id: true,
             contractId: true,
-            amountCents: true, numericProtocolVersion: true, signingSubjectType: true,
+            amountCents: true, amountYuan: true, numericProtocolVersion: true, signingSubjectType: true,
             companyEntityNameSnapshot: true, affiliateNameSnapshot: true,
             updatedAt: true,
             contractGovernanceVersion: true
@@ -4480,7 +4489,7 @@ export class MeService {
           payeeName: cleanOptionalText(contract.counterparty),
           projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
           businessCode: code,
-          amountText: this.amountText(version.amountCents),
+          amountText: this.contractVersionAmountText(version),
           currentNode,
           [workItemNoticeAt]: version.updatedAt,
           submittedAt: toIsoDate(version.updatedAt),
@@ -4512,7 +4521,7 @@ export class MeService {
         id: { in: tasks.map((item) => item.contractVersionId) },
         status: "seal_approved_pending_archive"
       },
-      select: { id: true, contractId: true, status: true, amountCents: true, numericProtocolVersion: true, signingSubjectType: true, updatedAt: true }
+      select: { id: true, contractId: true, status: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, signingSubjectType: true, updatedAt: true }
     });
     const v2Exclusions = await this.contractV2LegacySigningExclusions(versions);
     const contracts = versions.length ? await this.prisma.contract.findMany({
@@ -4538,7 +4547,7 @@ export class MeService {
         payeeName: cleanOptionalText(contract.counterparty),
         projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
         businessCode: code,
-        amountText: this.amountText(version.amountCents),
+        amountText: this.contractVersionAmountText(version),
         currentNode: "上传双方最终版",
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
@@ -4590,7 +4599,7 @@ export class MeService {
         contractGovernanceVersion: 1,
         status: "seal_approved_pending_archive"
       },
-      select: { id: true, contractId: true, amountCents: true, numericProtocolVersion: true, signingSubjectType: true, updatedAt: true }
+      select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, signingSubjectType: true, updatedAt: true }
     });
     const v2Exclusions = await this.contractV2LegacySigningExclusions(versions);
     const contracts = versions.length ? await this.prisma.contract.findMany({
@@ -4616,7 +4625,7 @@ export class MeService {
         payeeName: cleanOptionalText(contract.counterparty),
         projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
         businessCode: code,
-        amountText: this.amountText(version.amountCents),
+        amountText: this.contractVersionAmountText(version),
         currentNode: "上传双方最终版",
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
@@ -6816,7 +6825,7 @@ export class MeService {
       contractVersionIds.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: contractVersionIds } },
-            select: { id: true, contractId: true, amountCents: true, numericProtocolVersion: true, status: true,
+            select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, status: true,
               signingSubjectType: true, settlementMode: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true,
               changeType: true, changeDirection: true, changeReason: true, invoiceType: true, defaultTaxRatePercent: true,
               documentContentRevision: true, documentContentFingerprint: true }
@@ -7089,7 +7098,7 @@ export class MeService {
         ...(contractSummaryTags?.length ? { summaryTags: contractSummaryTags } : {}),
         payerName: resolveContractPayerName(contract, version),
         payeeName: cleanOptionalText(contract.counterparty),
-        amountCents: version.amountCents,
+        amountCents: this.resolveContractVersionAmountCents(version),
         ...(version.numericProtocolVersion === 2 ? { contractApprovalVersion: {
           status: contract.voidedAt ? "voided" : version.status,
           documentContentRevision: version.documentContentRevision,
@@ -8497,6 +8506,41 @@ export class MeService {
     const amount = version.amountYuan;
     if (amount !== null && (!amount.isFinite() || amount.isNegative() || amount.decimalPlaces() > 4)) return invalid;
     return { valid: true as const, amountText: amount === null ? "金额待确定" : `¥${amount.toFixed(4)}` };
+  }
+
+  private resolveContractVersionAmountCents(
+    version?: {
+      amountCents?: bigint | null;
+      amountYuan?: Prisma.Decimal | string | number | null;
+      numericProtocolVersion?: number | null;
+    } | null
+  ): bigint | null {
+    if (!version) return 0n;
+    if (version.numericProtocolVersion === 2) {
+      if (version.amountYuan !== null && version.amountYuan !== undefined) {
+        return BigInt(
+          new Prisma.Decimal(version.amountYuan.toString())
+            .mul(100)
+            .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+            .toFixed(0)
+        );
+      }
+      return version.amountCents && version.amountCents !== 0n
+        ? version.amountCents
+        : null;
+    }
+    return version.amountCents ?? 0n;
+  }
+
+  private contractVersionAmountText(
+    version?: {
+      amountCents?: bigint | null;
+      amountYuan?: Prisma.Decimal | string | number | null;
+      numericProtocolVersion?: number | null;
+    } | null
+  ): string {
+    const cents = this.resolveContractVersionAmountCents(version);
+    return cents === null ? "预计金额待明确" : this.amountText(cents);
   }
 
   private amountText(amountCents: bigint) {
