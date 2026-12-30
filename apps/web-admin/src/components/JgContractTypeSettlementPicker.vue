@@ -256,7 +256,7 @@ defineExpose({
 }
 
 .jg-contract-type-picker__required {
-  margin-left: 2px;
+  margin-left: var(--jg-space-xs);
   color: var(--jg-color-danger);
 }
 
@@ -274,7 +274,9 @@ defineExpose({
   background: var(--jg-color-bg-surface);
   border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color var(--jg-duration-fast) var(--jg-ease-standard),
+    background-color var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
 .jg-contract-type-picker__option--selected {
@@ -303,7 +305,7 @@ defineExpose({
 
 .jg-contract-type-picker__option-desc {
   margin: 0;
-  padding-left: 22px;
+  padding-left: var(--jg-space-xl);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
   color: var(--jg-color-text-secondary);
