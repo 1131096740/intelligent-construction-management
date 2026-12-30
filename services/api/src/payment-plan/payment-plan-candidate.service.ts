@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
+  isContractSettlementMode,
   isDirectPaymentContract,
   isSettlementRequiredContract,
   resolvePaymentPlanBalanceVisibility,
@@ -910,6 +911,9 @@ export class PaymentPlanCandidateService {
           code: contract.code ?? contract.id,
           name: contract.name,
           contractTypeKey: contract.contractTypeKey ?? "other",
+          settlementMode: isContractSettlementMode(version.settlementMode)
+            ? version.settlementMode
+            : null,
           payeeName: contract.counterparty,
           defaultSourceType,
           allowedSourceTypes,
@@ -1003,6 +1007,9 @@ export class PaymentPlanCandidateService {
           code: contract.code ?? contract.id,
           name: contract.name,
           contractTypeKey: contract.contractTypeKey ?? "other",
+          settlementMode: isContractSettlementMode(version.settlementMode)
+            ? version.settlementMode
+            : null,
           payeeName: contract.counterparty,
           lockedSourceType,
           signedSettlementId,
@@ -1236,6 +1243,9 @@ export class PaymentPlanCandidateService {
         code: original.externalContractReference,
         name: original.externalContractReference,
         contractTypeKey: original.contractType,
+        settlementMode: isDirectAffiliateContract
+          ? ("direct_payment" as const)
+          : ("settlement_required" as const),
         payeeName: original.counterpartyName,
         lockedSourceType,
         signedSettlementId,

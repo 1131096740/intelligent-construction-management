@@ -6257,5 +6257,249 @@ describe("ContractReadService", () => {
         paidAmount: "¥1,000.00"
       });
     });
+
+    it("emits contractTypeKey, settlementMode, settlementBlockMessage fix for legacy other+direct_payment, listCreateOptions settlementMode, and directPaymentCostReminder with refund/correction/historical-takeover/work-completion parity", async () => {
+      const effectiveAt = new Date("2026-06-01T00:00:00.000Z");
+      const paidAt = new Date("2026-06-10T00:00:00.000Z");
+
+      // 1) Legacy other + direct_payment: settlementBlockMessage must treat as direct payment,
+      //    and system contract with net paid (1000 - 200 refund - 100 correction = 700) vs 200 confirmed completion => 500 unconfirmed.
+      const systemPrisma = {
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-dir-1",
+            projectId: "proj-1",
+            source: "system",
+            code: "HT-DIR-001",
+            temporaryCode: null,
+            name: "历史其他直付服务合同",
+            counterparty: "检测机构",
+            contractTypeKey: "other",
+            ownerUserId: "staff-1",
+            voidedAt: null,
+            settlementClosedAt: null,
+            finalSettlementId: null,
+            updatedAt: effectiveAt
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-dir-1",
+              projectId: "proj-1",
+              source: "system",
+              code: "HT-DIR-001",
+              temporaryCode: null,
+              name: "历史其他直付服务合同",
+              counterparty: "检测机构",
+              contractTypeKey: "other",
+              ownerUserId: "staff-1",
+              voidedAt: null,
+              settlementClosedAt: null,
+              finalSettlementId: null
+            }
+          ])
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "项目甲", isActive: true }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ name: "合同员甲", isActive: true }) },
+        contractSealTask: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractV2ArchiveReview: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-dir-1",
+              contractId: "c-dir-1",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              effectiveAt,
+              numericProtocolVersion: 2,
+              signingSubjectType: "our_company",
+              settlementMode: "direct_payment",
+              settlementModeConfirmedAt: effectiveAt,
+              settlementModeConfirmedByUserId: "dir-1",
+              amountCents: 200_000n,
+              amountYuan: new Prisma.Decimal("2000.0000"),
+              amountLimitType: "capped",
+              draftRevision: 1,
+              documentContentRevision: 1,
+              documentContentFingerprint: "fp-dir-1",
+              draftData: {},
+              updatedAt: effectiveAt
+            }
+          ])
+        },
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ptv-1",
+            contractId: "c-dir-1",
+            contractVersionId: "v-dir-1",
+            versionNo: 1,
+            status: "effective",
+            originalText: "按验收直付"
+          })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pr-dir-1",
+              settlementId: null,
+              sourceType: "contract_due",
+              code: "FK-DIR-001",
+              status: "paid",
+              requestedAmountCents: 100_000n,
+              approvedAmountCents: 100_000n,
+              paidAmountCents: 100_000n,
+              updatedAt: paidAt
+            }
+          ])
+        },
+        paymentExecution: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pe-dir-1",
+              paymentRequestId: "pr-dir-1",
+              amountCents: 100_000n,
+              paidAt,
+              voucherFileId: null
+            }
+          ])
+        },
+        registeredPaymentVoucher: {
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        paymentExecutionRefund: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              paymentExecutionId: "pe-dir-1",
+              paymentRequestId: "pr-dir-1",
+              amountCents: 20_000n
+            }
+          ])
+        },
+        paymentExecutionCorrection: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              paymentExecutionId: "pe-dir-1",
+              paymentRequestId: "pr-dir-1",
+              amountDeltaCents: -10_000n
+            }
+          ])
+        },
+        contractWorkCompletion: {
+          findMany: jest.fn().mockResolvedValue([
+            { amountYuan: new Prisma.Decimal("200.0000") }
+          ])
+        },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        }
+      };
+
+      const financeVisibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_director"],
+          projectRoleKeys: []
+        })
+      };
+      const service = new ContractReadService(systemPrisma as never, financeVisibility as never);
+      const detail = await service.getDetail("c-dir-1", ["proj-1"], "u-fin", undefined, "2");
+      expect(detail.contractTypeKey).toBe("other");
+      expect(detail.settlementMode).toBe("direct_payment");
+      expect(detail.settlementBlockMessage).toBe("直接付款合同按合同约定申请付款，不办理结算");
+      expect(detail.directPaymentCostReminder).toMatchObject({
+        paidCents: "70000",
+        confirmedWorkCompletionCents: "20000",
+        unconfirmedPaidCents: "50000",
+        canRegisterWorkCompletion: false
+      });
+
+      // listCreateOptions also emits settlementMode
+      const options = await service.listCreateOptions("proj-1");
+      expect(options[0]).toMatchObject({
+        contractId: "c-dir-1",
+        contractTypeKey: "other",
+        settlementMode: "direct_payment"
+      });
+
+      // Once confirmed work completions cover net paid (700.0000), reminder auto-clears to null
+      systemPrisma.contractWorkCompletion.findMany.mockResolvedValueOnce([
+        { amountYuan: new Prisma.Decimal("700.0000") }
+      ]);
+      const clearedDetail = await service.getDetail("c-dir-1", ["proj-1"], "u-fin", undefined, "2");
+      expect(clearedDetail.directPaymentCostReminder).toBeNull();
+
+      // 2) Historical takeover direct-payment contract with ONLY pre-takeover historicalPaidCents
+      //    and zero post-takeover payments MUST NOT trigger reminder (zero false positive!)
+      const takeoverPrisma = {
+        ...systemPrisma,
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-tk-dir",
+            projectId: "proj-1",
+            source: "historical_takeover",
+            code: "HT-TK-DIR-001",
+            temporaryCode: null,
+            name: "历史接管直付合同",
+            counterparty: "老供应商",
+            contractTypeKey: "general_direct_payment",
+            ownerUserId: "staff-1",
+            voidedAt: null,
+            settlementClosedAt: null,
+            finalSettlementId: null,
+            updatedAt: effectiveAt
+          })
+        },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        contractWorkCompletion: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-dir",
+            contractId: "c-tk-dir",
+            contractVersionId: "v-dir-1",
+            paymentTermsVersionId: "ptv-1",
+            takeoverLevel: "NONE",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: effectiveAt,
+            historicalSettledCents: 0n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 500_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        }
+      };
+      const takeoverService = new ContractReadService(
+        takeoverPrisma as never,
+        financeVisibility as never
+      );
+      const takeoverDetail = await takeoverService.getDetail("c-tk-dir", ["proj-1"], "u-fin", undefined, "2");
+      expect(takeoverDetail.directPaymentCostReminder).toBeNull();
+    });
   });
 });

@@ -599,4 +599,250 @@ describe("project-operating-read contract takeover drilldown seam", () => {
       overview.constructionEnterprisePaid.paidCents
     );
   });
+
+  it("summarizes directPaymentUnconfirmedCostSummary accurately, deducts refunds/corrections/confirmed completions, and excludes pre-takeover historical paid (zero false positives)", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "project-dp",
+          code: "XM-DP",
+          name: "直付提醒测试项目",
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "co-1",
+          generalContractorCompanyEntityVersionId: "co-ver-1",
+          constructionEnterpriseLockedAt: new Date("2026-08-01T00:00:00.000Z"),
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectUpstreamFundFact: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        count: jest.fn().mockResolvedValue(3),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-sys-unconfirmed",
+            code: "HT-DIR-01",
+            name: "系统直付未完全确认合同",
+            counterparty: "甲服务商",
+            source: "system",
+            contractTypeKey: "general_direct_payment"
+          },
+          {
+            id: "c-tk-preonly",
+            code: "HT-TK-01",
+            name: "历史接管仅期初已付直付合同",
+            counterparty: "乙老服务商",
+            source: "historical_takeover",
+            contractTypeKey: "general_direct_payment"
+          },
+          {
+            id: "c-sys-confirmed",
+            code: "HT-DIR-02",
+            name: "系统直付已完工确认合同",
+            counterparty: "丙服务商",
+            source: "system",
+            contractTypeKey: "other"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-sys-unconfirmed",
+            contractId: "c-sys-unconfirmed",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 1_000_000n,
+            amountYuan: "10000.0000",
+            draftData: null
+          },
+          {
+            id: "v-tk-preonly",
+            contractId: "c-tk-preonly",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 500_000n,
+            amountYuan: "5000.0000",
+            draftData: null
+          },
+          {
+            id: "v-sys-confirmed",
+            contractId: "c-sys-confirmed",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 500_000n,
+            amountYuan: "5000.0000",
+            draftData: null
+          }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-preonly",
+            contractId: "c-tk-preonly",
+            contractVersionId: "v-tk-preonly",
+            takeoverLevel: "NONE",
+            historicalSettledCents: 0n,
+            historicalPaidCents: 400_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n
+          }
+        ])
+      },
+      settlement: { count: jest.fn().mockResolvedValue(0) },
+      paymentRequest: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-1",
+            contractId: "c-sys-unconfirmed",
+            affiliateContractLedgerId: null,
+            status: "paid",
+            requestedAmountCents: 500_000n,
+            approvedAmountCents: 500_000n,
+            paidAmountCents: 500_000n,
+            remainingWithdrawnCents: null,
+            remainingVoidedAt: null
+          },
+          {
+            id: "pr-2",
+            contractId: "c-sys-confirmed",
+            affiliateContractLedgerId: null,
+            status: "paid",
+            requestedAmountCents: 300_000n,
+            approvedAmountCents: 300_000n,
+            paidAmountCents: 300_000n,
+            remainingWithdrawnCents: null,
+            remainingVoidedAt: null
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pe-1", paymentRequestId: "pr-1", amountCents: 500_000n },
+          { id: "pe-2", paymentRequestId: "pr-2", amountCents: 300_000n }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "pe-1", amountCents: 50_000n }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "pe-1", amountDeltaCents: -20_000n }
+        ])
+      },
+      contractWorkCompletion: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractVersionId: "v-sys-unconfirmed", amountYuan: "1000.0000" },
+          { contractVersionId: "v-sys-confirmed", amountYuan: "3000.0000" }
+        ])
+      },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const operatingProjection = {
+      readProjectCompatibilitySnapshot: jest.fn(
+        async (
+          _actor: string,
+          _filter: unknown,
+          reader: (
+            client: unknown,
+            ids: string[],
+            ctx: { moneyComplete: boolean; cutoffAt: Date; readAt: Date }
+          ) => Promise<unknown>
+        ) => {
+          const additional = await reader(tx, ["project-dp"], {
+            moneyComplete: true,
+            cutoffAt: new Date("2026-09-01T00:00:00.000Z"),
+            readAt: new Date("2026-09-01T00:00:00.000Z")
+          });
+          return {
+            projection: {
+              asOf: "2026-09-01T00:00:00.000Z",
+              integrity: { statusLabel: "完整", moneyComplete: true, notices: [] },
+              commitments: { contractCommitmentCents: "0" },
+              distribution: { cashCeilingCents: "0" },
+              actualFunds: {
+                confirmedProjectInflowsCents: "0",
+                confirmedProjectOutflowsCents: "0",
+                constructionEnterprisePaidCents: "0",
+                projectExternalPaidCents: "0"
+              },
+              operating: {
+                confirmedIncomeCents: "0",
+                confirmedIncomeYuan: "0.0000",
+                nonOperatingIncomeCents: "0",
+                nonOperatingIncomeYuan: "0.0000",
+                confirmedCostCents: "0",
+                confirmedCostYuan: "0.0000",
+                payableCents: "0"
+              },
+              profitAndLoss: {
+                currentOperatingProfitCents: "0",
+                currentOperatingProfitYuan: "0.0000"
+              },
+              restrictions: { openUncoveredReconciliationCents: "0" },
+              evidence: { gapFactCount: 0 },
+              contractDrilldown: []
+            },
+            additional,
+            canExportDetail: true
+          };
+        }
+      )
+    };
+
+    const overview = await getOperatingFundsOverview(
+      { operatingProjection: operatingProjection as never },
+      "project-dp",
+      "actor-1"
+    );
+
+    // c-sys-unconfirmed: net paid = 500,000 - 50,000 refund - 20,000 correction = 430,000; confirmed completion = 100,000 -> unconfirmed = 330,000
+    // c-tk-preonly: pre-takeover 400,000 excluded, post-takeover 0 -> excluded (zero false positive!)
+    // c-sys-confirmed: paid 300,000 == confirmed completion 300,000 -> excluded!
+    expect(overview.directPaymentUnconfirmedCostSummary).toEqual({
+      count: 1,
+      totalUnconfirmedPaidCents: "330000",
+      items: [
+        {
+          contractId: "c-sys-unconfirmed",
+          contractVersionId: "v-sys-unconfirmed",
+          contractCode: "HT-DIR-01",
+          contractName: "系统直付未完全确认合同",
+          counterpartyName: "甲服务商",
+          paidCents: "430000",
+          confirmedWorkCompletionCents: "100000",
+          unconfirmedPaidCents: "330000",
+          detailPath: `/合同管理/${encodeURIComponent("c-sys-unconfirmed")}`
+        }
+      ]
+    });
+  });
 });

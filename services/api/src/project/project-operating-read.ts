@@ -1,4 +1,11 @@
 import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import {
+  buildProjectDirectPaymentUnconfirmedCostSummary,
+  computePostTakeoverNetPaidCents,
+  isDirectPaymentCostReminderCandidate,
+  sumConfirmedWorkCompletionCents,
+  type ProjectDirectPaymentCostEntryInput
+} from "../contract/direct-payment-unconfirmed-cost";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import {
   mergeContractDrilldown,
@@ -13,7 +20,10 @@ import {
   applyProjectOverviewIntegritySignals,
   readProjectOverviewIntegritySignals
 } from "../operating-projection/project-overview-integrity";
-import type { ProjectContractingMode } from "@jiangkong/shared-domain";
+import type {
+  ProjectContractingMode,
+  ProjectDirectPaymentUnconfirmedCostSummaryReadModel
+} from "@jiangkong/shared-domain";
 import { timingSafeEqual } from "node:crypto";
 import { moneyCentsToApi } from "../money/decimal-money";
 import {
@@ -543,6 +553,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             tx.paymentRequest.findMany({
               where: { projectId },
               select: {
+                id: true,
                 contractId: true,
                 affiliateContractLedgerId: true,
                 status: true,
@@ -753,6 +764,201 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           signedChangeTargets.length > 0
             ? await readApprovedSignedChangeDeltaUnitsByVersion(tx, signedChangeTargets)
             : new Map<string, bigint>();
+
+        const directPaymentContracts = activeContractRows
+          .map((contract) => {
+            const version = latestEffectiveVersionByContractId.get(contract.id);
+            if (!version || !isDirectPaymentCostReminderCandidate(contract, version)) {
+              return null;
+            }
+            return { contract, version };
+          })
+          .filter(
+            (
+              entry
+            ): entry is {
+              contract: (typeof activeContractRows)[number];
+              version: (typeof versionRows)[number];
+            } => entry !== null
+          );
+
+        let directPaymentUnconfirmedCostSummary: ProjectDirectPaymentUnconfirmedCostSummaryReadModel = {
+          count: 0,
+          totalUnconfirmedPaidCents: "0",
+          items: []
+        };
+        if (directPaymentContracts.length > 0) {
+          const directContractIds = directPaymentContracts.map((entry) => entry.contract.id);
+          const directContractIdSet = new Set(directContractIds);
+          const directVersionIds = directPaymentContracts.map((entry) => entry.version.id);
+          const directPaymentRequests = paymentRequestRows.filter(
+            (req) => Boolean(req.contractId && directContractIdSet.has(req.contractId))
+          );
+          const directPaymentRequestIds = directPaymentRequests
+            .map((req) => (req as { id?: string }).id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+          const optionalTx = tx as unknown as {
+            paymentExecution?: {
+              findMany?: (args: {
+                where: { paymentRequestId: { in: string[] } };
+                select: { id: true; paymentRequestId: true; amountCents: true };
+              }) => Promise<Array<{ id: string; paymentRequestId: string; amountCents: bigint }>>;
+            };
+            paymentExecutionRefund?: {
+              findMany?: (args: {
+                where: { paymentExecutionId: { in: string[] }; executionType: "payment_execution" };
+                select: { paymentExecutionId: true; amountCents: true };
+              }) => Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+            };
+            paymentExecutionCorrection?: {
+              findMany?: (args: {
+                where: { paymentExecutionId: { in: string[] }; status: "confirmed" };
+                select: { paymentExecutionId: true; amountDeltaCents: true };
+              }) => Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
+            };
+            contractWorkCompletion?: {
+              findMany?: (args: {
+                where: { contractVersionId: { in: string[] }; status: "confirmed" };
+                select: { contractVersionId: true; amountYuan: true };
+              }) => Promise<Array<{ contractVersionId: string; amountYuan: Prisma.Decimal }>>;
+            };
+            temporaryContractAdvanceContractConversion?: {
+              findMany?: (args: {
+                where: { contractId: { in: string[] } };
+                select: { contractId: true; amountCents: true };
+              }) => Promise<Array<{ contractId: string; amountCents: bigint }>>;
+            };
+          };
+
+          const [
+            directExecutions,
+            confirmedWorkCompletionRows,
+            directTempAdvanceConversions
+          ] = await Promise.all([
+            directPaymentRequestIds.length > 0 &&
+            typeof optionalTx.paymentExecution?.findMany === "function"
+              ? optionalTx.paymentExecution.findMany({
+                  where: { paymentRequestId: { in: directPaymentRequestIds } },
+                  select: { id: true, paymentRequestId: true, amountCents: true }
+                })
+              : Promise.resolve([]),
+            typeof optionalTx.contractWorkCompletion?.findMany === "function"
+              ? optionalTx.contractWorkCompletion.findMany({
+                  where: {
+                    contractVersionId: { in: directVersionIds },
+                    status: "confirmed"
+                  },
+                  select: { contractVersionId: true, amountYuan: true }
+                })
+              : Promise.resolve([]),
+            typeof optionalTx.temporaryContractAdvanceContractConversion?.findMany ===
+            "function"
+              ? optionalTx.temporaryContractAdvanceContractConversion.findMany({
+                  where: { contractId: { in: directContractIds } },
+                  select: { contractId: true, amountCents: true }
+                })
+              : Promise.resolve([])
+          ]);
+
+          const directExecutionIds = directExecutions.map((row) => row.id);
+          const [directRefunds, directCorrections] = await Promise.all([
+            directExecutionIds.length > 0 &&
+            typeof optionalTx.paymentExecutionRefund?.findMany === "function"
+              ? optionalTx.paymentExecutionRefund.findMany({
+                  where: {
+                    paymentExecutionId: { in: directExecutionIds },
+                    executionType: "payment_execution"
+                  },
+                  select: { paymentExecutionId: true, amountCents: true }
+                })
+              : Promise.resolve([]),
+            directExecutionIds.length > 0 &&
+            typeof optionalTx.paymentExecutionCorrection?.findMany === "function"
+              ? optionalTx.paymentExecutionCorrection.findMany({
+                  where: {
+                    paymentExecutionId: { in: directExecutionIds },
+                    status: "confirmed"
+                  },
+                  select: { paymentExecutionId: true, amountDeltaCents: true }
+                })
+              : Promise.resolve([])
+          ]);
+
+          const requestsByContractId = new Map<
+            string,
+            Array<{ id?: string; paidAmountCents: bigint }>
+          >();
+          const contractIdByRequestId = new Map<string, string>();
+          for (const req of directPaymentRequests) {
+            if (!req.contractId) continue;
+            const reqId = (req as { id?: string }).id;
+            if (reqId) contractIdByRequestId.set(reqId, req.contractId);
+            const list = requestsByContractId.get(req.contractId);
+            const item = { id: reqId, paidAmountCents: req.paidAmountCents };
+            if (list) list.push(item);
+            else requestsByContractId.set(req.contractId, [item]);
+          }
+
+          const executionsByContractId = new Map<
+            string,
+            Array<{ id: string; paymentRequestId: string; amountCents: bigint }>
+          >();
+          for (const exec of directExecutions) {
+            const cid = contractIdByRequestId.get(exec.paymentRequestId);
+            if (!cid) continue;
+            const list = executionsByContractId.get(cid);
+            if (list) list.push(exec);
+            else executionsByContractId.set(cid, [exec]);
+          }
+
+          const workCompletionsByVersionId = new Map<
+            string,
+            Array<{ amountYuan: Prisma.Decimal }>
+          >();
+          for (const wc of confirmedWorkCompletionRows) {
+            const list = workCompletionsByVersionId.get(wc.contractVersionId);
+            if (list) list.push(wc);
+            else workCompletionsByVersionId.set(wc.contractVersionId, [wc]);
+          }
+
+          const tempConversionsByContractId = new Map<
+            string,
+            Array<{ amountCents: bigint }>
+          >();
+          for (const conv of directTempAdvanceConversions) {
+            const list = tempConversionsByContractId.get(conv.contractId);
+            if (list) list.push(conv);
+            else tempConversionsByContractId.set(conv.contractId, [conv]);
+          }
+
+          const summaryEntries: ProjectDirectPaymentCostEntryInput[] =
+            directPaymentContracts.map(({ contract, version }) => {
+              const postTakeoverPaidCents = computePostTakeoverNetPaidCents({
+                paymentRequests: requestsByContractId.get(contract.id) ?? [],
+                paymentExecutions: executionsByContractId.get(contract.id) ?? [],
+                paymentExecutionRefunds: directRefunds,
+                paymentExecutionCorrections: directCorrections,
+                convertedTempAdvances:
+                  tempConversionsByContractId.get(contract.id) ?? []
+              });
+              const confirmedWorkCompletionCents = sumConfirmedWorkCompletionCents(
+                workCompletionsByVersionId.get(version.id) ?? []
+              );
+              return {
+                contractId: contract.id,
+                contractVersionId: version.id,
+                contractCode: contract.code ?? contract.id,
+                contractName: contract.name,
+                counterpartyName: contract.counterparty,
+                postTakeoverPaidCents,
+                confirmedWorkCompletionCents
+              };
+            });
+
+          directPaymentUnconfirmedCostSummary =
+            buildProjectDirectPaymentUnconfirmedCostSummary(summaryEntries);
+        }
 
         const advanceBalanceByTakeoverId = new Map<string, bigint>();
         for (const account of advanceAccountRows) {
@@ -1046,6 +1252,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           contractDrilldownAffiliateContracts: enrichedAffiliateContracts,
           contractDrilldownCompanyContracts: enrichedCompanyContracts,
           contractDrilldownPaymentRequests: paymentRequestRows,
+          directPaymentUnconfirmedCostSummary,
           overviewIntegritySignals: await readProjectOverviewIntegritySignals(tx, projectId, {
             paymentRequestRows,
             companyEntityIds: [
@@ -1072,6 +1279,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     contractDrilldownAffiliateContracts,
     contractDrilldownCompanyContracts,
     contractDrilldownPaymentRequests,
+    directPaymentUnconfirmedCostSummary,
     overviewIntegritySignals
   } = additional;
   const constructionEnterprisePaidSummary = {
@@ -1205,6 +1413,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     ownerBalance,
     constructionEnterprisePaid: constructionEnterprisePaidSummary,
     contractDrilldown,
+    directPaymentUnconfirmedCostSummary,
     upstreamFunds: {
       ownerPaymentCents: null,
       affiliateRemittanceCents: constructionEnterprisePaidSummary.remittanceCents,

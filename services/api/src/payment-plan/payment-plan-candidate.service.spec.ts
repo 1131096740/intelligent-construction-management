@@ -1454,4 +1454,147 @@ describe("PaymentPlanCandidateService (P0-04)", () => {
     // Affiliate retainedFunds = 5,328,000,000 - (2,036,000,000 + 269,000,000) = 3,023,000,000
     expect(preview.affiliateFunds?.retainedFundsCents).toBe("3023000000");
   });
+
+  it("emits real settlementMode on both ourCompanyCandidates and affiliateCandidates (including legacy other+direct_payment)", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-sm",
+          name: "项目SM",
+          contractingMode: "external_construction_enterprise"
+        })
+      },
+      companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: "co-1" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-our-leg",
+            code: "HT-OUR-LEG",
+            name: "我方历史其他直付",
+            contractTypeKey: "other",
+            counterparty: "甲供应商"
+          },
+          {
+            id: "c-aff-dir",
+            code: "HT-AFF-DIR",
+            name: "表外直付系统合同",
+            contractTypeKey: "general_direct_payment",
+            counterparty: "乙供应商"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-our-leg",
+            contractId: "c-our-leg",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            amountCents: 100_000n,
+            amountYuan: new Prisma.Decimal("1000.0000"),
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            draftData: {},
+            settlementMode: "direct_payment",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "cv-aff-dir",
+            contractId: "c-aff-dir",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            amountCents: 200_000n,
+            amountYuan: new Prisma.Decimal("2000.0000"),
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            draftData: {},
+            settlementMode: "direct_payment",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "af-1",
+            ledgerId: "led-1",
+            entryKind: "original",
+            contractType: "general_direct_payment",
+            externalContractReference: "BW-DIR-001",
+            counterpartyName: "丙服务商",
+            amountNature: "fixed",
+            amountCents: 300_000n,
+            effectDirection: "increase",
+            voidedAt: null
+          }
+        ])
+      },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      $executeRawUnsafe: jest.fn().mockResolvedValue(0)
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+    };
+    const visibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"])
+    };
+    const balanceService = {
+      listActivePayerAccounts: jest.fn().mockResolvedValue([]),
+      computeBalancePreviewInTx: jest.fn().mockResolvedValue({
+        visibility: "full",
+        accountBalances: [],
+        affiliateFunds: null
+      })
+    };
+
+    const service = new PaymentPlanCandidateService(
+      prisma as never,
+      visibility as never,
+      balanceService as never
+    );
+    const res = await service.getProjectCandidates({
+      projectId: "proj-sm",
+      actorUserId: "u-dir"
+    });
+    expect(res.ourCompanyCandidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          contractId: "c-our-leg",
+          contractTypeKey: "other",
+          settlementMode: "direct_payment"
+        })
+      ])
+    );
+    expect(res.affiliateCandidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          contractId: "c-aff-dir",
+          contractTypeKey: "general_direct_payment",
+          settlementMode: "direct_payment"
+        }),
+        expect.objectContaining({
+          affiliateContractLedgerId: "led-1",
+          contractTypeKey: "general_direct_payment",
+          settlementMode: "direct_payment"
+        })
+      ])
+    );
+  });
 });

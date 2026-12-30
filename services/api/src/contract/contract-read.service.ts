@@ -21,6 +21,16 @@ import {
 } from "../payment/settlement-payment-capacity";
 import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
+import {
+  ContractTypeCorrectionService,
+  evaluateEffectiveTypeCorrectionContext
+} from "./contract-type-correction.service";
+import {
+  buildDirectPaymentUnconfirmedCostReminder,
+  computePostTakeoverNetPaidCents,
+  isDirectPaymentCostReminderCandidate,
+  sumConfirmedWorkCompletionCents
+} from "./direct-payment-unconfirmed-cost";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import {
   loadConvertedTemporaryAdvancesForContractDetail,
@@ -36,6 +46,7 @@ import {
   businessAmountFromLegacyCents,
   canonicalContractTypeLabel,
   downstreamContractRelationship,
+  isContractSettlementMode,
   isDirectPaymentContract,
   sumBusinessAmounts,
   CONTRACT_RELATIONSHIP_LABELS,
@@ -219,7 +230,9 @@ export class ContractReadService {
     @Optional()
     private readonly effectiveFacts?: ContractEffectiveTaxService,
     @Optional()
-    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
+    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
+    @Optional()
+    private readonly typeCorrection?: ContractTypeCorrectionService
   ) {}
 
   /** The existing sensitive contract read decision, evaluated on the file transaction.
@@ -1914,6 +1927,9 @@ export class ContractReadService {
         contractNo: contract.code ?? contract.temporaryCode ?? contract.id,
         contractName: contract.name,
         contractTypeKey: contract.contractTypeKey ?? null,
+        settlementMode: isContractSettlementMode(effectiveVersion?.settlementMode)
+          ? effectiveVersion.settlementMode
+          : null,
         counterparty: contract.counterparty,
         amountCents: this.centsValue(effectiveVersion?.amountCents ?? latestVersion?.amountCents ?? 0n),
         versionLabel: effectiveVersion ? `合同 v${effectiveVersion.versionNo}` : "-",
@@ -2130,6 +2146,7 @@ export class ContractReadService {
         contractNo: original.externalContractReference,
         contractName: original.externalContractReference,
         contractTypeKey: original.contractType,
+        settlementMode: isDirect ? ("direct_payment" as const) : ("settlement_required" as const),
         counterparty: original.counterpartyName,
         amountCents: this.centsValue(netAmountCents > 0n ? netAmountCents : 0n),
         versionLabel: "表外生效合同",
@@ -2878,12 +2895,147 @@ export class ContractReadService {
     const filteredDisabledReasons = disabledActionReasons(availableActions).filter(
       (reason) => !reason.includes(NOT_CURRENT_APPROVER_REASON)
     );
+    const normalizedSettlementMode = isContractSettlementMode(version.settlementMode)
+      ? version.settlementMode
+      : null;
+
+    const typeCorrectionContext =
+      !readOnlyHistory && !directPending && actorUserId
+        ? await (this.typeCorrection
+            ? this.typeCorrection.evaluateEffectiveTypeCorrectionContext({
+                actorUserId,
+                actorGlobalRoleKeys: actorRoles.roleScopes?.globalRoleKeys,
+                contract,
+                version,
+                projectIsActive: project?.isActive ?? null
+              })
+            : evaluateEffectiveTypeCorrectionContext(this.prisma, {
+                actorUserId,
+                actorGlobalRoleKeys: actorRoles.roleScopes?.globalRoleKeys,
+                contract,
+                version,
+                projectIsActive: project?.isActive ?? null
+              }))
+        : null;
+
+    let directPaymentCostReminder: ContractDetailReadModel["directPaymentCostReminder"] = null;
+    if (
+      !readOnlyHistory &&
+      !directPending &&
+      !precisionDraft &&
+      !directEnded &&
+      isDirectPaymentCostReminderCandidate(contract, version)
+    ) {
+      const canRegisterWorkCompletion = await this.canRegisterWorkCompletionForContract(
+        actorUserId,
+        contract,
+        version,
+        project?.isActive ?? null,
+        roleKeys,
+        actorRoles.roleScopes
+      );
+      const canViewDirectPaymentReminder =
+        !actorUserId ||
+        hasSensitiveLedgerReadRole("payment_request", roleKeys) ||
+        canRegisterWorkCompletion;
+      if (canViewDirectPaymentReminder) {
+        let reminderExecutions = paymentExecutions;
+        let reminderRefunds = paymentExecutionRefunds;
+        let reminderCorrections = paymentExecutionCorrections;
+        if (allPaymentRequests.length > paymentRequests.length) {
+          const loadedPaymentIdSet = new Set(paymentIds);
+          const missingPaymentIds = allPaymentRequests
+            .map((row) => row.id)
+            .filter((id) => !loadedPaymentIdSet.has(id));
+          if (
+            missingPaymentIds.length > 0 &&
+            typeof this.prisma.paymentExecution?.findMany === "function"
+          ) {
+            const extraExecutions = await this.prisma.paymentExecution.findMany({
+              where: { paymentRequestId: { in: missingPaymentIds } }
+            });
+            const extraExecutionIds = extraExecutions
+              .map((row) => (row as { id?: string }).id)
+              .filter((id): id is string => typeof id === "string" && id.length > 0);
+            const [extraRefunds, extraCorrections] = await Promise.all([
+              extraExecutionIds.length &&
+              typeof (this.prisma as unknown as {
+                paymentExecutionRefund?: { findMany?: unknown };
+              }).paymentExecutionRefund?.findMany === "function"
+                ? this.prisma.paymentExecutionRefund.findMany({
+                    where: {
+                      paymentExecutionId: { in: extraExecutionIds },
+                      executionType: "payment_execution"
+                    },
+                    select: {
+                      paymentExecutionId: true,
+                      paymentRequestId: true,
+                      amountCents: true
+                    }
+                  })
+                : Promise.resolve([]),
+              extraExecutionIds.length &&
+              typeof (this.prisma as unknown as {
+                paymentExecutionCorrection?: { findMany?: unknown };
+              }).paymentExecutionCorrection?.findMany === "function"
+                ? this.prisma.paymentExecutionCorrection.findMany({
+                    where: {
+                      paymentExecutionId: { in: extraExecutionIds },
+                      status: "confirmed"
+                    },
+                    select: {
+                      paymentExecutionId: true,
+                      paymentRequestId: true,
+                      amountDeltaCents: true
+                    }
+                  })
+                : Promise.resolve([])
+            ]);
+            reminderExecutions = [...paymentExecutions, ...extraExecutions];
+            reminderRefunds = [...paymentExecutionRefunds, ...extraRefunds];
+            reminderCorrections = [...paymentExecutionCorrections, ...extraCorrections];
+          }
+        }
+        const confirmedWorkCompletions =
+          typeof (this.prisma as unknown as {
+            contractWorkCompletion?: { findMany?: unknown };
+          }).contractWorkCompletion?.findMany === "function"
+            ? await this.prisma.contractWorkCompletion.findMany({
+                where: {
+                  contractVersionId: version.id,
+                  status: "confirmed"
+                },
+                select: { amountYuan: true }
+              })
+            : [];
+        const postTakeoverPaidCents = computePostTakeoverNetPaidCents({
+          paymentRequests: allPaymentRequests,
+          paymentExecutions: reminderExecutions,
+          paymentExecutionRefunds: reminderRefunds,
+          paymentExecutionCorrections: reminderCorrections,
+          convertedTempAdvances
+        });
+        const confirmedWorkCompletionCents = sumConfirmedWorkCompletionCents(
+          confirmedWorkCompletions
+        );
+        directPaymentCostReminder = buildDirectPaymentUnconfirmedCostReminder({
+          source: contract.source,
+          postTakeoverPaidCents,
+          confirmedWorkCompletionCents,
+          canRegisterWorkCompletion
+        });
+      }
+    }
 
     return {
       businessEntrySubmissions,
       id: directPending ? contract.id : contractCode,
       contractId: contract.id,
       projectId: contract.projectId,
+      contractTypeKey: contract.contractTypeKey ?? null,
+      settlementMode: normalizedSettlementMode,
+      typeCorrectionContext,
+      directPaymentCostReminder,
       counterpartyName: contract.counterparty,
       applicantName: contractApplicantName,
       canCreatePayment,
@@ -2936,7 +3088,11 @@ export class ContractReadService {
         advanceDeductionRatioBps: stage.advanceDeductionRatioBps,
         advanceDeductionStartRatioBps: stage.advanceDeductionStartRatioBps
       })) : [],
-      settlementBlockMessage: this.settlementBlockMessage(version.status, contract.contractTypeKey),
+      settlementBlockMessage: this.settlementBlockMessage(
+        version.status,
+        contract.contractTypeKey,
+        version.settlementMode
+      ),
       settlementPayment: financialReadModel,
       archiveFiles: contractArchiveFiles,
       ...simpleDetail,
@@ -4659,14 +4815,72 @@ export class ContractReadService {
     ];
   }
 
-  private settlementBlockMessage(status: string, contractTypeKey?: string | null): string {
+  private settlementBlockMessage(
+    status: string,
+    contractTypeKey?: string | null,
+    settlementMode?: string | null
+  ): string {
     if (status === "effective") {
-      const typeBlockReason = settlementContractTypeBlockReason(contractTypeKey);
+      const typeBlockReason = settlementContractTypeBlockReason(
+        contractTypeKey,
+        settlementMode
+      );
       if (typeBlockReason) return typeBlockReason;
       return "合同版本已生效，可基于当前合同版本创建结算；付款条款版本将随结算一并绑定。";
     }
 
     return "合同尚未生效，暂不可发起结算；结算未生效前不可创建付款申请。";
+  }
+
+  private async canRegisterWorkCompletionForContract(
+    actorUserId: string | undefined,
+    contract: { projectId: string; voidedAt?: Date | null; contractTypeKey?: string | null },
+    version: { status: string; settlementMode?: string | null },
+    projectIsActive: boolean | null,
+    roleKeys: readonly RoleKey[],
+    roleScopes?: ApprovalActorRoleScopes
+  ): Promise<boolean> {
+    if (!actorUserId) return false;
+    if (projectIsActive === false) return false;
+    if (
+      contract.voidedAt != null ||
+      version.status !== "effective" ||
+      version.settlementMode !== "direct_payment" ||
+      !["generic_contract", "other", "general_direct_payment"].includes(
+        contract.contractTypeKey ?? ""
+      )
+    ) {
+      return false;
+    }
+    const client = this.prisma as unknown as {
+      user?: { findUnique?: unknown };
+      position?: { findUnique?: unknown };
+      userPosition?: { findFirst?: unknown };
+      projectMember?: { findFirst?: unknown };
+    };
+    if (
+      typeof client.user?.findUnique === "function" &&
+      typeof client.position?.findUnique === "function" &&
+      typeof client.userPosition?.findFirst === "function" &&
+      typeof client.projectMember?.findFirst === "function"
+    ) {
+      const access = await resolveGovernedFinalArchiveAccess(this.prisma, {
+        actorUserId,
+        projectId: contract.projectId,
+        handlerUserId: actorUserId
+      });
+      return access.canUpload;
+    }
+    if (roleKeys.includes("super_admin") || roleScopes?.globalRoleKeys.includes("super_admin")) {
+      return false;
+    }
+    if (roleScopes) {
+      return (
+        roleScopes.globalRoleKeys.includes("contract_director") ||
+        roleScopes.projectRoleKeys.includes("contract_staff")
+      );
+    }
+    return roleKeys.includes("contract_director") || roleKeys.includes("contract_staff");
   }
 
   private settlementApprovalStatusLabel(status: string): string {

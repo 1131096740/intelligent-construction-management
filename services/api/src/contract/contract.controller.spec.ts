@@ -28,7 +28,8 @@ const contractBodyRoutes = [
   ["contract.invalidateSigningForMaterialChange", ContractController, "invalidateSigningForMaterialChange", 2],
   ["contract.uploadArchiveFile", ContractController, "uploadArchiveFile", 2],
   ["contract.confirmArchiveFile", ContractController, "confirmArchiveFile", 2],
-  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2]
+  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2],
+  ["contract.correctEffectiveContractType", ContractController, "correctEffectiveContractType", 1]
 ] as const;
 
 const validPaymentStage = {
@@ -1007,5 +1008,68 @@ describe("ContractController authorization wiring", () => {
       actorUserId: "user-1",
       requiredAction: "payment.create"
     });
+  });
+
+  it("forwards POST /contracts/:contractVersionId/type-correction to ContractTypeCorrectionService and validates DTO", async () => {
+    const typeCorrection = {
+      correctType: jest.fn().mockResolvedValue({
+        contractId: "c-1",
+        contractVersionId: "v-1",
+        contractTypeKey: "general_direct_payment",
+        settlementMode: "direct_payment"
+      })
+    };
+    const controller = new ContractController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      typeCorrection as never
+    );
+
+    const validPayload = {
+      targetContractTypeKey: "general_direct_payment" as const,
+      reason: "原合同为免结算服务，录入误选其他合同",
+      confirmationPassword: "pw"
+    };
+    const pipe = createApiValidationPipe();
+    const paramTypes = Reflect.getMetadata(
+      "design:paramtypes",
+      ContractController.prototype,
+      "correctEffectiveContractType"
+    ) as RuntimeDto[];
+    await expect(
+      pipe.transform(validPayload, { type: "body", metatype: paramTypes[1] })
+    ).resolves.toMatchObject(validPayload);
+    await expect(
+      pipe.transform(
+        { ...validPayload, targetContractTypeKey: "material_purchase" },
+        { type: "body", metatype: paramTypes[1] }
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    await controller.correctEffectiveContractType(
+      "v-1",
+      validPayload,
+      { id: "director-1" } as never
+    );
+    expect(typeCorrection.correctType).toHaveBeenCalledWith(
+      "v-1",
+      "director-1",
+      validPayload
+    );
   });
 });
