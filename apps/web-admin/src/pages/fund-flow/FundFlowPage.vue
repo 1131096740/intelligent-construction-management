@@ -547,7 +547,16 @@ function formatSignedAmount(value: string, sign: "+" | "-" | "") {
   if (cents === null) return amount(value);
   if (cents === 0n) return "¥0.00";
   const absText = (cents < 0n ? -cents : cents).toString();
-  return `${sign}${formatCentsDisplay(absText)}`;
+  if (sign === "-") {
+    // 流出汇总：正值表示净流出（-¥...），负值表示冲销回冲净额（现金回增，+¥...）
+    return `${cents > 0n ? "-" : "+"}${formatCentsDisplay(absText)}`;
+  }
+  if (sign === "+") {
+    // 流入汇总：正值表示净流入（+¥...），负值表示流入冲销净额（-¥...）
+    return `${cents > 0n ? "+" : "-"}${formatCentsDisplay(absText)}`;
+  }
+  // 退款汇总：正值维持无符号展示，负值保留真实负号防止符号翻转
+  return `${cents < 0n ? "-" : ""}${formatCentsDisplay(absText)}`;
 }
 
 function dateTime(value: string) {

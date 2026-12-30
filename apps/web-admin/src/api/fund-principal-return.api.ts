@@ -93,6 +93,8 @@ export interface PrincipalContributorSummary extends ContributorRollingPrincipal
   contributorKind: PrincipalContributorKind;
   contributorName: string;
   contributorId: string | null;
+  totalBilateralOffsetYuan?: string;
+  confirmedBilateralOffsetCount?: number;
   origins: RollingPrincipalOriginAllocation[];
   backfills: PrincipalContributorBackfillItem[];
 }

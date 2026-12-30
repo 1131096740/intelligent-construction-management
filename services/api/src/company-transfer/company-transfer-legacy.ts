@@ -6,6 +6,127 @@ export const INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS = ["proxy_payment", "outboun
 export function isInterEntityTransferDebtEntryKind(entryKind: string | null | undefined): boolean {
   return entryKind === "proxy_payment" || entryKind === "outbound_loan_offset";
 }
+export const ACTIVE_OPERATIONAL_PAYMENT_WHERE: Prisma.RegisteredOperationalPaymentWhereInput = {
+  AND: [
+    {
+      OR: [
+        { expenseExecutionId: null },
+        { expenseExecution: { status: "confirmed", reversedAt: null } }
+      ]
+    },
+    {
+      OR: [
+        { spotExecutionId: null },
+        { spotExecution: { voidedAt: null } }
+      ]
+    }
+  ]
+};
+export type OperationalPaymentDebtCandidate = {
+  id: string;
+  accountId?: string | null;
+  expenseExecutionId?: string | null;
+  spotExecutionId?: string | null;
+  originalDebtorCompanyId: string | null;
+  actualPayerCompanyId: string | null;
+  amountCents: bigint;
+  expenseExecution?: {
+    status?: string | null;
+    reversedAt?: Date | null;
+    refunds?: Array<{ amountCents: bigint; accountId?: string | null; receivedAt?: Date | null }>;
+  } | null;
+  spotExecution?: {
+    voidedAt?: Date | null;
+    refunds?: Array<{ amountCents: bigint; accountId?: string | null; receivedAt?: Date | null }>;
+  } | null;
+};
+export async function resolveOperationalPaymentDebtStatus(
+  tx: Prisma.TransactionClient,
+  row: OperationalPaymentDebtCandidate,
+  at?: Date,
+  refundAccountCompanyById?: Map<string, string | null>
+): Promise<{ active: boolean; netAmountCents: bigint; refundedToPayerCents: bigint }> {
+  const txAny = tx as unknown as {
+    expenseClaimPaymentExecution?: { findUnique?: (args: Record<string, unknown>) => Promise<{ status?: string | null; reversedAt?: Date | null } | null> };
+    spotProcurementPaymentExecution?: { findUnique?: (args: Record<string, unknown>) => Promise<{ voidedAt?: Date | null } | null> };
+    paymentExecutionRefund?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ amountCents: bigint; accountId?: string | null; receivedAt?: Date | null }>> };
+    registeredFundAccount?: { findUnique?: (args: Record<string, unknown>) => Promise<{ companyEntityId: string | null } | null> };
+  };
+  let expenseExecution = row.expenseExecution;
+  if (expenseExecution === undefined && row.expenseExecutionId && typeof txAny.expenseClaimPaymentExecution?.findUnique === "function") {
+    expenseExecution = await txAny.expenseClaimPaymentExecution.findUnique({
+      where: { id: row.expenseExecutionId },
+      select: { status: true, reversedAt: true }
+    });
+  }
+  if (
+    expenseExecution &&
+    ((expenseExecution.status !== undefined && expenseExecution.status !== "confirmed") ||
+      expenseExecution.reversedAt != null)
+  ) {
+    return { active: false, netAmountCents: 0n, refundedToPayerCents: 0n };
+  }
+
+  let spotExecution = row.spotExecution;
+  if (spotExecution === undefined && row.spotExecutionId && typeof txAny.spotProcurementPaymentExecution?.findUnique === "function") {
+    spotExecution = await txAny.spotProcurementPaymentExecution.findUnique({
+      where: { id: row.spotExecutionId },
+      select: { voidedAt: true }
+    });
+  }
+  if (spotExecution && spotExecution.voidedAt != null) {
+    return { active: false, netAmountCents: 0n, refundedToPayerCents: 0n };
+  }
+
+  const refunds: Array<{ amountCents: bigint; accountId?: string | null; receivedAt?: Date | null }> = [];
+  if (row.expenseExecution?.refunds !== undefined) {
+    refunds.push(...row.expenseExecution.refunds);
+  } else if (row.expenseExecutionId && typeof txAny.paymentExecutionRefund?.findMany === "function") {
+    const fetched = await txAny.paymentExecutionRefund.findMany({
+      where: { expenseClaimPaymentExecutionId: row.expenseExecutionId },
+      select: { amountCents: true, accountId: true, receivedAt: true }
+    });
+    refunds.push(...fetched);
+  }
+  if (row.spotExecution?.refunds !== undefined) {
+    refunds.push(...row.spotExecution.refunds);
+  } else if (row.spotExecutionId && typeof txAny.paymentExecutionRefund?.findMany === "function") {
+    const fetched = await txAny.paymentExecutionRefund.findMany({
+      where: { spotProcurementPaymentExecutionId: row.spotExecutionId },
+      select: { amountCents: true, accountId: true, receivedAt: true }
+    });
+    refunds.push(...fetched);
+  }
+
+  const cutoffDate = at ? chinaDateOnly(at) : null;
+  let refundedToPayerCents = 0n;
+  for (const ref of refunds) {
+    if (cutoffDate && ref.receivedAt && chinaDateOnly(ref.receivedAt) > cutoffDate) {
+      continue;
+    }
+    let refundBelongsToPayer =
+      !ref.accountId ||
+      (row.accountId !== undefined && row.accountId !== null && ref.accountId === row.accountId);
+    if (!refundBelongsToPayer && ref.accountId && row.actualPayerCompanyId) {
+      let refundCompanyId: string | null | undefined = refundAccountCompanyById?.get(ref.accountId);
+      if (refundCompanyId === undefined && typeof txAny.registeredFundAccount?.findUnique === "function") {
+        const account = await txAny.registeredFundAccount.findUnique({
+          where: { id: ref.accountId },
+          select: { companyEntityId: true }
+        });
+        refundCompanyId = account?.companyEntityId ?? null;
+        refundAccountCompanyById?.set(ref.accountId, refundCompanyId);
+      }
+      refundBelongsToPayer = refundCompanyId === row.actualPayerCompanyId;
+    }
+    if (refundBelongsToPayer) {
+      refundedToPayerCents += ref.amountCents;
+    }
+  }
+
+  const netAmountCents = row.amountCents > refundedToPayerCents ? row.amountCents - refundedToPayerCents : 0n;
+  return { active: true, netAmountCents, refundedToPayerCents };
+}
 export type LegacyOriginalRef = { originalTransferId?: string | null; originalProxyId?: string | null; originalFundMovementRelationshipId?: string | null; originalInterEntityRelationshipId?: string | null; originalOperationalPaymentId?: string | null };
 export function originalSourceKey(ref: LegacyOriginalRef) {
   if (ref.originalTransferId) return `loan:${ref.originalTransferId}`;
@@ -44,14 +165,35 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
     return { id: r.id, reference: referenceLabel, sourceCompanyId: r.originalDebtorCompanyId, destinationCompanyId: r.creditorCompanyId, sourceProjectId: r.projectId, destinationProjectId: r.projectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "inter_entity" as const };
   }
   if (ref.originalOperationalPaymentId) {
-    const row = await tx.registeredOperationalPayment.findUnique({ where: { id: ref.originalOperationalPaymentId } });
+    const row = await tx.registeredOperationalPayment.findUnique({
+      where: { id: ref.originalOperationalPaymentId },
+      include: {
+        expenseExecution: {
+          select: {
+            status: true,
+            reversedAt: true,
+            refunds: { select: { amountCents: true, accountId: true, receivedAt: true } }
+          }
+        },
+        spotExecution: {
+          select: {
+            voidedAt: true,
+            refunds: { select: { amountCents: true, accountId: true, receivedAt: true } }
+          }
+        }
+      }
+    });
     if (!row?.actualPayerCompanyId || !row.originalDebtorCompanyId || !row.projectId || row.originalDebtorCompanyId === row.actualPayerCompanyId) {
       throw new BadRequestException("请选择已经登记的公司间代付");
+    }
+    const opStatus = await resolveOperationalPaymentDebtStatus(tx, row, at);
+    if (!opStatus.active) {
+      throw new BadRequestException("原业务代付已冲销或已作废，不能继续发起归还");
     }
     return { id: row.id, reference: `原业务代付 ${chinaDateOnly(row.paidAt)}`,
       sourceCompanyId: row.originalDebtorCompanyId, destinationCompanyId: row.actualPayerCompanyId,
       sourceProjectId: row.projectId, destinationProjectId: row.projectId, amountCents: row.amountCents,
-      remainingCents: row.amountCents, occurredAt: row.paidAt, kind: "proxy_payment", legacyType: "operational" as const };
+      remainingCents: opStatus.netAmountCents, occurredAt: row.paidAt, kind: "proxy_payment", legacyType: "operational" as const };
   }
   return null;
 }

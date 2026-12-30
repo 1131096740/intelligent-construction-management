@@ -147,12 +147,24 @@ export function sumLoanLedgerYuan(values: readonly (string | null | undefined)[]
   return `${negative ? "-" : ""}${intPart}.${fracPart}`;
 }
 
+export function subtractNonNegativeLoanLedgerYuan(
+  minuend: string | null | undefined,
+  subtrahend: string | null | undefined
+): string {
+  const left = parseYuanTenThousandths(minuend) ?? 0n;
+  const right = parseYuanTenThousandths(subtrahend) ?? 0n;
+  const diff = left > right ? left - right : 0n;
+  const intPart = (diff / 10000n).toString();
+  const fracPart = (diff % 10000n).toString().padStart(4, "0");
+  return `${intPart}.${fracPart}`;
+}
+
 export function formatLoanLedgerYuan(
   value: string | null | undefined,
   options?: { signed?: boolean; fallback?: string }
 ): string {
   const units = parseYuanTenThousandths(value);
-  if (units === null) return options?.fallback ?? "¥0.00";
+  if (units === null) return options?.fallback ?? "—";
   const negative = units < 0n;
   const abs = negative ? -units : units;
   const intPart = (abs / 10000n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
@@ -237,6 +249,8 @@ export function companyTransferStatusTagTheme(
   switch (status) {
     case "approved":
       return "success";
+    case "draft":
+      return "primary";
     case "submitted":
       return "warning";
     case "rejected":

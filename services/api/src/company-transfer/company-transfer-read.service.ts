@@ -12,6 +12,7 @@ import {
   filterVisibleDraftRecords
 } from "../common/draft-visibility";
 import {
+  ACTIVE_OPERATIONAL_PAYMENT_WHERE,
   INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS,
   isInterEntityTransferDebtEntryKind,
   readLegacyTransferDebt,
@@ -88,16 +89,51 @@ return this.prisma.$transaction(async tx => {
           : { originalFundMovementRelationshipId: originalSource[2] },
         { id: { in: transferred.map(row => row.outgoingEvent.transferId) } },
       ] }] : [];
-      const occurred = detailOnly
-        ? []
-        : await tx.companyTransferEvent.findMany({
-            where: { occurredAt: { lte: until } },
-            select: { transferId: true },
-            distinct: ["transferId"]
-          });
+      const regExecDelegate = (tx as unknown as {
+        registeredCompanyTransferExecution?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{
+            id: string;
+            transferId: string;
+            amountCents: bigint;
+            paidOn: string;
+            status: string;
+            voucherFileId: string;
+            executedByUserId: string;
+            executedAsDirectorProxy: boolean;
+            directorProxyReason: string | null;
+            sourceRegistrationId: string;
+            destinationRegistrationId: string;
+            reversedAt: Date | null;
+            reversedByUserId: string | null;
+            reversalReason: string | null;
+            createdAt: Date;
+          }>>;
+        };
+      }).registeredCompanyTransferExecution;
+      const [occurred, v2Occurred] = detailOnly
+        ? [[], []]
+        : await Promise.all([
+            tx.companyTransferEvent.findMany({
+              where: { occurredAt: { lte: until } },
+              select: { transferId: true },
+              distinct: ["transferId"]
+            }),
+            regExecDelegate?.findMany
+              ? regExecDelegate.findMany({
+                  where: { status: "confirmed", paidOn: { lte: date } },
+                  select: { transferId: true }
+                })
+              : Promise.resolve([])
+          ]);
+      const occurredTransferIds = [
+        ...new Set([
+          ...occurred.map(e => e.transferId),
+          ...v2Occurred.map(e => e.transferId)
+        ])
+      ];
       const dateFilter: Prisma.CompanyTransferWhereInput[] = detailOnly
         ? []
-        : [{ OR: [{ createdAt: { lte: until } }, ...(occurred.length ? [{ id: { in: occurred.map(e => e.transferId) } }] : [])] }];
+        : [{ OR: [{ createdAt: { lte: until } }, ...(occurredTransferIds.length ? [{ id: { in: occurredTransferIds } }] : [])] }];
       const rawRows = await tx.companyTransfer.findMany({
         where: {
           AND: [
@@ -131,27 +167,6 @@ return this.prisma.$transaction(async tx => {
       const projectIdsToLoad = detailOnly
         ? [...new Set(rows.flatMap(r => [r.sourceProjectId, r.destinationProjectId].filter((pid): pid is string => typeof pid === "string" && pid.length > 0 && (all ? visible.includes(pid) : allowed.includes(pid)))))]
         : (all ? visible : allowed);
-      const regExecDelegate = (tx as unknown as {
-        registeredCompanyTransferExecution?: {
-          findMany?: (args: Record<string, unknown>) => Promise<Array<{
-            id: string;
-            transferId: string;
-            amountCents: bigint;
-            paidOn: string;
-            status: string;
-            voucherFileId: string;
-            executedByUserId: string;
-            executedAsDirectorProxy: boolean;
-            directorProxyReason: string | null;
-            sourceRegistrationId: string;
-            destinationRegistrationId: string;
-            reversedAt: Date | null;
-            reversedByUserId: string | null;
-            reversalReason: string | null;
-            createdAt: Date;
-          }>>;
-        };
-      }).registeredCompanyTransferExecution;
       const [events, registeredExecutions, approvalActions, approvals, projects, participants] = await Promise.all([
         rowIds.length ? tx.companyTransferEvent.findMany({ where: { transferId: { in: rowIds }, occurredAt: { lte: until } } }) : Promise.resolve([]),
         rowIds.length && regExecDelegate?.findMany
@@ -397,10 +412,35 @@ return this.prisma.$transaction(async tx => {
             actualPayerCompanyId: { not: null },
             originalDebtorCompanyId: { not: null },
             projectId: !finance ? { in: proxyProjects } : (query.projectId ? query.projectId : { not: null }),
+            ...ACTIVE_OPERATIONAL_PAYMENT_WHERE,
             ...(query.companyId ? { OR: [{ originalDebtorCompanyId: query.companyId }, { actualPayerCompanyId: query.companyId }] } : {}),
           }, select: { id: true, originalDebtorCompanyId: true, actualPayerCompanyId: true } })
         ]);
-        for (const ref of [...operational.filter(row => row.originalDebtorCompanyId && row.actualPayerCompanyId && row.originalDebtorCompanyId !== row.actualPayerCompanyId).map(row => ({ originalOperationalPaymentId: row.id })), ...movement.filter(r => r.debtorCompanyEntityId !== r.creditorCompanyEntityId).map(r => ({ originalFundMovementRelationshipId: r.id })), ...inter.filter(r => r.originalDebtorCompanyId !== r.creditorCompanyId).map(r => ({ originalInterEntityRelationshipId: r.id }))]) { const debt = await readLegacyTransferDebt(tx, ref); if (!debt || comprehensive && !finance && !financeProjects.includes(debt.sourceProjectId) && (debt.sourceProjectId !== debt.destinationProjectId || !isInterEntityTransferDebtEntryKind(debt.kind)) || projectsOnly && ![debt.sourceProjectId,debt.destinationProjectId].some(p => authorizedProjects.includes(p)) || query.projectId && ![debt.sourceProjectId, debt.destinationProjectId].includes(query.projectId) || query.companyId && ![debt.sourceCompanyId, debt.destinationCompanyId].includes(query.companyId)) continue; const usage = await transferRepaymentUsage(tx, ref, until), datedDebt = await readLegacyTransferDebt(tx, ref, until); if (!datedDebt || datedDebt.occurredAt > until) continue; legacyOptions.push({ ...ref, ...debt, approvalFlow: debt.sourceProjectId === debt.destinationProjectId && isInterEntityTransferDebtEntryKind(debt.kind) ? "proxy_repayment_parallel" as const : "standard" as const, amountCents: debt.amountCents.toString(), remainingCents: (datedDebt.remainingCents - usage.received).toString(), availableCents: (debt.remainingCents - usage.reserved).toString() }); }
+        for (const ref of [...operational.filter(row => row.originalDebtorCompanyId && row.actualPayerCompanyId && row.originalDebtorCompanyId !== row.actualPayerCompanyId).map(row => ({ originalOperationalPaymentId: row.id })), ...movement.filter(r => r.debtorCompanyEntityId !== r.creditorCompanyEntityId).map(r => ({ originalFundMovementRelationshipId: r.id })), ...inter.filter(r => r.originalDebtorCompanyId !== r.creditorCompanyId).map(r => ({ originalInterEntityRelationshipId: r.id }))]) {
+          let debt: Awaited<ReturnType<typeof readLegacyTransferDebt>>;
+          try {
+            debt = await readLegacyTransferDebt(tx, ref);
+          } catch (error) {
+            if ("originalOperationalPaymentId" in ref && error instanceof BadRequestException) continue;
+            throw error;
+          }
+          if (!debt || comprehensive && !finance && !financeProjects.includes(debt.sourceProjectId) && (debt.sourceProjectId !== debt.destinationProjectId || !isInterEntityTransferDebtEntryKind(debt.kind)) || projectsOnly && ![debt.sourceProjectId,debt.destinationProjectId].some(p => authorizedProjects.includes(p)) || query.projectId && ![debt.sourceProjectId, debt.destinationProjectId].includes(query.projectId) || query.companyId && ![debt.sourceCompanyId, debt.destinationCompanyId].includes(query.companyId)) continue;
+          const usage = await transferRepaymentUsage(tx, ref, until);
+          if ("originalOperationalPaymentId" in ref && debt.remainingCents <= 0n && usage.received === 0n && usage.reserved === 0n) {
+            continue;
+          }
+          let datedDebt: Awaited<ReturnType<typeof readLegacyTransferDebt>>;
+          try {
+            datedDebt = await readLegacyTransferDebt(tx, ref, until);
+          } catch (error) {
+            if ("originalOperationalPaymentId" in ref && error instanceof BadRequestException) continue;
+            throw error;
+          }
+          if (!datedDebt || datedDebt.occurredAt > until) continue;
+          const remainingCents = datedDebt.remainingCents > usage.received ? datedDebt.remainingCents - usage.received : 0n;
+          const availableCents = debt.remainingCents > usage.reserved ? debt.remainingCents - usage.reserved : 0n;
+          legacyOptions.push({ ...ref, ...debt, approvalFlow: debt.sourceProjectId === debt.destinationProjectId && isInterEntityTransferDebtEntryKind(debt.kind) ? "proxy_repayment_parallel" as const : "standard" as const, amountCents: debt.amountCents.toString(), remainingCents: remainingCents.toString(), availableCents: availableCents.toString() });
+        }
       }
       const eligibleProxies = proxyRows.filter((row) => {
         if (query.projectId && row.projectId !== query.projectId || projectsOnly && !authorizedProjects.includes(row.projectId) ||

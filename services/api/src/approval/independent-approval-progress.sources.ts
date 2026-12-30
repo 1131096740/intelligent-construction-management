@@ -1147,9 +1147,29 @@ const registeredFundTransfer = source("registered_fund_transfer", "资金账户�
 const companyTransferOriginalDebtCorrection = source("company_transfer_original_debt_correction", "代付原债更正确认", "companyTransferOriginalDebtCorrection", {
   status: { in: ["pending", "confirmed", "superseded", "rejected"] }
 }, async (db, row, identity) => {
-  const state = str(row, "status");
-  if (!["pending", "confirmed", "superseded", "rejected"].includes(state)) return null;
-  const outgoingEvent = await get(db, "companyTransferEvent", str(row, "outgoingEventId"));
+  const rawState = str(row, "status");
+  if (!["pending", "confirmed", "superseded", "rejected"].includes(rawState)) return null;
+  const outgoingEventId = str(row, "outgoingEventId");
+  let state = rawState;
+  if (rawState === "pending" && outgoingEventId) {
+    const confirmedSiblings = await many(
+      db,
+      "companyTransferOriginalDebtCorrection",
+      { outgoingEventId, status: "confirmed" },
+      { confirmedAt: "desc" }
+    );
+    if (
+      confirmedSiblings.some(
+        (sibling) =>
+          str(sibling, "status") === "confirmed" &&
+          str(sibling, "outgoingEventId") === outgoingEventId &&
+          str(sibling, "id") !== str(row, "id")
+      )
+    ) {
+      state = "superseded";
+    }
+  }
+  const outgoingEvent = await get(db, "companyTransferEvent", outgoingEventId);
   const transfer = outgoingEvent ? await get(db, "companyTransfer", str(outgoingEvent, "transferId")) : null;
   return one(row, identity, {
     projectId: transfer ? str(transfer, "sourceProjectId") || null : null,

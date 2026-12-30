@@ -343,11 +343,18 @@ function companyTransferStatusLabel(params: {
   returnedCents: bigint;
   inTransitCents: bigint;
   v2ConfirmedCents: bigint;
+  voidedRemainingAmountCents?: bigint | null;
   requiresParallelRepaymentApproval: boolean;
 }): string {
   const isV2 = params.protocolVersion === 2;
+  const voided = params.voidedRemainingAmountCents ?? 0n;
   if (params.status === "approved") {
     if (isV2) {
+      if (voided > 0n) {
+        return params.v2ConfirmedCents > 0n
+          ? "已按实结清（余款已作废）"
+          : "已整单作废（未付）";
+      }
       return params.v2ConfirmedCents === params.amountCents
         ? "执行完成"
         : params.v2ConfirmedCents > 0n
@@ -366,6 +373,10 @@ function companyTransferStatusLabel(params: {
       : params.requiresParallelRepaymentApproval
         ? "待多人审批"
         : "待董事长或总经理任一人审批";
+  }
+  if (params.status === "draft") return "草稿";
+  if (params.status === "abandoned") {
+    return voided > 0n ? "已整单作废（未付）" : "已放弃";
   }
   if (params.status === "rejected") return "已退回";
   if (params.status === "withdrawn") return "已撤回";
@@ -1671,17 +1682,13 @@ export class LoanLedgerService {
         : Promise.resolve([]),
       typeof tx.companyEntity?.findMany === "function"
         ? tx.companyEntity.findMany({
-            where: { isActive: true },
             select: { id: true, isActive: true }
           })
         : Promise.resolve([])
     ]);
 
-    const activeOwnCompanyIdSet = new Set(
-      rawActiveCompanies
-        .filter((company) => (company as { isActive?: boolean }).isActive !== false)
-        .map((company) => company.id)
-    );
+    // 停用我方公司（isActive=false）的历史内部垫资仍属我方内部往来，必须留在内部隔离桶，严禁跌入对外应付借款
+    const ownCompanyIdSet = new Set(rawActiveCompanies.map((company) => company.id));
 
     const originsByKey = new Map<string, RollingPrincipalOriginInput[]>();
     const metaByKey = new Map<string, InboundContributorMeta>();
@@ -1972,9 +1979,8 @@ export class LoanLedgerService {
           : null);
       const isInternalCompanyAdvance =
         origins.some((o) => o.sourceKind === "payment_advance") ||
-        (contributorKind === "company" &&
-          contributorId !== null &&
-          activeOwnCompanyIdSet.has(contributorId));
+        contributorKind === "company" ||
+        (contributorId !== null && ownCompanyIdSet.has(contributorId));
 
       const target = isInternalCompanyAdvance ? internalAcc : externalAcc;
       target.ledgersByContributorKey.set(key, ledger);
@@ -2058,7 +2064,7 @@ export class LoanLedgerService {
             where: {
               claimType: "loan",
               voidedAt: null,
-              status: { notIn: ["draft", "rejected", "withdrawn", "voided"] }
+              status: { notIn: ["draft", "rejected", "withdrawn", "voided", "abandoned"] }
             },
             select: {
               id: true,
@@ -2073,6 +2079,7 @@ export class LoanLedgerService {
               requestedAmountCents: true,
               fundedAmountCents: true,
               loanExpectedClearanceAt: true,
+              createdAt: true,
               updatedAt: true
             },
             orderBy: [{ updatedAt: "desc" }]
@@ -2149,7 +2156,9 @@ export class LoanLedgerService {
     );
     const claimsByAccountKey = new Map<string, typeof loanClaims>();
 
+    const excludedLoanClaimStatuses = new Set(["draft", "rejected", "withdrawn", "voided", "abandoned"]);
     for (const claim of loanClaims) {
+      if (excludedLoanClaimStatuses.has(claim.status)) continue;
       const claimBorrower = tryBuildEmployeeLoanBorrowerKey({
         userId: claim.applicantUserId,
         externalName: claim.applicantUserId ? null : claim.applicantNameSnapshot
@@ -2206,11 +2215,37 @@ export class LoanLedgerService {
         outstandingCount += 1;
       }
 
-      // Expected clearance date: pick earliest expectedClearanceOn among linked disbursed/active claims
-      const clearanceDates = linkedClaims
-        .flatMap((c) => (c.loanExpectedClearanceAt ? [chinaDateOnly(c.loanExpectedClearanceAt)] : []))
-        .sort();
-      const expectedClearanceOn = clearanceDates[0] ?? null;
+      // Expected clearance date: FIFO-clear oldest disbursed claims by offset + repaid so
+      // historically cleared, abandoned, or undisbursed claims never trigger false overdue alerts.
+      let expectedClearanceOn: string | null = null;
+      if (balanceCents > 0n) {
+        const disbursedClaimsAsc = linkedClaims
+          .filter((c) => c.fundedAmountCents > 0n)
+          .slice()
+          .sort((a, b) => {
+            const aTime = (a.createdAt ?? a.updatedAt).getTime();
+            const bTime = (b.createdAt ?? b.updatedAt).getTime();
+            if (aTime !== bTime) return aTime - bTime;
+            const aDue = a.loanExpectedClearanceAt?.getTime() ?? Number.POSITIVE_INFINITY;
+            const bDue = b.loanExpectedClearanceAt?.getTime() ?? Number.POSITIVE_INFINITY;
+            if (aDue !== bDue) return aDue - bDue;
+            return a.id.localeCompare(b.id);
+          });
+        let remainingCleared = offsetCents + repaidCents;
+        const openClearanceDates: string[] = [];
+        for (const claim of disbursedClaimsAsc) {
+          if (claim.fundedAmountCents <= remainingCleared) {
+            remainingCleared -= claim.fundedAmountCents;
+            continue;
+          }
+          remainingCleared = 0n;
+          if (claim.loanExpectedClearanceAt) {
+            openClearanceDates.push(chinaDateOnly(claim.loanExpectedClearanceAt));
+          }
+        }
+        openClearanceDates.sort();
+        expectedClearanceOn = openClearanceDates[0] ?? null;
+      }
       const overdue = evaluateOutboundLoanOverdue({
         expectedRepayOn: expectedClearanceOn,
         remainingPrincipalYuan: balanceAmountYuan,
@@ -2307,15 +2342,32 @@ export class LoanLedgerService {
   }
 
   private async loadCompanyTransferLoanSnapshot(tx: Tx, actorId?: string): Promise<CompanyTransferLoanSnapshot> {
-    const rows =
+    const baseWhere: Prisma.CompanyTransferWhereInput = {
+      kind: { in: ["loan", "repayment"] },
+      status: { not: "abandoned" }
+    };
+    const rawRows =
       typeof tx.companyTransfer?.findMany === "function"
         ? await tx.companyTransfer.findMany({
-            where: {
-              kind: { in: ["loan", "repayment"] }
-            },
+            where: actorId
+              ? (withDraftOwnerOnlyWhere(baseWhere, actorId, {
+                  ownerFields: ["applicantUserId"]
+                }) as Prisma.CompanyTransferWhereInput)
+              : {
+                  ...baseWhere,
+                  status: { notIn: ["draft", "abandoned"] }
+                },
             orderBy: [{ createdAt: "desc" }, { id: "asc" }]
           })
         : [];
+    const nonAbandonedRows = rawRows.filter((row) => row.status !== "abandoned");
+    const rows = actorId
+      ? filterVisibleDraftRecords(nonAbandonedRows, {
+          actorUserId: actorId,
+          getStatus: (row) => row.status,
+          getOwnerUserIds: (row) => [row.applicantUserId]
+        })
+      : nonAbandonedRows.filter((row) => row.status !== "draft");
 
     const transferIds = rows.map((r) => r.id);
     const projectIds = [
@@ -2582,6 +2634,7 @@ export class LoanLedgerService {
           returnedCents: totals.returned,
           inTransitCents: totals.inTransit,
           v2ConfirmedCents: totals.v2Confirmed,
+          voidedRemainingAmountCents: row.voidedRemainingAmountCents ?? 0n,
           requiresParallelRepaymentApproval: row.requiresParallelRepaymentApproval
         }),
         ...(row.status === "submitted" && activeTransferApprovals.get(row.id)

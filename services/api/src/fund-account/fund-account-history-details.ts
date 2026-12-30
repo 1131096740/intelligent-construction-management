@@ -1281,7 +1281,7 @@ export async function buildFundAccountHistoryDetails(
     expenseExecutionIds.length || expensePaymentReversalRegIds.length
       ? safeFindMany<{
         id: string; expenseClaimId: string; paymentBatchId: string | null; amountCents: bigint; paidAt: Date; note: string | null; recordedByUserId: string;
-        reversalRegistrationId?: string | null; reversalReason?: string | null; reversedAt?: Date | null;
+        status?: string | null; reversalRegistrationId?: string | null; reversalReason?: string | null; reversedAt?: Date | null;
       }>(tx.expenseClaimPaymentExecution as never, {
         where: {
           OR: [
@@ -1291,16 +1291,16 @@ export async function buildFundAccountHistoryDetails(
         },
         select: {
           id: true, expenseClaimId: true, paymentBatchId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true,
-          reversalRegistrationId: true, reversalReason: true, reversedAt: true
+          status: true, reversalRegistrationId: true, reversalReason: true, reversedAt: true
         }
       })
       : Promise.resolve([]),
     spotExecutionIds.length
       ? safeFindMany<{
-        id: string; paymentId: string; amountCents: bigint; paidAt: Date; executedByUserId: string;
+        id: string; paymentId: string; amountCents: bigint; paidAt: Date; executedByUserId: string; voidedAt?: Date | null;
       }>(tx.spotProcurementPaymentExecution as never, {
         where: { id: { in: spotExecutionIds } },
-        select: { id: true, paymentId: true, amountCents: true, paidAt: true, executedByUserId: true }
+        select: { id: true, paymentId: true, amountCents: true, paidAt: true, executedByUserId: true, voidedAt: true }
       })
       : Promise.resolve([]),
     contractExecutionIds.length
@@ -3322,6 +3322,13 @@ export async function buildFundAccountHistoryDetails(
         : "已含在当前核对余额内（仅核销原单与留存凭证，不重复扣减余额）";
       if (op.expenseExecutionId) {
         const exec = expExecById.get(op.expenseExecutionId);
+        if (
+          exec &&
+          ((exec.status !== undefined && exec.status !== null && exec.status !== "confirmed") ||
+            exec.reversedAt != null)
+        ) {
+          continue;
+        }
         const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
         const batch = exec?.paymentBatchId ? expBatchById.get(exec.paymentBatchId) : undefined;
         const isIncidental = claim?.claimType === "incidental_expense";
@@ -3389,6 +3396,9 @@ export async function buildFundAccountHistoryDetails(
         });
       } else if (op.spotExecutionId) {
         const exec = spotExecById.get(op.spotExecutionId);
+        if (exec && exec.voidedAt != null) {
+          continue;
+        }
         const payment = exec ? spotPaymentById.get(exec.paymentId) : undefined;
         const proc = payment ? spotProcById.get(payment.procurementId) : undefined;
         const projectId = payment?.projectId ?? op.projectId ?? null;

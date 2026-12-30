@@ -9,6 +9,7 @@ type SummaryEvent = Pick<CompanyTransferEvent, "transferId" | "kind" | "amountCe
 type SummaryRegisteredExecution = { transferId: string; status: string; amountCents: bigint };
 export function summarizeCompanyTransfers(rows: SummaryTransfer[], events: SummaryEvent[], scope: { projectIds?: string[]; includeOwn: boolean; companyId?: string }, registeredExecutions: readonly SummaryRegisteredExecution[] = []): CompanyTransferBalance[] {
   const balances = new Map<string, MutableBalance>();
+  const rowById = new Map(rows.map(r => [r.id, r]));
   const side = (id: string, p: string | null, name: string) => { if (scope.companyId && scope.companyId !== id || p === null && !scope.includeOwn || p !== null && scope.projectIds && !scope.projectIds.includes(p)) return null; const key = `${id}:${p ?? "own"}`; if (!balances.has(key)) balances.set(key, { companyId: id, companyName: name, projectId: p, cashChangeCents: 0n, inTransitCents: 0n, receivableCents: 0n, payableCents: 0n, onBehalfReceivableCents: 0n, onBehalfPayableCents: 0n }); return balances.get(key)!; };
   for (const r of rows) {
     const v1 = transferTotals(events.filter(e => e.transferId === r.id));
@@ -35,7 +36,18 @@ export function summarizeCompanyTransfers(rows: SummaryTransfer[], events: Summa
       if (source) { source.receivableCents += netReceived; source.onBehalfReceivableCents += netReceived; }
     }
     if (r.kind === "loan") { if (source) source.receivableCents += netReceived; if (dest) dest.payableCents += netReceived; }
-    if (r.kind === "repayment" && r.originalTransferId) { if (debtor) debtor.payableCents -= netReceived; if (dest) dest.receivableCents -= netReceived; }
+    if (r.kind === "repayment" && r.originalTransferId) {
+      const originalRow = rowById.get(r.originalTransferId);
+      const repaysThirdPartyDebt = !!originalRow && originalRow.kind === "repayment" && !!originalRow.repaymentDebtorCompanyId && originalRow.repaymentDebtorCompanyId !== originalRow.sourceCompanyId;
+      if (debtor) {
+        debtor.payableCents -= netReceived;
+        if (repaysThirdPartyDebt) debtor.onBehalfPayableCents -= netReceived;
+      }
+      if (dest) {
+        dest.receivableCents -= netReceived;
+        if (repaysThirdPartyDebt) dest.onBehalfReceivableCents -= netReceived;
+      }
+    }
   }
   return [...balances.values()].map(({ onBehalfReceivableCents, onBehalfPayableCents, ...b }) => ({ ...b, cashChangeCents: String(b.cashChangeCents), inTransitCents: String(b.inTransitCents), receivableCents: String(b.receivableCents), payableCents: String(b.payableCents), ...(onBehalfReceivableCents ? { onBehalfReceivableCents: String(onBehalfReceivableCents) } : {}), ...(onBehalfPayableCents ? { onBehalfPayableCents: String(onBehalfPayableCents) } : {}) }));
 }

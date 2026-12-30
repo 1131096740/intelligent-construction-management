@@ -1120,13 +1120,21 @@ export class FundPrincipalReturnService {
               ? parsed.value
               : null;
           const bilateralSummary = rollingData.bilateralSummaryByContributorKey.get(ledger.contributorKey);
+          const bilateralConfirmedYuan = bilateralSummary?.totalConfirmedYuan ?? "0.0000";
+          const pureBackfillRepaidYuan = RegisteredBalanceDecimal.max(
+            new RegisteredBalanceDecimal(0),
+            new RegisteredBalanceDecimal(ledger.summary.totalBackfillRepaidYuan).minus(
+              bilateralConfirmedYuan
+            )
+          ).toFixed(4);
           return [
             {
               contributorKind: meta?.contributorKind ?? parsed.contributorKind,
               contributorName: meta?.contributorName ?? fallbackName,
               contributorId: meta?.contributorId ?? fallbackId,
               ...ledger.summary,
-              totalBilateralOffsetYuan: bilateralSummary?.totalConfirmedYuan ?? "0.0000",
+              totalBackfillRepaidYuan: pureBackfillRepaidYuan,
+              totalBilateralOffsetYuan: bilateralConfirmedYuan,
               confirmedBilateralOffsetCount: bilateralSummary?.confirmedCount ?? 0,
               origins: visibleOrigins,
               backfills: global

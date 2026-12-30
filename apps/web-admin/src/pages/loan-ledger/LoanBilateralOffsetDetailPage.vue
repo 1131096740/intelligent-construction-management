@@ -41,7 +41,8 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {
   borrowerKindLabel,
   formatLoanLedgerYuan,
-  isPositiveYuan
+  isPositiveYuan,
+  subtractNonNegativeLoanLedgerYuan
 } from "./loan-ledger.helpers";
 import { buildFiveStateAuditTimeline } from "./components/LoanBilateralOffsetHelpers";
 
@@ -115,6 +116,13 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
 
 const auditSteps = computed(() =>
   detail.value ? buildFiveStateAuditTimeline(detail.value) : []
+);
+
+const inboundPureBackfillRepaidYuan = computed(() =>
+  subtractNonNegativeLoanLedgerYuan(
+    detail.value?.inboundRollingSummary?.totalBackfillRepaidYuan,
+    detail.value?.inboundBilateralSummary?.totalConfirmedYuan
+  )
 );
 
 const hasAnyActionControl = computed(() => {
@@ -717,7 +725,9 @@ onMounted(load);
             { label: '累计借入本金', value: formatLoanLedgerYuan(detail.inboundRollingSummary.totalPrincipalYuan) },
             { label: '正式申请已还', value: formatLoanLedgerYuan(detail.inboundRollingSummary.totalFormalPaidYuan) },
             { label: '在途正式归还占额', value: formatLoanLedgerYuan(detail.inboundRollingSummary.totalFormalReservedYuan) },
+            { label: '补录已还', value: formatLoanLedgerYuan(inboundPureBackfillRepaidYuan) },
             { label: '已生效双向互抵', value: formatLoanLedgerYuan(detail.inboundBilateralSummary?.totalConfirmedYuan ?? '0.0000') },
+            { label: '超还/待核对差额', value: formatLoanLedgerYuan(detail.inboundRollingSummary.excessRepaidYuan) },
             { label: '可抵扣剩余本金', value: formatLoanLedgerYuan(detail.inboundRollingSummary.totalAvailableForFormalApplyYuan) },
             { label: '借入当前净待还', value: formatLoanLedgerYuan(detail.inboundRollingSummary.netRemainingPrincipalYuan), tone: isPositiveYuan(detail.inboundRollingSummary.netRemainingPrincipalYuan) ? 'warning' : 'success' }
           ]"

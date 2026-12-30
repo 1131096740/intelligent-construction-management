@@ -1193,9 +1193,27 @@ export class OutboundLoanService {
           throw new ConflictException("当前对外出借审批轮已结束，请刷新核对");
         }
 
+        if (row.approvalInstanceId && typeof tx.$queryRaw === "function") {
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."ApprovalInstance" WHERE id = ${row.approvalInstanceId} FOR UPDATE`
+          );
+        }
         const round = await tx.approvalInstance.findUniqueOrThrow({
           where: { id: row.approvalInstanceId }
         });
+        if (
+          input.expectedApprovalInstanceId !== undefined &&
+          input.expectedApprovalInstanceId !== round.id
+        ) {
+          throw new ConflictException("当前对外出借审批轮次已变化，请刷新页面后重试");
+        }
+        if (
+          input.expectedApprovalUpdatedAt !== undefined &&
+          round.updatedAt instanceof Date &&
+          round.updatedAt.toISOString() !== input.expectedApprovalUpdatedAt
+        ) {
+          throw new ConflictException("当前对外出借审批进度已变化，请刷新页面后重试");
+        }
         if (
           !["in_progress", "approval_pending"].includes(round.status) ||
           round.businessId !== row.id ||
@@ -2113,6 +2131,15 @@ export class OutboundLoanService {
             directorProxyReason: input.directorProxyReason,
             globalRoles: roles
           });
+
+          // Enforce channel authority isolation when short-closing remaining undisbursed amount on payment
+          if (voidRemainingAfterPayment) {
+            await assertVoidRemainingAuthority(tx, {
+              actorUserId: actorId,
+              channel: loan.preferredFundingChannel === "public_cash" ? "public_cash" : "company",
+              globalRoles: roles
+            });
+          }
 
           // Password confirmation mandatory for finance_director proxy or voidRemainingAfterPayment; also verify whenever supplied
           if (authority.mode === "director_proxy" || voidRemainingAfterPayment) {
@@ -5794,20 +5821,42 @@ export class OutboundLoanService {
     });
     const summary = rolling.ledgersByCounterpartyKey.get(params.counterpartyKey)?.summary;
     if (summary) {
+      let pendingBilateralOffset = new RegisteredBalanceDecimal(0);
+      if (typeof tx.loanBilateralOffsetRecord?.findMany === "function") {
+        const pendingOffsets = await tx.loanBilateralOffsetRecord.findMany({
+          where: {
+            counterpartyKey: params.counterpartyKey,
+            status: "pending_review",
+            reversedAt: null
+          },
+          select: { status: true, reversedAt: true, amountYuan: true }
+        });
+        for (const item of pendingOffsets) {
+          if (item.status === "pending_review" && !item.reversedAt) {
+            pendingBilateralOffset = pendingBilateralOffset.plus(item.amountYuan.toFixed(4));
+          }
+        }
+      }
       const bilateralOffset = new RegisteredBalanceDecimal(
         summary.totalConfirmedBilateralOffsetYuan
-      );
+      ).plus(pendingBilateralOffset);
       const contractOffset = new RegisteredBalanceDecimal(
         summary.totalConfirmedContractOffsetYuan
       );
-      const nonExcessReduction = bilateralOffset.plus(contractOffset);
-      if (nonExcessReduction.gt(0)) {
+      const confirmedRepaid = new RegisteredBalanceDecimal(
+        summary.totalConfirmedRepaymentYuan
+      );
+      const offsetReduction = bilateralOffset.plus(contractOffset);
+      if (offsetReduction.gt(0)) {
+        // Mirrors LoanBilateralOffset_cap_check DB invariant:
+        // confirmed_repaid + confirmed_contract_offsets + bilateral_offsets <= outbound_principal - approved_write_offs
+        const totalRequiredCoverage = offsetReduction.plus(confirmedRepaid);
         const remainingCollectibleAfter = new RegisteredBalanceDecimal(
           summary.totalCollectiblePrincipalYuan
         ).minus(params.originAmountYuan);
-        if (remainingCollectibleAfter.lt(nonExcessReduction)) {
+        if (remainingCollectibleAfter.lt(totalRequiredCoverage)) {
           throw new ConflictException(
-            `该借款人存在已生效的双向显式互抵或合同实付抵扣，冲销本${params.label}后剩余可收回出借本金将不足以覆盖已生效抵扣额，请先冲销对应双向互抵或合同抵扣记录后再操作`
+            `该借款人存在已生效或待复核的双向显式互抵或合同实付抵扣，冲销本${params.label}后剩余可收回出借本金将不足以覆盖已收回本金与抵扣额合计，请先冲销对应收回、双向互抵或合同抵扣记录后再操作`
           );
         }
       }

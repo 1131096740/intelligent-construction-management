@@ -10,6 +10,7 @@ import {
   outboundStatusTagTheme,
   resolveCompanyTransferDetailRoute,
   resolveLoanLedgerActionPermissions,
+  subtractNonNegativeLoanLedgerYuan,
   sumLoanLedgerYuan
 } from "./loan-ledger.helpers";
 
@@ -63,7 +64,11 @@ describe("loan-ledger.helpers", () => {
     expect(formatLoanLedgerYuan("12.3456")).toBe("¥12.3456");
     expect(formatLoanLedgerYuan("-880.5000")).toBe("-¥880.50");
     expect(formatLoanLedgerYuan("500.0000", { signed: true })).toBe("+¥500.00");
-    expect(formatLoanLedgerYuan(null)).toBe("¥0.00");
+    expect(formatLoanLedgerYuan(null)).toBe("—");
+    expect(formatLoanLedgerYuan(undefined)).toBe("—");
+    expect(formatLoanLedgerYuan(null, { fallback: "¥0.00" })).toBe("¥0.00");
+    expect(subtractNonNegativeLoanLedgerYuan("15000.0000", "5000.0000")).toBe("10000.0000");
+    expect(subtractNonNegativeLoanLedgerYuan("5000.0000", "8000.0000")).toBe("0.0000");
     expect(isPositiveYuan("0.0001")).toBe(true);
     expect(isPositiveYuan("0.0000")).toBe(false);
     expect(isPositiveYuan("-1.0000")).toBe(false);

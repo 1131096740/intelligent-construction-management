@@ -1138,8 +1138,21 @@ export async function startedAdditionalIndependentWorkItems(
           requestedAt: true
         }
       });
-      for (const row of rows) {
-        if (row.status !== "pending" || row.requestedByUserId !== userId) continue;
+      const pendingRows = rows.filter((row) => row.status === "pending" && row.requestedByUserId === userId);
+      const outgoingEventIds = [...new Set(pendingRows.map((row) => row.outgoingEventId).filter(Boolean))];
+      const confirmedSiblings = outgoingEventIds.length
+        ? await prisma.companyTransferOriginalDebtCorrection.findMany({
+            where: { outgoingEventId: { in: outgoingEventIds }, status: "confirmed" },
+            select: { outgoingEventId: true, status: true }
+          })
+        : [];
+      const confirmedOutgoingEventIds = new Set(
+        confirmedSiblings
+          .filter((row) => row.status === "confirmed")
+          .map((row) => row.outgoingEventId)
+      );
+      for (const row of pendingRows) {
+        if (confirmedOutgoingEventIds.has(row.outgoingEventId)) continue;
         pushStarted({
           id: `started:company_transfer_correction:${row.id}`,
           type: "approval",
