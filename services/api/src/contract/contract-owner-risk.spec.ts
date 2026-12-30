@@ -108,8 +108,12 @@ describe("contract owner master risk", () => {
         status: { in: [...DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES] }
       },
       select: {
+        id: true,
         contractId: true,
+        status: true,
         amountCents: true,
+        amountYuan: true,
+        numericProtocolVersion: true,
         signingSubjectType: true,
         amountLimitType: true,
         draftData: true
@@ -188,5 +192,130 @@ describe("contract owner master risk", () => {
       downstreamContractAmountCents: 400_000n,
       excessAmountCents: 0n
     });
+  });
+
+  it("P1-E: reads V2 amountYuan, excludes converged & decrease change_supplement carriers, applies offline ContractSignedChange by baseVersionId, and includes approved_pending_archive external applications", async () => {
+    const tx = {
+      projectOwnerContract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "oc-1", amountNature: "fixed", amountCents: 100_000_00n, estimatedAmountCents: null }
+        ])
+      },
+      projectOwnerContractSupplement: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      externalContractApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          { amountNature: "fixed", amountCents: 10_000_00n }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-v2-aff", contractTypeKey: "labor_subcontract" },
+          { id: "c-main", contractTypeKey: "material_purchase" },
+          { id: "c-supp-converged", contractTypeKey: "change_supplement" },
+          { id: "c-supp-inflight-dec", contractTypeKey: "change_supplement" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            // V2 affiliate contract: amountCents=0n, real amount in amountYuan=¥40,000
+            id: "v-v2-aff",
+            contractId: "c-v2-aff",
+            status: "effective",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "40000.0000",
+            signingSubjectType: "affiliate",
+            amountLimitType: "capped",
+            draftData: {}
+          },
+          {
+            // V1 main contract ¥80,000 with offline ContractSignedChange reducing it to ¥60,000
+            id: "v-main-1",
+            contractId: "c-main",
+            status: "effective",
+            numericProtocolVersion: 1,
+            amountCents: 80_000_00n,
+            amountYuan: null,
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            draftData: {}
+          },
+          {
+            // Converged decrease supplement carrier storing +¥20,000 => MUST be excluded (already reflected in signedChange!)
+            id: "v-supp-conv",
+            contractId: "c-supp-converged",
+            status: "effective",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "20000.0000",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            draftData: {
+              simpleForm: { contractTypeKey: "change_supplement", changeDirection: "decrease", amountYuan: 20000 },
+              simpleOriginalContractConvergence: { originalContractId: "c-main", signedChangeId: "sc-1" }
+            }
+          },
+          {
+            // In-flight decrease supplement carrier storing +¥15,000 => MUST NOT be added positively!
+            id: "v-supp-dec",
+            contractId: "c-supp-inflight-dec",
+            status: "in_approval",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "15000.0000",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            draftData: {
+              simpleForm: { contractTypeKey: "change_supplement", changeDirection: "decrease", amountYuan: 15000 }
+            }
+          }
+        ])
+      },
+      contractSignedChange: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-main",
+            baseVersionId: "v-main-1",
+            sequenceNo: 1,
+            amountDeltaYuan: "-20000.0000",
+            effectiveAmountYuan: "60000.0000"
+          },
+          {
+            // Old version signed change for a different baseVersionId => MUST NOT affect v-main-1
+            contractId: "c-main",
+            baseVersionId: "v-main-old",
+            sequenceNo: 2,
+            amountDeltaYuan: "999999.0000",
+            effectiveAmountYuan: "999999.0000"
+          }
+        ])
+      }
+    };
+
+    const risk = await loadContractOwnerRisk(tx as never, "project-1");
+    // Downstream = V2 affiliate (40,000) + main after signedChange (60,000) + pending outside app (10,000) = 110,000
+    // Owner = 100,000 => exceeds by 10,000
+    expect(risk).toEqual({
+      status: "exceeds_owner_contract",
+      ownerContractAmountCents: 100_000_00n,
+      downstreamContractAmountCents: 110_000_00n,
+      excessAmountCents: 10_000_00n
+    });
+    expect(tx.externalContractApplication.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: {
+            in: [
+              "in_approval",
+              "approved_pending_archive",
+              "seal_approved_pending_archive",
+              "pending_archive_confirm"
+            ]
+          }
+        })
+      })
+    );
   });
 });

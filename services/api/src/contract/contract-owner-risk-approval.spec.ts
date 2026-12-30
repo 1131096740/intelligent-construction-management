@@ -492,4 +492,48 @@ describe("ContractService owner master risk final confirmation", () => {
       })
     });
   });
+
+  it("P1-E: allows final approval without deadlock when effective owner contract is uncapped (uncapped_owner_contract)", async () => {
+    const tx = finalApprovalTransaction();
+    tx.projectOwnerContract.findMany.mockResolvedValue([
+      { id: "oc-uncapped", amountNature: "uncapped", amountCents: null, estimatedAmountCents: null }
+    ] as never);
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
+    };
+    const seals = { ensurePendingTask: jest.fn().mockResolvedValue({ id: "seal-uncapped" }) };
+    const service = new ContractService(
+      prisma as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      seals as never
+    );
+
+    await expect(
+      service.reviewApproval("contract-version-1", "chairman-1", {
+        ...contractReviewCoordinates,
+        decision: "approve"
+      })
+    ).resolves.toMatchObject({ status: "approved_pending_seal" });
+    expect(tx.approvalActionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({
+          ownerContractRisk: {
+            status: "uncapped_owner_contract",
+            ownerContractAmountCents: "0",
+            downstreamContractAmountCents: "5000000",
+            excessAmountCents: "0"
+          }
+        })
+      })
+    });
+  });
 });

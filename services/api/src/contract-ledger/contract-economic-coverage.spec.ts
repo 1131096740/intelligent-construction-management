@@ -60,3 +60,66 @@ it("四位覆盖计算在合法大额边界仍保留末位，不因中间求和�
  const document={...left,numericProtocolVersion:2 as const,amountCents:null,amountYuan:"99999999999999999999.9999"};
  expect(normalizeCoverage([{scope:"完整批次",leftAmountYuan:"99999999999999999999.9998",rightAmountYuan:"99999999999999999999.9998",owner:"left"}],"shared_evidence",document,{...document,ref:right.ref})).toMatchObject([{leftAmountYuan:"99999999999999999999.9998"}]);
 });
+
+it("P1-E: 经济重复复核补计已签结算与无 HT-OPEN 期初结算，排除对上与已收敛补充协议载体，并正确识别 unlimited", async () => {
+ const tx = {
+  contract: {
+   findMany: async () => [
+    { id: "c-down", code: "HT-D-1", name: "下游固定总价", counterparty: "乙公司", contractTypeKey: "labor_subcontract" },
+    { id: "c-unlim", code: "HT-U-1", name: "下游敞口", counterparty: "丙公司", contractTypeKey: "material_purchase" },
+    { id: "c-upward", code: "HT-UP-1", name: "对上合同", counterparty: "施工企业", contractTypeKey: "other" },
+    { id: "c-bridged", code: "HT-SUPP-1", name: "已收敛补协", counterparty: "乙公司", contractTypeKey: "change_supplement" }
+   ]
+  },
+  contractVersion: {
+   findMany: async () => [
+    { id: "v-down", contractId: "c-down", versionNo: 1, numericProtocolVersion: 1, amountCents: 1_000_000n, amountLimitType: "capped", signingSubjectType: "our_company", documentContentRevision: 1, effectiveAt: new Date(), draftData: {} },
+    { id: "v-unlim", contractId: "c-unlim", versionNo: 1, numericProtocolVersion: 1, amountCents: 0n, amountLimitType: "unlimited", signingSubjectType: "our_company", documentContentRevision: 1, effectiveAt: new Date(), draftData: {} },
+    { id: "v-upward", contractId: "c-upward", versionNo: 1, numericProtocolVersion: 1, amountCents: 5_000_000n, amountLimitType: "capped", signingSubjectType: "upward", documentContentRevision: 1, effectiveAt: new Date(), draftData: {} },
+    { id: "v-bridged", contractId: "c-bridged", versionNo: 1, status: "effective", numericProtocolVersion: 2, amountCents: 0n, amountYuan: "2000.0000", amountLimitType: "capped", signingSubjectType: "our_company", documentContentRevision: 1, effectiveAt: new Date(), draftData: { simpleOriginalContractConvergence: { originalContractId: "c-down", signedChangeId: "sc-1" } } }
+   ]
+  },
+  projectAffiliateContractFact: {
+   findMany: async () => [
+    { id: "af-1", ledgerId: "ledger-1", entryKind: "original", status: "confirmed", documentVersion: 1, externalContractReference: "EXT-01", counterpartyName: "乙公司", amountNature: "fixed", amountCents: 800_000n, effectDirection: "increase", description: "表外材料" }
+   ]
+  },
+  settlement: {
+   findMany: async () => [
+    // Regular legacy settlement + synthetic HT-OPEN (excluded because confirmed takeover supplies historicalSettledCents)
+    { id: "s-1", contractId: "c-down", code: "JS-1", periodLabel: "第1期", sourceType: "system", sourceTakeoverId: null, amountCents: 100_000n },
+    { id: "s-open", contractId: "c-down", code: "HT-OPEN-1", periodLabel: "期初", sourceType: "historical_takeover", sourceTakeoverId: "tk-1", amountCents: 200_000n }
+   ]
+  },
+  contractTakeover: {
+   findMany: async () => [
+    { contractId: "c-down", historicalSettledCents: 200_000n },
+    // Takeover without any HT-OPEN row in Settlement => MUST still be counted!
+    { contractId: "c-unlim", historicalSettledCents: 300_000n }
+   ]
+  },
+  signedContractSettlement: {
+   findMany: async () => [
+    // Cross-source mirror of JS-1 ("第1期") => deduplicated
+    { id: "scs-dup", contractKind: "downstream", contractId: "c-down", number: "第 1 期", amountYuan: "1000.0000" },
+    // Distinct signed settlement +¥4,000 => MUST be included in settledCents
+    { id: "scs-new", contractKind: "downstream", contractId: "c-down", number: "第2期", amountYuan: "4000.0000" },
+    // Outside fact signed settlement +¥2,500 => MUST be included in affiliate settledCents
+    { id: "scs-aff", contractKind: "outside_fact", contractId: "ledger-1", number: "表外第1期", amountYuan: "2500.0000" }
+   ]
+  },
+  projectAffiliateSettlementFact: { findMany: async () => [] }
+ };
+
+ const docs = await economicDocuments(tx as never, "proj-1");
+ expect(docs.map((d) => d.ref)).toEqual(["contract:c-down", "contract:c-unlim", "affiliate:ledger-1"]);
+ // c-down: legacy 100,000 + takeover 200,000 + signed 400,000 = 700,000
+ expect(docs.find((d) => d.ref === "contract:c-down")?.settledCents).toBe(700_000n);
+ // c-unlim: unlimited => amountCents=null; takeover without HT-OPEN => settledCents=300,000
+ expect(docs.find((d) => d.ref === "contract:c-unlim")).toMatchObject({
+  amountCents: null,
+  settledCents: 300_000n
+ });
+ // affiliate:ledger-1: signed outside_fact settlement => 250,000
+ expect(docs.find((d) => d.ref === "affiliate:ledger-1")?.settledCents).toBe(250_000n);
+});

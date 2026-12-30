@@ -3135,7 +3135,8 @@
         "apps/web-admin/src/pages/contracts/signed-contract-changes-reset.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+        "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
       ],
       "unreachableConsumers": []
     },

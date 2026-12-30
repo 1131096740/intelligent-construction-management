@@ -1058,4 +1058,104 @@ describe("CounterpartyStatementService & PDF rendering", () => {
       await sharedChromiumPool.close();
     }
   });
+
+  it("P1-E: reads V2 contract amountYuan instead of amountCents=0n, guards uncapped contracts, and normalizes cross-source periodLabel dedup while keeping same-number red-offsets", async () => {
+    const v2 = buildFixture("finance_director");
+    v2.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-v2",
+      contractId: "contract-1",
+      versionNo: 1,
+      status: "effective",
+      numericProtocolVersion: 2,
+      amountCents: 0n,
+      amountYuan: new Prisma.Decimal("250000.0000"),
+      amountLimitType: "capped"
+    });
+    v2.prisma.contractSignedChange.findMany.mockResolvedValue([]);
+    v2.prisma.settlement.findMany.mockResolvedValue([
+      {
+        id: "set-leg-1",
+        code: "JS-2026-001",
+        periodLabel: "第 1 期",
+        status: "effective",
+        amountCents: 50_000_00n,
+        payableAmountCents: 50_000_00n,
+        preparedByUserId: "user-other",
+        periodEnd: new Date("2026-08-01T00:00:00.000Z"),
+        createdAt: new Date("2026-08-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-08-02T00:00:00.000Z")
+      }
+    ]);
+    v2.prisma.signedContractSettlement.findMany.mockResolvedValue([
+      {
+        // Fullwidth/space variant of legacy periodLabel "第 1 期" => MUST deduplicate!
+        id: "sset-dup",
+        number: "第１期",
+        amountYuan: new Prisma.Decimal("50000.0000"),
+        state: "confirmed",
+        confirmationNo: 1n,
+        reviewedAt: new Date("2026-08-05T00:00:00.000Z"),
+        createdAt: new Date("2026-08-05T00:00:00.000Z")
+      },
+      {
+        // Same-number +30,000 and -30,000 red-offset pair (distinct ids) => MUST BOTH survive!
+        id: "sset-pos",
+        number: "第2期",
+        amountYuan: new Prisma.Decimal("30000.0000"),
+        state: "confirmed",
+        confirmationNo: 2n,
+        reviewedAt: new Date("2026-09-01T00:00:00.000Z"),
+        createdAt: new Date("2026-09-01T00:00:00.000Z")
+      },
+      {
+        id: "sset-neg",
+        number: "第2期",
+        amountYuan: new Prisma.Decimal("-30000.0000"),
+        state: "confirmed",
+        confirmationNo: 3n,
+        reviewedAt: new Date("2026-09-02T00:00:00.000Z"),
+        createdAt: new Date("2026-09-02T00:00:00.000Z")
+      }
+    ]);
+    v2.prisma.paymentExecution.findMany.mockResolvedValue([
+      {
+        id: "exec-v2-1",
+        paymentRequestId: "pay-1",
+        companyEntityNameSnapshot: "四川建工建设有限公司",
+        amountCents: 40_000_00n,
+        paidAt: new Date("2026-09-15T02:00:00.000Z"),
+        voucherFileId: null,
+        createdAt: new Date("2026-09-15T02:00:00.000Z")
+      }
+    ]);
+    v2.prisma.paymentExecutionRefund.findMany.mockResolvedValue([]);
+    v2.prisma.invoiceRecord.findMany.mockResolvedValue([]);
+
+    const stmtV2 = await v2.service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    expect(stmtV2.summary.baseContractAmountCents).toBe("25000000");
+    expect(stmtV2.summary.baseContractAmountDisplay).toBe("250,000.00");
+    expect(stmtV2.summary.effectiveContractAmountCents).toBe("25000000");
+    expect(stmtV2.summary.remainingContractAmountCents).toBe("21000000");
+    expect(stmtV2.summary.remainingContractAmountDisplay).toBe("210,000.00");
+    // Cross-source mirror "第１期" deduped; same-number red-offset +30k/-30k both kept => net settled = 50,000.00
+    expect(stmtV2.settlements.map((s) => s.id)).toEqual(["set-leg-1", "sset-pos", "sset-neg"]);
+    expect(stmtV2.summary.cumulativeEffectiveSettlementCents).toBe("5000000");
+
+    // Uncapped V2 contract (amountLimitType='unlimited' / amountYuan=null) displays 无固定总价 and does not produce negative remainingContractAmount
+    v2.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-v2-open",
+      contractId: "contract-1",
+      versionNo: 1,
+      status: "effective",
+      numericProtocolVersion: 2,
+      amountCents: 0n,
+      amountYuan: null,
+      amountLimitType: "unlimited"
+    });
+    const stmtOpen = await v2.service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    expect(stmtOpen.summary.baseContractAmountDisplay).toBe("无固定总价");
+    expect(stmtOpen.summary.effectiveContractAmountDisplay).toBe("无固定总价");
+    expect(stmtOpen.summary.remainingContractAmountCents).toBe("0");
+    expect(stmtOpen.summary.remainingContractAmountDisplay).toBe("—");
+  });
 });

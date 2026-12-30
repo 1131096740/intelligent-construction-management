@@ -57,6 +57,7 @@ type BalanceGuardBindings = {
   submitBlockedHint: Ref<string>;
   form: {
     amountYuan: string;
+    bankFeeYuan: string;
     paidAt: string;
     scopeKey: string;
     treatment: string;
@@ -243,8 +244,24 @@ describe("RegisteredPaymentExecutionPanel balance guard & uninitialized accounts
 
     // Sufficient balance clears the block
     panel.form.amountYuan = "2500.00";
+    panel.form.bankFeeYuan = "";
     await flush();
     expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(false);
+
+    // P1-E: Company account balance covers principal (3,000 >= 2,990) but NOT principal + bankFeeYuan (2,990 + 25 = 3,015 > 3,000) => MUST block pre-submit!
+    panel.form.amountYuan = "2990.00";
+    panel.form.bankFeeYuan = "25.00";
+    await flush();
+    expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(true);
+    expect(panel.selectedAccountBalanceCheck.value.reason).toContain("随单银行手续费 ¥25.00");
+    expect(panel.selectedAccountBalanceCheck.value.reason).toContain("合计 ¥3,015.00");
+    expect(panel.selectedAccountBalanceCheck.value.reason).toContain("差额 ¥15.00");
+
+    // Reducing bankFeeYuan so total fits (2,990 + 10 = 3,000 <= 3,000) clears the block
+    panel.form.bankFeeYuan = "10.00";
+    await flush();
+    expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(false);
+    panel.form.bankFeeYuan = "";
 
     // Opening-included historical payments do not deduct current funds, so they are not blocked
     panel.form.scopeKey = "company:zero";
