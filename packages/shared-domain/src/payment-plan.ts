@@ -1,4 +1,5 @@
 import { FINAL_APPROVAL_ROLES } from "./permissions";
+import type { ContractSettlementMode } from "./contract-settlement-mode";
 import type { RoleKey } from "./roles";
 import type { PaymentRequestStatus } from "./statuses";
 import type { BusinessEntrySceneDefinition } from "./business-entry-definition";
@@ -278,6 +279,7 @@ export interface PaymentPlanOurCompanyCandidate {
   code: string;
   name: string;
   contractTypeKey: string;
+  settlementMode?: ContractSettlementMode | null;
   payeeName: string;
   defaultSourceType: PaymentPlanOurCompanySourceType;
   allowedSourceTypes: PaymentPlanOurCompanySourceType[];
@@ -312,6 +314,7 @@ export interface PaymentPlanAffiliateCandidate {
   code: string;
   name: string;
   contractTypeKey: string;
+  settlementMode?: ContractSettlementMode | null;
   payeeName: string;
   lockedSourceType: PaymentPlanAffiliateSourceType;
   signedSettlementId: string | null;

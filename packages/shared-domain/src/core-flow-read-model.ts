@@ -1,6 +1,7 @@
 import type { BusinessAction } from "./permissions";
 import type { MoneyCents } from "./money";
 import type { SettlementStatus } from "./statuses";
+import type { ContractSettlementMode } from "./contract-settlement-mode";
 import type {
   ContractLifecycleCapabilities,
   ContractLifecycleStage
@@ -280,6 +281,43 @@ export type ContractV2LifecycleReadModel = {
   };
 });
 
+export type CorrectableEffectiveContractTypeKey = "other" | "general_direct_payment";
+
+export interface ContractEffectiveTypeCorrectionContextReadModel {
+  canCorrect: boolean;
+  currentContractTypeKey: CorrectableEffectiveContractTypeKey;
+  targetContractTypeKey: CorrectableEffectiveContractTypeKey;
+  currentSettlementMode: ContractSettlementMode;
+  targetSettlementMode: ContractSettlementMode;
+  blockedReason: string | null;
+}
+
+export interface DirectPaymentUnconfirmedCostReminderReadModel {
+  paidCents: MoneyCents;
+  confirmedWorkCompletionCents: MoneyCents;
+  unconfirmedPaidCents: MoneyCents;
+  canRegisterWorkCompletion: boolean;
+  message: string;
+}
+
+export interface ProjectDirectPaymentUnconfirmedCostItemReadModel {
+  contractId: string;
+  contractVersionId: string;
+  contractCode: string;
+  contractName: string;
+  counterpartyName: string;
+  paidCents: MoneyCents;
+  confirmedWorkCompletionCents: MoneyCents;
+  unconfirmedPaidCents: MoneyCents;
+  detailPath: string;
+}
+
+export interface ProjectDirectPaymentUnconfirmedCostSummaryReadModel {
+  count: number;
+  totalUnconfirmedPaidCents: MoneyCents;
+  items: ProjectDirectPaymentUnconfirmedCostItemReadModel[];
+}
+
 export interface ContractDetailReadModel {
   v2Lifecycle?: ContractV2LifecycleReadModel;
   richBodyDocument?: { title: string; revision: number; pdfFileName: string };
@@ -294,6 +332,10 @@ export interface ContractDetailReadModel {
   id: string;
   contractId?: string;
   projectId?: string;
+  contractTypeKey?: string | null;
+  settlementMode?: ContractSettlementMode | null;
+  typeCorrectionContext?: ContractEffectiveTypeCorrectionContextReadModel | null;
+  directPaymentCostReminder?: DirectPaymentUnconfirmedCostReminderReadModel | null;
   counterpartyName?: string;
   applicantName?: string | null;
   canCreatePayment?: boolean;
@@ -754,6 +796,7 @@ export interface ContractBusinessOptionReadModel {
   contractNo: string;
   contractName: string;
   contractTypeKey: string | null;
+  settlementMode?: ContractSettlementMode | null;
   counterparty: string;
   amountCents: MoneyCents;
   versionLabel: string;
