@@ -6007,7 +6007,8 @@ name: "签批人甲",
         create: jest.fn()
       },
       approvalDelegation: {
-        create: jest.fn()
+        create: jest.fn().mockResolvedValue({ id: "delegation-contract-1" }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 })
       },
       ...approvalRoleTables("general_manager")
     };
@@ -6032,6 +6033,26 @@ name: "签批人甲",
         resourceId: "contract-version-1"
       }
     });
+    expect(tx.approvalInstance.update).toHaveBeenCalledWith({
+      where: { id: "approval-instance-1" },
+      data: {
+        frozenNodes: [
+          expect.objectContaining({
+            assignments: [
+              expect.objectContaining({
+                kind: "delegate",
+                fromUserId: "general-manager-1",
+                fromRoleKey: "general_manager",
+                toUserId: "agent-user-1",
+                delegationId: "delegation-contract-1",
+                startsAt: expect.any(String),
+                endsAt: expect.any(String)
+              })
+            ]
+          })
+        ]
+      }
+    });
     expect(tx.approvalActionLog.create).toHaveBeenCalledWith({
       data: {
         approvalInstanceId: "approval-instance-1",
@@ -6043,7 +6064,10 @@ name: "签批人甲",
           kind: "delegate",
           fromUserId: "general-manager-1",
           toUserId: "agent-user-1",
-          fromRoleKey: "general_manager"
+          fromRoleKey: "general_manager",
+          delegationId: "delegation-contract-1",
+          startsAt: expect.any(String),
+          endsAt: expect.any(String)
         }
       }
     });
@@ -6055,9 +6079,82 @@ name: "签批人甲",
       metadata: {
         nodeName: "董事长/总经理",
         fromRoleKey: "general_manager",
-        toUserId: "agent-user-1"
+        toUserId: "agent-user-1",
+        delegationId: "delegation-contract-1",
+        startsAt: expect.any(String),
+        endsAt: expect.any(String)
       }
     });
+  });
+
+  it("P0-3: blocks legacy delegateApproval and transferApproval on V2 serial contract rounds", async () => {
+    for (const [label, versionOverrides, frozenNodes] of [
+      [
+        "V2 serial protocol round",
+        { numericProtocolVersion: 2 },
+        [
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "项目经理",
+            mode: "any",
+            roleKeys: ["project_manager"],
+            approvedRoleKeys: []
+          }
+        ]
+      ],
+      [
+        "isSerialApprovalRound without explicit numericProtocolVersion=2",
+        { numericProtocolVersion: 1 },
+        [
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "合同部主管",
+            mode: "any",
+            roleKeys: ["contract_director"],
+            approvedRoleKeys: []
+          }
+        ]
+      ]
+    ] as const) {
+      const tx = {
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cv-v2-1",
+            contractId: "contract-v2-1",
+            status: "in_approval",
+            ...versionOverrides
+          })
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-v2-1",
+            currentNodeIndex: 0,
+            applicantUserId: "applicant-1",
+            frozenNodes
+          }),
+          update: jest.fn()
+        },
+        approvalActionLog: { create: jest.fn() },
+        approvalDelegation: { create: jest.fn() },
+        ...approvalRoleTables("project_manager")
+      };
+      const prisma = {
+        $transaction: jest.fn(async (callback) => callback(tx))
+      };
+      const service = new ContractService(prisma as never, audit as never);
+
+      await expect(
+        service.delegateApproval("cv-v2-1", "pm-1", { toUserId: "agent-user-1" })
+      ).rejects.toThrow("新版合同审批需按当前职责办理，暂不支持旧转审或旧委托入口");
+      await expect(
+        service.transferApproval("cv-v2-1", "pm-1", { toUserId: "agent-user-1" })
+      ).rejects.toThrow("新版合同审批需按当前职责办理，暂不支持旧转审或旧委托入口");
+      expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+      expect(tx.approvalDelegation.create).not.toHaveBeenCalled();
+      expect(label).toBeTruthy();
+    }
   });
 
   it("approves contract seal and opens signed archive upload", async () => {

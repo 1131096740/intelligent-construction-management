@@ -1238,4 +1238,132 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       }
     });
   });
+
+  describe("P0-3: revoked and expired frozen delegate assignments cannot download private files", () => {
+    it("blocks private file access for revoked/expired delegate assignments (new and legacy) while allowing active ones", async () => {
+      const past = new Date(Date.now() - 60_000);
+      const future = new Date(Date.now() + 86_400_000);
+      const roles = {
+        "u-gm": { global: ["general_manager"] },
+        "u-revoked-del": { projects: { "proj-1": ["employee"] } },
+        "u-expired-del": { projects: { "proj-1": ["employee"] } },
+        "u-legacy-revoked-del": { projects: { "proj-1": ["employee"] } },
+        "u-active-del": { projects: { "proj-1": ["employee"] } }
+      };
+      const allDelegationRows = [
+        {
+          id: "del-rev-file",
+          fromUserId: "u-gm",
+          toUserId: "u-revoked-del",
+          enabled: false,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-file-1"
+        },
+        {
+          id: "del-exp-file",
+          fromUserId: "u-gm",
+          toUserId: "u-expired-del",
+          enabled: true,
+          startsAt: new Date(Date.now() - 86_400_000 * 2),
+          endsAt: past,
+          resourceType: "payment_request",
+          resourceId: "pay-file-1"
+        },
+        {
+          id: "del-legacy-rev-file",
+          fromUserId: "u-gm",
+          toUserId: "u-legacy-revoked-del",
+          enabled: false,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-file-1"
+        },
+        {
+          id: "del-active-file",
+          fromUserId: "u-gm",
+          toUserId: "u-active-del",
+          enabled: true,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-file-1"
+        }
+      ];
+      const tx = makeBaseTx({
+        ...makeRoleResolvers(roles),
+        approvalDelegation: {
+          findMany: jest.fn().mockImplementation(async (args?: { where?: { enabled?: boolean } }) =>
+            args?.where?.enabled === true ? [] : allDelegationRows
+          )
+        }
+      });
+      const svc = makeService(tx) as unknown as {
+        isApprovalParticipantOrPending: (
+          tx: unknown,
+          instance: Record<string, unknown>,
+          projectId: string | null,
+          actorUserId: string
+        ) => Promise<boolean>;
+      };
+      const instance = {
+        id: "inst-file-del-1",
+        businessType: "payment_request",
+        businessId: "pay-file-1",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["general_manager"],
+            approvedRoleKeys: [],
+            candidateUserIdsByRole: { general_manager: ["u-gm"] },
+            assignments: [
+              {
+                kind: "delegate",
+                fromUserId: "u-gm",
+                fromRoleKey: "general_manager",
+                toUserId: "u-revoked-del",
+                delegationId: "del-rev-file",
+                startsAt: past.toISOString(),
+                endsAt: future.toISOString()
+              },
+              {
+                kind: "delegate",
+                fromUserId: "u-gm",
+                fromRoleKey: "general_manager",
+                toUserId: "u-expired-del",
+                delegationId: "del-exp-file",
+                startsAt: new Date(Date.now() - 86_400_000 * 2).toISOString(),
+                endsAt: past.toISOString()
+              },
+              {
+                kind: "delegate",
+                fromUserId: "u-gm",
+                fromRoleKey: "general_manager",
+                toUserId: "u-legacy-revoked-del"
+              },
+              {
+                kind: "delegate",
+                fromUserId: "u-gm",
+                fromRoleKey: "general_manager",
+                toUserId: "u-active-del",
+                delegationId: "del-active-file",
+                startsAt: past.toISOString(),
+                endsAt: future.toISOString()
+              }
+            ]
+          }
+        ]
+      };
+
+      expect(await svc.isApprovalParticipantOrPending(tx, instance, "proj-1", "u-revoked-del")).toBe(false);
+      expect(await svc.isApprovalParticipantOrPending(tx, instance, "proj-1", "u-expired-del")).toBe(false);
+      expect(await svc.isApprovalParticipantOrPending(tx, instance, "proj-1", "u-legacy-revoked-del")).toBe(false);
+      expect(await svc.isApprovalParticipantOrPending(tx, instance, "proj-1", "u-active-del")).toBe(true);
+    });
+  });
 });

@@ -6,7 +6,8 @@ import {
   resolveApprovalReviewIdentity,
   type ApprovalActorRoleScopes,
   type ActiveApprovalDelegatorIdentity,
-  type FrozenApprovalNode
+  type FrozenApprovalNode,
+  type FrozenDelegateAssignmentVerification
 } from "./approval-review-identity";
 
 interface ApprovalNode extends FrozenApprovalNode {
@@ -30,14 +31,21 @@ export function resolveApprovalReviewOnFrozenNode(
   activeDelegatorsOrLegacyAccess: readonly ActiveApprovalDelegatorIdentity[] | boolean,
   allowContractDirectorSelfReview = false,
   actorRoleScopes?: ApprovalActorRoleScopes,
-  legacyContractRoute = false
+  legacyContractRoute = false,
+  delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
 ) {
   if (hasVersionedApprovalNodes(frozenNodes) && !isParallelApprovalRound(frozenNodes)) {
     return { currentNodeIndex, access: { canAct: false, canReview: false, requiresSelfReviewConfirmation: false } };
   }
   if (isParallelApprovalRound(frozenNodes)) {
     currentNodeIndex = activeApprovalNodeIndexes(frozenNodes, currentNodeIndex).find(index =>
-      resolveApprovalReviewIdentity({ node: frozenNodes[index], actorUserId: userId, actorRoleKeys: roleKeys, actorRoleScopes })
+      resolveApprovalReviewIdentity({
+        node: frozenNodes[index],
+        actorUserId: userId,
+        actorRoleKeys: roleKeys,
+        actorRoleScopes,
+        delegateAssignmentVerification
+      })
     ) ?? -1;
   }
   const node = approvalNodeAt(frozenNodes, currentNodeIndex);
@@ -48,6 +56,7 @@ export function resolveApprovalReviewOnFrozenNode(
         actorRoleKeys: roleKeys,
         actorRoleScopes,
         legacyContractRoute,
+        delegateAssignmentVerification,
         activeDelegators: Array.isArray(activeDelegatorsOrLegacyAccess)
           ? activeDelegatorsOrLegacyAccess
           : []

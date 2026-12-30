@@ -29,7 +29,16 @@ import { resolveLayoutTemplateFileAccess } from "../contract-template/layout-tem
 import {companyTransferRoles} from "../company-transfer/company-transfer.access";
 import { companyRepaymentApprovals } from "../company-transfer/company-transfer-repayment-approval";
 import { activeApprovalNodeIndexes, isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
-import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type ApprovalActorRoleScopes, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import {
+  frozenCandidateUserIds,
+  isFrozenDelegateAssignmentLive,
+  isGovernedFrozenApprovalNode,
+  loadFrozenDelegateAssignmentVerification,
+  resolveApprovalReviewIdentity,
+  type ApprovalActorRoleScopes,
+  type FrozenApprovalAssignment,
+  type FrozenApprovalNode
+} from "../approval/approval-review-identity";
 import { EXPENSE_CURRENT_ROLE_SCOPE, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
 import { isDraftStatus } from "../common/draft-visibility";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -7357,21 +7366,32 @@ export class FileService {
             ) {
               return true;
             }
-          } else if (
-            checkIndexes.some((index) => {
-              const node = nodes[index];
-              if (!node) return false;
-              return Boolean(
-                resolveApprovalReviewIdentity({
-                  node,
-                  actorUserId,
-                  actorRoleKeys: roles,
-                  actorRoleScopes: scopes
-                })
-              );
-            })
-          ) {
-            return true;
+          } else {
+            const expenseDelegateVerification = await loadFrozenDelegateAssignmentVerification(
+              tx,
+              nodes,
+              {
+                resourceType: instance.businessType ?? "expense_claim",
+                resourceId: instance.businessId ?? claim.id
+              }
+            );
+            if (
+              checkIndexes.some((index) => {
+                const node = nodes[index];
+                if (!node) return false;
+                return Boolean(
+                  resolveApprovalReviewIdentity({
+                    node,
+                    actorUserId,
+                    actorRoleKeys: roles,
+                    actorRoleScopes: scopes,
+                    delegateAssignmentVerification: expenseDelegateVerification
+                  })
+                );
+              })
+            ) {
+              return true;
+            }
           }
           if (
             await this.isApprovalParticipantOrPending(
@@ -7888,6 +7908,12 @@ export class FileService {
       return assignmentLogsPromise;
     };
 
+    const delegateAssignmentVerification = await loadFrozenDelegateAssignmentVerification(
+      tx,
+      nodes,
+      { resourceType: businessType, resourceId: instance.businessId }
+    );
+
     const hasDirectAssignmentToActor = async (node: FrozenApprovalNode): Promise<boolean> => {
       if (
         isLegacyContractCutover ||
@@ -7905,7 +7931,7 @@ export class FileService {
       if (!pendingRoles.length) return false;
       for (const rawAssignment of node.assignments) {
         if (!rawAssignment || typeof rawAssignment !== "object" || Array.isArray(rawAssignment)) continue;
-        const rec = rawAssignment as { fromUserId?: unknown; toUserId?: unknown; fromRoleKey?: unknown };
+        const rec = rawAssignment as FrozenApprovalAssignment & { fromUserId?: unknown; toUserId?: unknown; fromRoleKey?: unknown };
         if (
           typeof rec.fromUserId !== "string" ||
           typeof rec.toUserId !== "string" ||
@@ -7915,11 +7941,16 @@ export class FileService {
         }
         if (rec.toUserId !== actorUserId) continue;
         if (!pendingRoles.includes(rec.fromRoleKey as RoleKey)) continue;
+        if (!isFrozenDelegateAssignmentLive(rec, now, delegateAssignmentVerification)) {
+          continue;
+        }
         if (isGovernedFrozenApprovalNode(node as unknown)) {
           const identity = resolveApprovalReviewIdentity({
             node: { ...node, assignments: [rawAssignment] },
             actorUserId: rec.toUserId,
-            actorRoleKeys: []
+            actorRoleKeys: [],
+            now,
+            delegateAssignmentVerification
           });
           if (identity?.viaAssignment === true && identity.representedUserId === rec.fromUserId) {
             return true;

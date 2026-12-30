@@ -13,7 +13,12 @@ import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import { paymentReminderIntent } from "../approval/approval-reminder-business-intent";
-import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import {
+  frozenCandidateUserIds,
+  loadFrozenDelegateAssignmentVerification,
+  resolveApprovalReviewIdentity,
+  type FrozenApprovalNode
+} from "../approval/approval-review-identity";
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from "../approval/approval-sms.service";
 import { assertOrdinaryApplicantCannotReview } from "../approval/approval-self-review";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -576,11 +581,18 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
       ? await loadOrdinaryPaymentDelegationPrincipals(tx, round.frozenNodes, actorId, payment.projectId,
         async id => (await getRoles(id)).roleScopes, { dutyIndex: nodeIndex })
       : undefined;
+    const delegateAssignmentVerification = !parallel
+      ? await loadFrozenDelegateAssignmentVerification(tx, node, {
+          resourceType: "payment_request",
+          resourceId: payment.id
+        })
+      : undefined;
     const identity = parallel ? resolveOrdinaryPaymentDuty(round.frozenNodes, nodeIndex, {
       actorUserId: actorId, actorRoleKeys, actorRoleScopes, activeDelegators, delegationPrincipals
     })
       : resolveApprovalReviewIdentity({ node, actorUserId: actorId, actorRoleKeys,
-          activeDelegators: activeDelegators.map(({ userId, roleKeys }) => ({ userId, roleKeys })) });
+          activeDelegators: activeDelegators.map(({ userId, roleKeys }) => ({ userId, roleKeys })),
+          delegateAssignmentVerification });
     if (!identity) return false;
     try {
       assertOrdinaryApplicantCannotReview({ ...identity, applicantUserId: round.applicantUserId, actorUserId: actorId,

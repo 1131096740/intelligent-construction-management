@@ -24,7 +24,7 @@
             <span>{{ version.reasonText }}</span>
           </div>
           <t-tag
-            :theme="version.status === 'effective' ? 'success' : version.status === 'superseded' ? 'default' : 'warning'"
+            :theme="versionStatusTagTheme(version.status)"
             variant="light"
           >
             {{ version.statusLabel }}
@@ -132,6 +132,13 @@ const isMobile = useCompactViewport();
 const displayPaymentTermColumns = computed(() =>
   contractPaymentTermColumns.filter((column) => column.colKey !== "operation")
 );
+
+function versionStatusTagTheme(status: string): "success" | "warning" | "danger" | "default" {
+  if (status === "effective") return "success";
+  if (status === "superseded" || status === "abandoned" || status === "withdrawn") return "default";
+  if (status === "voided" || status === "approval_rejected" || status === "rejected") return "danger";
+  return "warning";
+}
 
 export interface ContractVersionHistoryItem {
   versionNo: number;

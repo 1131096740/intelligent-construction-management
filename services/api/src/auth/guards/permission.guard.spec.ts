@@ -3301,5 +3301,145 @@ describe("PermissionGuard", () => {
         )
       ).rejects.toThrow(ForbiddenException);
     });
+
+    it("P0-3: rejects revoked or expired frozen delegate assignments on payment.approve while permitting active ones", async () => {
+      const future = new Date(Date.now() + 86_400_000);
+      const past = new Date(Date.now() - 60_000);
+      const makePaymentGuard = (
+        assignment: Record<string, unknown>,
+        delegationRows: Array<Record<string, unknown>>
+      ) => {
+        const prisma = {
+          userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+          position: { findMany: jest.fn().mockResolvedValue([]) },
+          projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+          user: { findMany: jest.fn().mockResolvedValue([{ id: "agent-1", isActive: true }]) },
+          paymentRequest: {
+            findFirst: jest.fn().mockResolvedValue({ id: "pay-1", projectId: "proj-1" })
+          },
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "inst-pay-1",
+              flowType: "payment.approve",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  name: "董事长/总经理",
+                  mode: "any",
+                  roleKeys: ["general_manager"],
+                  approvedRoleKeys: [],
+                  candidateUserIdsByRole: { general_manager: ["gm-1"] },
+                  assignments: [assignment]
+                }
+              ]
+            })
+          },
+          approvalDelegation: {
+            findMany: jest.fn().mockImplementation(async (args?: { where?: { OR?: unknown } }) =>
+              args?.where?.OR ? delegationRows : []
+            )
+          }
+        };
+        return new PermissionGuard(
+          {
+            getAllAndOverride: jest
+              .fn()
+              .mockReturnValueOnce(undefined)
+              .mockReturnValueOnce("payment.approve")
+          } as never,
+          prisma as never
+        );
+      };
+
+      // Revoked delegation (enabled: false) -> denied
+      await expect(
+        makePaymentGuard(
+          {
+            kind: "delegate",
+            fromUserId: "gm-1",
+            fromRoleKey: "general_manager",
+            toUserId: "agent-1",
+            delegationId: "del-rev-1",
+            startsAt: past.toISOString(),
+            endsAt: future.toISOString()
+          },
+          [{
+            id: "del-rev-1",
+            fromUserId: "gm-1",
+            toUserId: "agent-1",
+            enabled: false,
+            startsAt: past,
+            endsAt: future,
+            resourceType: "payment_request",
+            resourceId: "pay-1"
+          }]
+        ).canActivate(
+          contextWithRequest({
+            user: { id: "agent-1" },
+            params: { paymentId: "pay-1" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+
+      // Expired endsAt -> denied
+      await expect(
+        makePaymentGuard(
+          {
+            kind: "delegate",
+            fromUserId: "gm-1",
+            fromRoleKey: "general_manager",
+            toUserId: "agent-1",
+            delegationId: "del-exp-1",
+            startsAt: new Date(Date.now() - 86_400_000 * 2).toISOString(),
+            endsAt: past.toISOString()
+          },
+          [{
+            id: "del-exp-1",
+            fromUserId: "gm-1",
+            toUserId: "agent-1",
+            enabled: true,
+            startsAt: new Date(Date.now() - 86_400_000 * 2),
+            endsAt: past,
+            resourceType: "payment_request",
+            resourceId: "pay-1"
+          }]
+        ).canActivate(
+          contextWithRequest({
+            user: { id: "agent-1" },
+            params: { paymentId: "pay-1" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+
+      // Active delegation -> allowed
+      await expect(
+        makePaymentGuard(
+          {
+            kind: "delegate",
+            fromUserId: "gm-1",
+            fromRoleKey: "general_manager",
+            toUserId: "agent-1",
+            delegationId: "del-ok-1",
+            startsAt: past.toISOString(),
+            endsAt: future.toISOString()
+          },
+          [{
+            id: "del-ok-1",
+            fromUserId: "gm-1",
+            toUserId: "agent-1",
+            enabled: true,
+            startsAt: past,
+            endsAt: future,
+            resourceType: "payment_request",
+            resourceId: "pay-1"
+          }]
+        ).canActivate(
+          contextWithRequest({
+            user: { id: "agent-1" },
+            params: { paymentId: "pay-1" }
+          })
+        )
+      ).resolves.toBe(true);
+    });
   });
 });

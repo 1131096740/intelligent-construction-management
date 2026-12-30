@@ -104,8 +104,10 @@ import {
   type ApprovalReviewAccess
 } from "../approval/approval-node-access";
 import {
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity,
-  type FrozenApprovalNode
+  type FrozenApprovalNode,
+  type FrozenDelegateAssignmentVerification
 } from "../approval/approval-review-identity";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -240,8 +242,16 @@ function canActorAdjustApprovedAmountOnSerialNode(input: {
   actorUserId: string;
   roleKeys: RoleKey[];
   activeDelegators?: ReadonlyArray<{ userId: string; roleKeys: RoleKey[] }>;
+  delegateAssignmentVerification?: FrozenDelegateAssignmentVerification;
 }): boolean {
-  const { frozenNodes, currentNodeIndex, actorUserId, roleKeys, activeDelegators } = input;
+  const {
+    frozenNodes,
+    currentNodeIndex,
+    actorUserId,
+    roleKeys,
+    activeDelegators,
+    delegateAssignmentVerification
+  } = input;
   if (
     isParallelApprovalRound(frozenNodes) ||
     hasVersionedApprovalNodes(frozenNodes) ||
@@ -261,7 +271,8 @@ function canActorAdjustApprovedAmountOnSerialNode(input: {
     node,
     actorUserId,
     actorRoleKeys: roleKeys,
-    activeDelegators
+    activeDelegators,
+    delegateAssignmentVerification
   });
   if (!identity) {
     return false;
@@ -4446,13 +4457,22 @@ export class PaymentReadService {
       return fallback;
     }
     if (hasOrdinaryPaymentParallelMarker(instance.frozenNodes)) return emptyCurrentPaymentApprovalReview();
+    const delegateAssignmentVerification = await loadFrozenDelegateAssignmentVerification(
+      this.prisma,
+      instance.frozenNodes,
+      { resourceType: businessType, resourceId: businessId }
+    );
     const directOrAssignedAccess = approvalReviewAccessOnFrozenNode(
       instance.frozenNodes,
       instance.currentNodeIndex,
       roleKeys,
       actorUserId,
       instance.applicantUserId,
-      false
+      false,
+      false,
+      undefined,
+      false,
+      delegateAssignmentVerification
     );
     if (directOrAssignedAccess.canAct) {
       return {
@@ -4467,7 +4487,8 @@ export class PaymentReadService {
               frozenNodes: instance.frozenNodes,
               currentNodeIndex: instance.currentNodeIndex,
               actorUserId,
-              roleKeys
+              roleKeys,
+              delegateAssignmentVerification
             })
         }
       };
@@ -4483,7 +4504,11 @@ export class PaymentReadService {
       roleKeys,
       actorUserId,
       instance.applicantUserId,
-      activeDelegators
+      activeDelegators,
+      false,
+      undefined,
+      false,
+      delegateAssignmentVerification
     );
     return {
       access: delegatedAccess,
@@ -4499,7 +4524,8 @@ export class PaymentReadService {
                 currentNodeIndex: instance.currentNodeIndex,
                 actorUserId,
                 roleKeys,
-                activeDelegators
+                activeDelegators,
+                delegateAssignmentVerification
               })
           }
         : null

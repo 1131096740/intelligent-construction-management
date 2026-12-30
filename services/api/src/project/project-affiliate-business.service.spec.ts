@@ -1999,3 +1999,61 @@ it("blocks budget_staff from affiliate settlements, blocks finance_accountant fr
     })
   ).rejects.toThrow("合同部主管自录自认必须填写自确认说明");
 });
+
+it("P0-4: blocks single-row confirmPaymentFact on paired reversal/correction rows and strips confirm capability while keeping original intact", async () => {
+  for (const entryKind of ["reversal", "correction"] as const) {
+    const pairedFact = paymentFact({
+      id: `pay-${entryKind}-1`,
+      entryKind,
+      adjustsFactId: "pay-orig-1",
+      effectDirection: entryKind === "reversal" ? "decrease" : "increase",
+      status: "pending_confirm",
+      confirmedByUserId: null,
+      confirmedAt: null,
+      confirmationActionId: null
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
+      project: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "project-1",
+          isActive: true,
+          contractingMode: "affiliate"
+        })
+      },
+      ...roleTables("finance_director"),
+      projectAffiliatePaymentFact: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(pairedFact),
+        updateMany: jest.fn()
+      },
+      auditLog: { create: jest.fn() }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
+    };
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const service = new ProjectAffiliateBusinessService(
+      prisma as never,
+      undefined,
+      auth as never
+    );
+
+    await expect(
+      service.confirmPaymentFact("project-1", pairedFact.id, "finance-director-1", {
+        confirmationPassword: "pw",
+        confirmationActionId: `single-confirm-${entryKind}`
+      })
+    ).rejects.toThrow("禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认");
+    expect(tx.projectAffiliatePaymentFact.updateMany).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+
+    const cap = await service.getFactCapability(
+      "project-1",
+      pairedFact.id,
+      "finance-director-1",
+      "payment"
+    );
+    expect(cap.availableActions).not.toContain("confirm_affiliate_fact");
+  }
+});

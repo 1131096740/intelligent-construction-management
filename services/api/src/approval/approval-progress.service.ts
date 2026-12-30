@@ -36,7 +36,16 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type FrozenApprovalNode, type ApprovalActorRoleScopes } from "./approval-review-identity";
+import {
+  frozenCandidateUserIds,
+  isFrozenDelegateAssignmentLive,
+  isGovernedFrozenApprovalNode,
+  loadFrozenDelegateAssignmentVerification,
+  resolveApprovalReviewIdentity,
+  type FrozenApprovalAssignment,
+  type FrozenApprovalNode,
+  type ApprovalActorRoleScopes
+} from "./approval-review-identity";
 import { assertOrdinaryApplicantCannotReview } from "./approval-self-review";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
 import { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
@@ -2070,15 +2079,28 @@ export class ApprovalProgressService {
         (log.actorUserId === assignment.fromUserId || log.representedUserId === assignment.fromUserId) &&
         metadata.fromUserId === assignment.fromUserId && metadata.toUserId === assignment.toUserId && metadata.fromRoleKey === assignment.fromRoleKey;
     });
+    const progressEvaluatedAt = new Date();
+    const delegateAssignmentVerification = await loadFrozenDelegateAssignmentVerification(
+      db,
+      instance.frozenNodes,
+      { resourceType: instance.businessType, resourceId: instance.businessId }
+    );
     const validAssignment = (node: FrozenApprovalNode, value: unknown) => {
       const assignment = object(value);
       if (legacyContractParallel || parallelExpense ||
           !["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "expense_claim", "contract_work_completion"].includes(instance.businessType)) return false;
       if (typeof assignment.fromUserId !== "string" || typeof assignment.toUserId !== "string" || typeof assignment.fromRoleKey !== "string") return false;
       if (!strings(node.roleKeys).includes(assignment.fromRoleKey)) return false;
+      if (!isFrozenDelegateAssignmentLive(assignment as FrozenApprovalAssignment, progressEvaluatedAt, delegateAssignmentVerification)) {
+        return false;
+      }
       if (!isGovernedFrozenApprovalNode(node)) return allRoles(assignment.fromUserId).includes(assignment.fromRoleKey as RoleKey) || hasAssignmentReceipt(assignment);
       const identity = resolveApprovalReviewIdentity({
-        node: { ...node, approvedRoleKeys: [], assignments: [assignment] }, actorUserId: assignment.toUserId, actorRoleKeys: []
+        node: { ...node, approvedRoleKeys: [], assignments: [assignment] },
+        actorUserId: assignment.toUserId,
+        actorRoleKeys: [],
+        now: progressEvaluatedAt,
+        delegateAssignmentVerification
       });
       return identity?.viaAssignment === true && identity.representedUserId === assignment.fromUserId;
     };
@@ -2224,7 +2246,8 @@ export class ApprovalProgressService {
         ...node.assignments.flatMap(a => [object(a).fromUserId, object(a).toUserId].filter((v): v is string => typeof v === "string")),
         ...users.filter(user => user.isActive && activeDelegatorsFor(user.id, nodeIndex).length > 0 && resolveApprovalReviewIdentity({
           node: { ...node, approvedRoleKeys: [] }, actorUserId: user.id, actorRoleKeys: allRoles(user.id), actorRoleScopes: roles.get(user.id),
-          activeDelegators: activeDelegatorsFor(user.id, nodeIndex), legacyContractRoute: instance.businessType === "contract_version"
+          activeDelegators: activeDelegatorsFor(user.id, nodeIndex), legacyContractRoute: instance.businessType === "contract_version",
+          now: progressEvaluatedAt, delegateAssignmentVerification
         })).map(user => user.id)
       ])];
       if (contractPendingByDuty) {
@@ -2423,7 +2446,13 @@ export class ApprovalProgressService {
           const userIdentity = { actorUserId: user.id, actorRoleKeys, actorRoleScopes: roles.get(user.id), activeDelegators: activeDelegatorsFor(user.id, index) };
           const identity = ordinaryParallelPayment
             ? resolveOrdinaryPaymentDuty(rawNodes, index, { ...userIdentity, delegationPrincipals })
-            : resolveApprovalReviewIdentity({ node: rawNodes[index], ...userIdentity, legacyContractRoute: instance.businessType === "contract_version" });
+            : resolveApprovalReviewIdentity({
+                node: rawNodes[index],
+                ...userIdentity,
+                legacyContractRoute: instance.businessType === "contract_version",
+                now: progressEvaluatedAt,
+                delegateAssignmentVerification
+              });
           return identity ? { index, identity } : null;
         })
         .filter((entry): entry is { index: number; identity: NonNullable<ReturnType<typeof resolveApprovalReviewIdentity>> } => Boolean(entry));
@@ -2484,7 +2513,9 @@ export class ApprovalProgressService {
             actorRoleKeys,
             actorRoleScopes: roles.get(actorId),
             activeDelegators: activeDelegatorsFor(actorId, idx),
-            legacyContractRoute: instance.businessType === "contract_version"
+            legacyContractRoute: instance.businessType === "contract_version",
+            now: progressEvaluatedAt,
+            delegateAssignmentVerification
           });
           if (identity) {
             try {

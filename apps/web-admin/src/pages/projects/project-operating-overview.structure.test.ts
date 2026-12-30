@@ -77,6 +77,9 @@ describe("project operating overview structure", () => {
     expect(source).toContain("登记施工企业扣费");
     expect(source).toContain("ConstructionEnterpriseDeductionDrawer");
     expect(source).toContain('registerConstructionDeduction === "1"');
+    expect(source).toContain("route.query.correctionDrawer");
+    expect(source).toContain("applyRouteCorrectionDrawer()");
+    expect(source).toContain('fact.entryKind !== "original" && fact.entryKind !== "reclassification"');
     expect(source).toContain(':can-confirm-written="canConfirmConstructionDeductionWritten"');
     expect(source).toContain(':can-confirm-oral="canConfirmConstructionDeductionOral"');
   });

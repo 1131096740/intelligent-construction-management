@@ -610,11 +610,12 @@ export async function getUpstreamFundFactConfirmationCapability(
 ) {
   const fact = await deps.prisma.projectUpstreamFundFact.findFirst({
     where: { id: factId, projectId },
-    select: { id: true, factType: true, basisType: true, status: true }
+    select: { id: true, factType: true, entryKind: true, basisType: true, status: true }
   });
   if (!fact) throw new NotFoundException("上游资金事实不存在");
   if (
     fact.factType === "unreconciled_receipt_difference" ||
+    (fact.entryKind !== "original" && fact.entryKind !== "reclassification") ||
     fact.status !== "pending_confirm"
   ) {
     return { projectId, fundFactId: fact.id, availableActions: [] };

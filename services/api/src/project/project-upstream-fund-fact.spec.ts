@@ -691,89 +691,66 @@ describe("ProjectService upstream fund facts", () => {
     });
   });
 
-  it("serializes a cash-decreasing confirmation with project lock and rolls back when own-cash net becomes negative", async () => {
-    const tx = {
- contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
- upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
-      project: {
-        findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true })
-      },
-      $queryRaw: jest.fn()
-        .mockResolvedValueOnce([{ id: "project-1" }])
-        .mockResolvedValueOnce([{ id: "fund-fact-1" }])
-        .mockResolvedValueOnce([{ id: "settlement-fact-1" }])
-        .mockResolvedValueOnce([{ id: "project-1" }])
-        .mockResolvedValueOnce([{ id: "finance-1", isActive: true, name: "签批人甲" }])
-        .mockResolvedValueOnce([{
-          id: "signature-version-1",
-          fileId: "signature-file-1",
-          contentSha256: "c".repeat(64)
-        }])
-        .mockResolvedValueOnce([{
-          id: "signature-file-1",
-          contentSha256: "c".repeat(64),
-          storageStatus: "active"
-        }])
-        .mockResolvedValueOnce([{ amount: 0n }]),
-      ...roleTables("finance_director"),
-      projectUpstreamFundFact: {
-        findUnique: jest.fn().mockResolvedValue(null),
-        findFirst: jest.fn().mockResolvedValue(fundFact({
-          factType: "affiliate_remittance_to_company",
-          entryKind: "reversal",
-          adjustsFactId: "fund-fact-original",
-          effectDirection: "decrease",
-          affiliateSettlementFactId: "settlement-fact-1"
-        })),
-        findMany: jest.fn().mockResolvedValue([
-          { effectDirection: "increase", amountCents: 5000n },
-          { effectDirection: "decrease", amountCents: 10000n }
-        ]),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 })
-      },
-      projectAffiliateSettlementFact: {
-        findFirst: jest.fn().mockResolvedValue({ ledgerId: "settlement-ledger-1" }),
-        findMany: jest.fn().mockImplementation(({ select }: { select?: { id?: boolean } }) =>
-          select?.id
-            ? [{ id: "settlement-fact-1" }]
-            : [{ effectDirection: "increase", amountCents: 12000n }]
+  it("P0-4: blocks single-row confirmUpstreamFundFact on paired reversal and correction rows and hides single confirmation capability", async () => {
+    for (const [factType, entryKind] of [
+      ["affiliate_remittance_to_company", "reversal"],
+      ["affiliate_remittance_to_company", "correction"],
+      ["owner_payment_to_company", "reversal"],
+      ["owner_payment_to_company", "correction"],
+      ["affiliate_deduction", "reversal"],
+      ["affiliate_deduction", "correction"]
+    ] as const) {
+      const targetFact = fundFact({
+        factType,
+        entryKind,
+        adjustsFactId: "fund-fact-original",
+        effectDirection: entryKind === "reversal" ? "decrease" : "increase",
+        affiliateSettlementFactId: null
+      });
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{ id: "project-1" }])
+          .mockResolvedValueOnce([{ id: "fund-fact-1" }]),
+        ...roleTables("finance_director"),
+        projectUpstreamFundFact: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findFirst: jest.fn().mockResolvedValue(targetFact),
+          updateMany: jest.fn()
+        },
+        auditLog: { create: jest.fn() }
+      };
+      const prisma = {
+        projectUpstreamFundFact: {
+          findFirst: jest.fn().mockResolvedValue(targetFact)
+        },
+        $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
+      };
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+      const service = new ProjectService(prisma as never, undefined, auth as never);
+
+      await expect(
+        service.confirmUpstreamFundFact(
+          "project-1",
+          "fund-fact-1",
+          "finance-1",
+          {
+            confirmationPassword: "current-password",
+            confirmationActionId: `pair-guard-${factType}-${entryKind}`
+          },
+          confirmedAt
         )
-      },
-      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
-      auditLog: { create: jest.fn() }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
-    };
-    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
-    const service = new ProjectService(
-      prisma as never,
-      undefined,
-      auth as never
-    );
+      ).rejects.toThrow("禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认");
 
-    await expect(service.confirmUpstreamFundFact(
-      "project-1",
-      "fund-fact-1",
-      "finance-1",
-      {
-        confirmationPassword: "current-password",
-        confirmationActionId: "770930b1-b119-4687-b274-c6e3bd630658"
-      },
-      confirmedAt
-    )).rejects.toThrow("项目自有资金到账净额不能为负，请先核对资金事实");
+      expect(tx.projectUpstreamFundFact.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
 
-    expect(tx.project.findUnique).toHaveBeenCalledWith({
-      where: { id: "project-1" },
-      select: { id: true, isActive: true }
-    });
-    expect(tx.project.findUnique.mock.invocationCallOrder[0])
-      .toBeLessThan(tx.projectUpstreamFundFact.updateMany.mock.invocationCallOrder[0]);
-    expect(tx.projectUpstreamFundFact.updateMany.mock.invocationCallOrder[0])
-      .toBeLessThan(
-        tx.projectUpstreamFundFact.findMany.mock.invocationCallOrder.at(-1)!
+      const cap = await service.getUpstreamFundFactConfirmationCapability(
+        "project-1",
+        "fund-fact-1",
+        "finance-1"
       );
-    expect(tx.auditLog.create).not.toHaveBeenCalled();
+      expect(cap.availableActions).toEqual([]);
+    }
   });
 
   it("allows a remittance to overpay its confirmed settlement and reports the excess (OPS-05)", async () => {

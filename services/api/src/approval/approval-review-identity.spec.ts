@@ -1,5 +1,7 @@
 import {
   assertActiveApprovalRecipient,
+  isFrozenDelegateAssignmentLive,
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity
 } from "./approval-review-identity";
 
@@ -347,5 +349,272 @@ describe("standing delegation preserves the selected frozen person", () => {
   it("keeps role-only frozen candidates available when no person was selected", () => {
     const node = { roleKeys: baseNode.roleKeys, candidateUserIdsByRole: baseNode.candidateUserIdsByRole, roleScopesByRole: baseNode.roleScopesByRole };
     expect(identityFor("finance-a", node)).toEqual({ approvedRoleKey: "finance_director", representedUserId: "finance-a", viaAssignment: false });
+  });
+});
+
+describe("P0-3 frozen delegate assignment expiry and live ApprovalDelegation verification", () => {
+  const now = new Date("2026-12-30T10:00:00.000Z");
+  const past = new Date("2026-12-29T10:00:00.000Z");
+  const future = new Date("2027-01-15T10:00:00.000Z");
+  const baseNode = {
+    roleKeys: ["general_manager"],
+    candidateUserIdsByRole: { general_manager: ["gm-1"] }
+  };
+
+  it("allows an active delegate assignment with valid window and enabled DB record", () => {
+    const node = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1",
+        delegationId: "del-1",
+        startsAt: past.toISOString(),
+        endsAt: future.toISOString()
+      }]
+    };
+    expect(resolveApprovalReviewIdentity({
+      node,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: [{
+          id: "del-1",
+          fromUserId: "gm-1",
+          toUserId: "delegate-1",
+          enabled: true,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }]
+      }
+    })).toEqual({
+      approvedRoleKey: "general_manager",
+      representedUserId: "gm-1",
+      viaAssignment: true
+    });
+  });
+
+  it("blocks expired or not-yet-started delegate assignments even without DB lookup", () => {
+    const expiredNode = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1",
+        delegationId: "del-expired",
+        startsAt: new Date("2026-12-01T00:00:00.000Z").toISOString(),
+        endsAt: past.toISOString()
+      }]
+    };
+    expect(resolveApprovalReviewIdentity({
+      node: expiredNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now
+    })).toBeNull();
+
+    const boundaryExpiredNode = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1",
+        endsAt: now.toISOString()
+      }]
+    };
+    expect(resolveApprovalReviewIdentity({
+      node: boundaryExpiredNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now
+    })).toBeNull();
+
+    const notYetStartedNode = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1",
+        startsAt: future.toISOString(),
+        endsAt: new Date("2027-02-01T00:00:00.000Z").toISOString()
+      }]
+    };
+    expect(resolveApprovalReviewIdentity({
+      node: notYetStartedNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now
+    })).toBeNull();
+  });
+
+  it("blocks revoked or missing DB ApprovalDelegation records when verified", () => {
+    const node = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1",
+        delegationId: "del-revoked",
+        startsAt: past.toISOString(),
+        endsAt: future.toISOString()
+      }]
+    };
+    expect(resolveApprovalReviewIdentity({
+      node,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: [{
+          id: "del-revoked",
+          fromUserId: "gm-1",
+          toUserId: "delegate-1",
+          enabled: false,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }]
+      }
+    })).toBeNull();
+
+    expect(resolveApprovalReviewIdentity({
+      node,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: []
+      }
+    })).toBeNull();
+  });
+
+  it("blocks revoked/expired legacy snapshots without delegationId while remaining backward compatible when no DB row exists", () => {
+    const legacyNode = {
+      ...baseNode,
+      assignments: [{
+        kind: "delegate" as const,
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "delegate-1"
+      }]
+    };
+    // Revoked DB row matching legacy pair -> blocked
+    expect(resolveApprovalReviewIdentity({
+      node: legacyNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: [{
+          id: "del-legacy-1",
+          fromUserId: "gm-1",
+          toUserId: "delegate-1",
+          enabled: false,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }]
+      }
+    })).toBeNull();
+
+    // Expired DB row matching legacy pair -> blocked
+    expect(resolveApprovalReviewIdentity({
+      node: legacyNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: [{
+          id: "del-legacy-2",
+          fromUserId: "gm-1",
+          toUserId: "delegate-1",
+          enabled: true,
+          startsAt: new Date("2026-11-01T00:00:00.000Z"),
+          endsAt: past,
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }]
+      }
+    })).toBeNull();
+
+    // Active DB row -> allowed
+    expect(resolveApprovalReviewIdentity({
+      node: legacyNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: [{
+          id: "del-legacy-3",
+          fromUserId: "gm-1",
+          toUserId: "delegate-1",
+          enabled: true,
+          startsAt: past,
+          endsAt: future,
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }]
+      }
+    })).toMatchObject({ approvedRoleKey: "general_manager", representedUserId: "gm-1", viaAssignment: true });
+
+    // Truly ancient snapshot with zero DB rows -> remains compatible
+    expect(resolveApprovalReviewIdentity({
+      node: legacyNode,
+      actorUserId: "delegate-1",
+      actorRoleKeys: [],
+      now,
+      delegateAssignmentVerification: {
+        verified: true,
+        resourceType: "payment_request",
+        resourceId: "pay-1",
+        records: []
+      }
+    })).toMatchObject({ approvedRoleKey: "general_manager", representedUserId: "gm-1", viaAssignment: true });
+  });
+
+  it("never blocks transfer assignments and skips DB lookup when no delegate assignments exist", async () => {
+    expect(isFrozenDelegateAssignmentLive({
+      kind: "transfer",
+      fromUserId: "gm-1",
+      fromRoleKey: "general_manager",
+      toUserId: "delegate-1"
+    }, now, { verified: true, records: [] })).toBe(true);
+
+    const findMany = jest.fn();
+    const res = await loadFrozenDelegateAssignmentVerification(
+      { approvalDelegation: { findMany } },
+      [{ roleKeys: ["general_manager"], assignments: [{ kind: "transfer", fromUserId: "gm-1", fromRoleKey: "general_manager", toUserId: "u-2" }] }],
+      { resourceType: "payment_request", resourceId: "pay-1" }
+    );
+    expect(res).toMatchObject({ verified: true, records: [] });
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

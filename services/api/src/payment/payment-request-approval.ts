@@ -21,6 +21,7 @@ import {
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import {
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity,
   assertActiveApprovalRecipient
 } from "../approval/approval-review-identity";
@@ -96,6 +97,9 @@ interface PaymentApprovalAssignment {
   fromUserId: string;
   fromRoleKey: RoleKey;
   toUserId: string;
+  delegationId?: string;
+  startsAt?: string;
+  endsAt?: string;
 }
 
 export interface PaymentApprovalNode {
@@ -677,13 +681,24 @@ export async function reviewApproval(
       }
       return activeDelegatorsCache;
     };
+    const delegateAssignmentVerification = parallel
+      ? undefined
+      : await loadFrozenDelegateAssignmentVerification(tx, instance.frozenNodes, {
+          resourceType: "payment_request",
+          resourceId: payment.id
+        });
     const resolveSerialIdentity = async (targetNode: PaymentApprovalNode) => {
-      let resolved = resolveApprovalReviewIdentity({ node: targetNode, ...directIdentity });
+      let resolved = resolveApprovalReviewIdentity({
+        node: targetNode,
+        ...directIdentity,
+        delegateAssignmentVerification
+      });
       if (!resolved) {
         resolved = resolveApprovalReviewIdentity({
           node: targetNode,
           ...directIdentity,
-          activeDelegators: await loadActiveDelegators()
+          activeDelegators: await loadActiveDelegators(),
+          delegateAssignmentVerification
         });
       }
       return resolved;
@@ -1297,17 +1312,69 @@ async function assignApproval(
         startsAt: startsAt.toISOString(), endsAt: end, expectedApprovalUpdatedAt: expectedRevision
       };
     }
+    let serialDelegation:
+      | { delegationId?: string; startsAt: string; endsAt: string }
+      | undefined;
+    if (!scopedDelegation && kind === "delegate") {
+      const replacedDelegationIds = (currentNode.assignments ?? [])
+        .filter(
+          (existing) =>
+            existing.kind === "delegate" &&
+            existing.fromUserId === identity.representedUserId &&
+            existing.fromRoleKey === fromRoleKey &&
+            typeof existing.delegationId === "string" &&
+            existing.delegationId.length > 0
+        )
+        .map((existing) => existing.delegationId as string);
+      if (
+        replacedDelegationIds.length > 0 &&
+        typeof tx.approvalDelegation?.updateMany === "function"
+      ) {
+        await tx.approvalDelegation.updateMany({
+          where: { id: { in: replacedDelegationIds }, enabled: true },
+          data: { enabled: false }
+        });
+      }
+      const startsAt = new Date();
+      const endsAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const createdDelegation = await tx.approvalDelegation.create({
+        data: {
+          fromUserId: identity.representedUserId,
+          toUserId: input.toUserId,
+          startsAt,
+          endsAt,
+          actionKey: "payment.approve",
+          resourceType: "payment_request",
+          resourceId: payment.id
+        }
+      });
+      const delegationId =
+        createdDelegation &&
+        typeof (createdDelegation as { id?: unknown }).id === "string"
+          ? (createdDelegation as { id: string }).id
+          : undefined;
+      serialDelegation = {
+        ...(delegationId ? { delegationId } : {}),
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString()
+      };
+    }
     const assignment = {
-      kind, fromUserId: identity.representedUserId, fromRoleKey, toUserId: input.toUserId, ...scopedDelegation
+      kind,
+      fromUserId: identity.representedUserId,
+      fromRoleKey,
+      toUserId: input.toUserId,
+      ...scopedDelegation,
+      ...serialDelegation
     };
     const nextNodes = [...nodes];
     const nextAssignments = [
       ...(currentNode.assignments ?? []).filter(
-        (assignment) =>
+        (existing) =>
           !(
-            assignment.kind === kind &&
-            assignment.fromUserId === identity.representedUserId &&
-            assignment.fromRoleKey === fromRoleKey
+            existing.kind === kind &&
+            existing.fromUserId === identity.representedUserId &&
+            existing.fromRoleKey === fromRoleKey
           )
       ),
       assignment
@@ -1337,19 +1404,6 @@ async function assignApproval(
     if (scopedDelegation) {
       await deps.approvalNotifications?.queue(tx, payment, updated, assignmentAction);
       noticePaymentId = payment.id;
-    } else if (kind === "delegate") {
-      const startsAt = new Date();
-      await tx.approvalDelegation.create({
-        data: {
-          fromUserId: identity.representedUserId,
-          toUserId: input.toUserId,
-          startsAt,
-          endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000),
-          actionKey: "payment.approve",
-          resourceType: "payment_request",
-          resourceId: payment.id
-        }
-      });
     }
 
     await deps.audit.record(tx, {
@@ -1361,7 +1415,8 @@ async function assignApproval(
         nodeName: currentNode.name,
         fromRoleKey,
         toUserId: input.toUserId,
-        ...(scopedDelegation ? { approvalInstanceId: instance.id, ...scopedDelegation } : {})
+        ...(scopedDelegation ? { approvalInstanceId: instance.id, ...scopedDelegation } : {}),
+        ...(serialDelegation ? serialDelegation : {})
       }
     });
 

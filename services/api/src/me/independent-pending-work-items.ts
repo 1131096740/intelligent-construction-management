@@ -624,6 +624,7 @@ export async function independentPendingWorkItems(
           projectId: true,
           factType: true,
           entryKind: true,
+          adjustsFactId: true,
           basisType: true,
           affiliateNameSnapshot: true,
           counterpartyName: true,
@@ -644,6 +645,16 @@ export async function independentPendingWorkItems(
         const isAffiliateOutflow =
           row.factType === "affiliate_remittance_to_company" ||
           row.factType === "affiliate_deduction";
+        const originalFactQuery =
+          typeof row.adjustsFactId === "string" && row.adjustsFactId
+            ? `&originalFactId=${encodeURIComponent(row.adjustsFactId)}`
+            : "";
+        const correctionTargetPath =
+          row.factType === "affiliate_deduction"
+            ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=overview&correctionDrawer=deduction&correctionSource=affiliate_deduction${originalFactQuery}&recordId=${encodeURIComponent(row.id)}`
+            : row.factType === "affiliate_remittance_to_company"
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=overview&correctionDrawer=paid&correctionSource=affiliate_remittance_to_company${originalFactQuery}&recordId=${encodeURIComponent(row.id)}`
+              : `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=operations&correctionSource=${encodeURIComponent(row.factType)}${originalFactQuery}&recordId=${encodeURIComponent(row.id)}`;
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}${isCorrection ? "project-construction-payment-correction:upstream:" : "project-upstream-fund-fact:"}${row.id}`,
@@ -668,8 +679,15 @@ export async function independentPendingWorkItems(
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
-            nextAction: mode === "started" ? "等待财务确认" : "核对资金依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=operations&recordId=${encodeURIComponent(row.id)}`,
+            nextAction:
+              mode === "started"
+                ? "等待财务确认"
+                : isCorrection
+                  ? "核对成对更正并一并确认"
+                  : "核对资金依据并确认",
+            targetPath: isCorrection
+              ? correctionTargetPath
+              : `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=operations&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -799,6 +817,7 @@ export async function independentPendingWorkItems(
           id: true,
           projectId: true,
           entryKind: true,
+          adjustsFactId: true,
           basisType: true,
           affiliateNameSnapshot: true,
           counterpartyName: true,
@@ -817,6 +836,10 @@ export async function independentPendingWorkItems(
         if (mode === "pending" && requiresDirector && !financeDirectorProjectSet.has(row.projectId)) {
           continue;
         }
+        const originalFactQuery =
+          typeof row.adjustsFactId === "string" && row.adjustsFactId
+            ? `&originalFactId=${encodeURIComponent(row.adjustsFactId)}`
+            : "";
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}${isCorrection ? "project-construction-payment-correction:affiliate:" : "project-affiliate-payment-fact:"}${row.id}`,
@@ -837,10 +860,17 @@ export async function independentPendingWorkItems(
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
-            nextAction: mode === "started" ? "等待财务确认" : "核对付款信息依据并确认",
-            targetPath: projectOverviewProjectSet.has(row.projectId)
-              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=payment&recordId=${encodeURIComponent(row.id)}`
-              : `/付款工作台?projectId=${encodeURIComponent(row.projectId)}`,
+            nextAction:
+              mode === "started"
+                ? "等待财务确认"
+                : isCorrection
+                  ? "核对成对更正并一并确认"
+                  : "核对付款信息依据并确认",
+            targetPath: isCorrection
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=overview&correctionDrawer=paid&correctionSource=downstream_payment${originalFactQuery}&recordId=${encodeURIComponent(row.id)}`
+              : projectOverviewProjectSet.has(row.projectId)
+                ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=payment&recordId=${encodeURIComponent(row.id)}`
+                : `/付款工作台?projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId

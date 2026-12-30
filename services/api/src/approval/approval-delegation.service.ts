@@ -511,57 +511,178 @@ export class ApprovalDelegationService {
       throw new NotFoundException("审批委托记录不存在或已被删除");
     }
 
-    if ([SPOT_APPROVAL_DUTY_RESOURCE, FUND_REVIEW_RESOURCE, GENERAL_REQUEST_DUTY_RESOURCE, PRINCIPAL_RETURN_BUSINESS_TYPE].includes(delegation.resourceType ?? "")) {
-      return this.prisma.$transaction(async tx => {
-        const instanceId = delegation.resourceId?.split(":")[0];
-        if (instanceId) await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${instanceId} FOR UPDATE`);
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalDelegation" WHERE "id" = ${id} FOR UPDATE`);
-        const current = await tx.approvalDelegation.findUnique({ where: { id } });
-        if (!current || current.fromUserId !== actorUserId) throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
-        if (!current.enabled) throw new BadRequestException("这条审批委托已撤销，无需重复操作");
-        const updated = await tx.approvalDelegation.update({ where: { id }, data: { enabled: false } });
-        await this.audit.record(tx, {
-          actorUserId,
-          action: "approval.delegation.revoke",
-          businessType: "approval_delegation",
-          businessId: id,
-          metadata: {
-            toUserId: current.toUserId,
-            actionKey: current.actionKey,
-            resourceType: current.resourceType,
-            resourceId: current.resourceId,
-            ...(normalizedReason ? { reason: normalizedReason } : {})
-          }
-        });
-        return updated;
-      });
-    }
+    const isScopedDutyResource = [
+      SPOT_APPROVAL_DUTY_RESOURCE,
+      FUND_REVIEW_RESOURCE,
+      GENERAL_REQUEST_DUTY_RESOURCE,
+      PRINCIPAL_RETURN_BUSINESS_TYPE
+    ].includes(delegation.resourceType ?? "");
 
-    if (delegation.fromUserId !== actorUserId) {
-      throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
-    }
-
-    if (!delegation.enabled) {
-      throw new BadRequestException("这条审批委托已撤销，无需重复操作");
-    }
-
-    const updated = await this.prisma.approvalDelegation.update({
-      where: { id },
-      data: { enabled: false }
-    });
-
-    await this.audit.record(this.prisma, {
-      actorUserId,
-      action: "approval.delegation.revoke",
-      businessType: "approval_delegation",
-      businessId: id,
-      metadata: {
-        toUserId: delegation.toUserId,
-        ...(normalizedReason ? { reason: normalizedReason } : {})
+    if (!isScopedDutyResource) {
+      if (delegation.fromUserId !== actorUserId) {
+        throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
       }
-    });
+      if (!delegation.enabled) {
+        throw new BadRequestException("这条审批委托已撤销，无需重复操作");
+      }
+    }
 
-    return updated;
+    const executeRevoke = async (tx: Prisma.TransactionClient) => {
+      const cleanedApprovalInstanceIds = await this.cleanupFrozenDelegateAssignmentsInTransaction(
+        tx,
+        delegation
+      );
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalDelegation" WHERE "id" = ${id} FOR UPDATE`);
+      }
+      const current = await tx.approvalDelegation.findUnique({ where: { id } });
+      if (!current) {
+        throw new NotFoundException("审批委托记录不存在或已被删除");
+      }
+      if (current.fromUserId !== actorUserId) {
+        throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
+      }
+      if (!current.enabled) {
+        throw new BadRequestException("这条审批委托已撤销，无需重复操作");
+      }
+      const updated = await tx.approvalDelegation.update({
+        where: { id },
+        data: { enabled: false }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "approval.delegation.revoke",
+        businessType: "approval_delegation",
+        businessId: id,
+        metadata: {
+          toUserId: current.toUserId,
+          ...(isScopedDutyResource
+            ? {
+                actionKey: current.actionKey,
+                resourceType: current.resourceType,
+                resourceId: current.resourceId
+              }
+            : {}),
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+          ...(cleanedApprovalInstanceIds.length
+            ? { cleanedApprovalInstanceIds }
+            : {})
+        }
+      });
+      return updated;
+    };
+
+    if (typeof (this.prisma as { $transaction?: unknown }).$transaction === "function") {
+      return this.prisma.$transaction(executeRevoke);
+    }
+    return executeRevoke(this.prisma as unknown as Prisma.TransactionClient);
+  }
+
+  private async cleanupFrozenDelegateAssignmentsInTransaction(
+    tx: Prisma.TransactionClient,
+    delegation: {
+      id: string;
+      fromUserId: string;
+      toUserId: string;
+      resourceType?: string | null;
+      resourceId?: string | null;
+    }
+  ): Promise<string[]> {
+    const instanceClient = (
+      tx as unknown as {
+        approvalInstance?: {
+          findMany?: (args: Record<string, unknown>) => Promise<
+            Array<{ id: string; status: string; frozenNodes: unknown }>
+          >;
+          findUnique?: (args: Record<string, unknown>) => Promise<
+            { id: string; status: string; frozenNodes: unknown } | null
+          >;
+          update?: (args: Record<string, unknown>) => Promise<unknown>;
+        };
+      }
+    ).approvalInstance;
+
+    const activeStatuses = ["in_progress", "approval_pending"];
+    const dutyInstanceMatch =
+      typeof delegation.resourceId === "string"
+        ? /^([^:]+):(0|[1-9][0-9]*)$/.exec(delegation.resourceId)
+        : null;
+    const isScopedDutyResource = [
+      SPOT_APPROVAL_DUTY_RESOURCE,
+      FUND_REVIEW_RESOURCE,
+      GENERAL_REQUEST_DUTY_RESOURCE,
+      PRINCIPAL_RETURN_BUSINESS_TYPE
+    ].includes(delegation.resourceType ?? "");
+
+    if (isScopedDutyResource) {
+      const instanceId = delegation.resourceId?.split(":")[0];
+      if (instanceId && typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${instanceId} FOR UPDATE`);
+      }
+      if (!instanceId || typeof instanceClient?.findUnique !== "function" || typeof instanceClient?.update !== "function") {
+        return [];
+      }
+      const instance = await instanceClient.findUnique({
+        where: { id: instanceId },
+        select: { id: true, status: true, frozenNodes: true }
+      });
+      if (!instance || !activeStatuses.includes(instance.status)) {
+        return [];
+      }
+      const cleaned = stripRevokedDelegateAssignments(instance.frozenNodes, delegation);
+      if (!cleaned.changed) return [];
+      await instanceClient.update({
+        where: { id: instance.id },
+        data: { frozenNodes: cleaned.nextNodes as Prisma.InputJsonValue }
+      });
+      return [instance.id];
+    }
+
+    if (typeof instanceClient?.findMany !== "function" || typeof instanceClient?.update !== "function") {
+      return [];
+    }
+
+    const where: Record<string, unknown> = { status: { in: activeStatuses } };
+    if (dutyInstanceMatch) {
+      where.id = dutyInstanceMatch[1];
+    } else if (delegation.resourceType && delegation.resourceId) {
+      where.businessType = delegation.resourceType;
+      where.businessId = delegation.resourceId;
+    }
+
+    const candidates = await instanceClient.findMany({
+      where,
+      orderBy: { id: "asc" },
+      select: { id: true, status: true, frozenNodes: true }
+    });
+    if (!Array.isArray(candidates) || !candidates.length) {
+      return [];
+    }
+
+    const cleanedIds: string[] = [];
+    for (const candidate of candidates) {
+      const initialCheck = stripRevokedDelegateAssignments(candidate.frozenNodes, delegation);
+      if (!initialCheck.changed) continue;
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${candidate.id} FOR UPDATE`);
+      }
+      const fresh =
+        typeof instanceClient.findUnique === "function"
+          ? await instanceClient.findUnique({
+              where: { id: candidate.id },
+              select: { id: true, status: true, frozenNodes: true }
+            })
+          : candidate;
+      if (!fresh || !activeStatuses.includes(fresh.status)) continue;
+      const cleaned = stripRevokedDelegateAssignments(fresh.frozenNodes, delegation);
+      if (!cleaned.changed) continue;
+      await instanceClient.update({
+        where: { id: fresh.id },
+        data: { frozenNodes: cleaned.nextNodes as Prisma.InputJsonValue }
+      });
+      cleanedIds.push(fresh.id);
+    }
+    return cleanedIds;
   }
 
   // 供合同/结算/付款审批 review 在事务内调用：返回当前时点对该被委托人有效的委托人 id。
@@ -616,4 +737,44 @@ function delegationScope(input: CreateApprovalDelegationDto) {
     throw new BadRequestException("委托资源作用域不合法");
   }
   return { actionKey, resourceType, resourceId };
+}
+
+function stripRevokedDelegateAssignments(
+  frozenNodes: unknown,
+  delegation: { id: string; fromUserId: string; toUserId: string }
+): { changed: boolean; nextNodes: unknown } {
+  if (!Array.isArray(frozenNodes)) {
+    return { changed: false, nextNodes: frozenNodes };
+  }
+  let changed = false;
+  const nextNodes = frozenNodes.map((rawNode) => {
+    if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) {
+      return rawNode;
+    }
+    const node = rawNode as Record<string, unknown>;
+    if (!Array.isArray(node.assignments) || !node.assignments.length) {
+      return rawNode;
+    }
+    const filtered = node.assignments.filter((rawAssignment) => {
+      if (!rawAssignment || typeof rawAssignment !== "object" || Array.isArray(rawAssignment)) {
+        return true;
+      }
+      const assignment = rawAssignment as Record<string, unknown>;
+      if (assignment.kind !== "delegate") return true;
+      if (assignment.ordinaryPaymentDelegation === true) return true;
+      if (typeof assignment.delegationId === "string" && assignment.delegationId.trim()) {
+        return assignment.delegationId !== delegation.id;
+      }
+      return !(
+        assignment.fromUserId === delegation.fromUserId &&
+        assignment.toUserId === delegation.toUserId
+      );
+    });
+    if (filtered.length !== node.assignments.length) {
+      changed = true;
+      return { ...node, assignments: filtered };
+    }
+    return rawNode;
+  });
+  return { changed, nextNodes };
 }

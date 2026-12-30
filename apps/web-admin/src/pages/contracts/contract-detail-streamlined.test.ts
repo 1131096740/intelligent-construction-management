@@ -433,4 +433,47 @@ describe("streamlined contract detail", () => {
     expect(pendingHtml).toContain('data-rejection-banner="1"');
     expect(pendingHtml).toContain('data-active="false"');
   });
+
+  it("P0-11: renders effective v1 contract detail cleanly when an abandoned v2 change version exists without showing change/archive actions", async () => {
+    const data = detail("effective");
+    data.meta = [
+      { label: "当前状态", value: "已生效", tone: "success" },
+      { label: "当前版本", value: "合同 v1" }
+    ];
+    data.availableActions = [];
+    data.availableActionKeys = [];
+    (data as unknown as { changeVersions: unknown }).changeVersions = [
+      {
+        versionNo: 2,
+        status: "abandoned",
+        changeType: "change",
+        changeReason: "临时变更已放弃",
+        changeDirection: "increase",
+        changeAmountCents: "50000",
+        amountCents: "150000",
+        approvalRoute: [],
+        approvalRouteLabel: "历史路线未冻结",
+        archiveEffect: null
+      },
+      {
+        versionNo: 1,
+        status: "effective",
+        changeType: "original",
+        changeReason: null,
+        changeDirection: null,
+        changeAmountCents: null,
+        amountCents: "100000",
+        approvalRoute: ["chairman_or_general_manager"],
+        approvalRouteLabel: "原合同",
+        archiveEffect: null
+      }
+    ];
+
+    const { html } = await renderDetail(data);
+    expect(html).not.toContain("合同版本历史数据异常");
+    expect(html).not.toContain("未能读取合同详情");
+    expect(html).toContain("HT-2026-031");
+    expect(html).toContain("已生效");
+    expect(html).not.toContain("合同变更归档生效确认");
+  });
 });

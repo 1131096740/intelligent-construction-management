@@ -541,4 +541,63 @@ describe("ProjectConstructionPaymentCorrectionService regressions (Wave 4B Item 
       ).rejects.toThrow("原记录已冲正，不能重复确认更正");
     }
   });
+
+  it("P0-4: readPendingPair scopes by projectId and factType and refuses incomplete pairs", async () => {
+    const findFirst = jest.fn(
+      async (args: {
+        where?: { projectId?: string; factType?: string; entryKind?: string; status?: string };
+      }) => {
+        if (
+          args.where?.projectId === PROJECT_ID &&
+          args.where?.factType === "affiliate_deduction" &&
+          args.where?.entryKind === "reversal"
+        ) {
+          return { id: "ded-rev-only" };
+        }
+        return null;
+      }
+    );
+    const tx = {
+      ...baseRoleMocks(["finance_director"]),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: PROJECT_ID, contractingMode: "affiliate" }]),
+      projectUpstreamFundFact: { findFirst }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx))
+    };
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const service = new ProjectConstructionPaymentCorrectionService(
+      prisma as never,
+      undefined,
+      auth as never
+    );
+
+    await expect(
+      service.confirmCorrection(PROJECT_ID, "affiliate_deduction", "orig-ded-1", ACTOR_ID, {
+        confirmationActionId: "confirm-incomplete-pair",
+        confirmationPassword: "secret"
+      })
+    ).rejects.toThrow("没有待确认的施工企业付款更正，请刷新后核对");
+
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: PROJECT_ID,
+          factType: "affiliate_deduction",
+          entryKind: "reversal",
+          status: "pending_confirm"
+        })
+      })
+    );
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: PROJECT_ID,
+          factType: "affiliate_deduction",
+          entryKind: "correction",
+          status: "pending_confirm"
+        })
+      })
+    );
+  });
 });

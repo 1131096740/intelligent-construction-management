@@ -1318,6 +1318,11 @@ export class ProjectService {
         if (fact.factType === "unreconciled_receipt_difference") {
           throw new BadRequestException("待核对到账差额不能直接确认成收入或成本");
         }
+        if (fact.entryKind !== "original" && fact.entryKind !== "reclassification") {
+          throw new ConflictException(
+            "该记录属于施工企业资金更正/冲正成对单据，禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认"
+          );
+        }
         if (fact.status !== "pending_confirm") {
           throw new BadRequestException("当前上游资金事实状态不可确认");
         }
@@ -1388,6 +1393,11 @@ export class ProjectService {
       }
       if (fact.factType === "unreconciled_receipt_difference") {
         throw new BadRequestException("待核对到账差额不能直接确认成收入或成本");
+      }
+      if (fact.entryKind !== "original" && fact.entryKind !== "reclassification") {
+        throw new ConflictException(
+          "该记录属于施工企业资金更正/冲正成对单据，禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认"
+        );
       }
       if (fact.status !== "pending_confirm") {
         throw new BadRequestException("当前上游资金事实状态不可确认");

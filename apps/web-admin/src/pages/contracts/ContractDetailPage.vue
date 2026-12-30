@@ -2036,10 +2036,13 @@ const contractChangeVersionRows = computed(() => {
   const v2 = contractDetail.value?.v2Lifecycle;
   const isV2PendingArchiveConfirm =
     v2?.status === "ready" && v2.state === "pending_archive_confirm";
+  const latestActiveIndex = contractChangeVersions.value.findIndex(
+    (version) => version.status !== "abandoned"
+  );
   return contractChangeVersions.value.map((version, index) => {
     const effectiveStatus =
       isV2PendingArchiveConfirm &&
-      index === 0 &&
+      index === latestActiveIndex &&
       version.status === "seal_approved_pending_archive"
         ? "pending_archive_confirm"
         : version.status;
@@ -2055,11 +2058,17 @@ const contractChangeVersionRows = computed(() => {
   });
 });
 const pendingArchiveEffect = computed(() => {
-  const version = normalizedChangeVersions.value[0];
+  const latestVersion = normalizedChangeVersions.value[0];
+  const version =
+    latestVersion?.status === "abandoned"
+      ? normalizedChangeVersions.value.find((item) => item.status !== "abandoned")
+      : latestVersion;
   const canConfirm = contractDetail.value?.availableActions.some(
     (action) => action.key === "confirm_archive" && action.enabled
   );
-  return canConfirm && version?.archiveEffect?.status === "pending"
+  return canConfirm &&
+    version?.status === "pending_archive_confirm" &&
+    version?.archiveEffect?.status === "pending"
     ? { versionNo: version.versionNo, effect: version.archiveEffect }
     : null;
 });
@@ -2668,7 +2677,17 @@ function scrollToTabContent() {
 
 function archiveEffectText(version: NormalizedContractChangeVersion) {
   const effect = version.archiveEffect;
-  if (!effect) return "尚未产生归档替代效果";
+  if (!effect) {
+    if (version.status === "abandoned") {
+      return version.changeType === "change" || version.changeType === "supplement"
+        ? "该变更版本已放弃，未生效"
+        : "该版本已放弃，未生效";
+    }
+    if (version.status === "voided") {
+      return "该版本已作废";
+    }
+    return "尚未产生归档替代效果";
+  }
   const action = effect.status === "pending" ? "归档确认后将替代" : "已完成替代";
   return `${action}合同 v${effect.replacesVersionNo}；金额由 ¥${centsTextToYuanText(effect.beforeAmountCents)} 调整为 ¥${centsTextToYuanText(effect.afterAmountCents)}；历史结算和付款仍引用原版本`;
 }

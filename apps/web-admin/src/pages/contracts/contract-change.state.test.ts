@@ -168,16 +168,49 @@ describe("contract change UI state", () => {
     }, original])?.[0]?.approvalRouteLabel).toBe("合同变更");
   });
 
-  it("reads abandoned historical version facts without enabling change projections", () => {
+  it("reads abandoned original, historical, and change versions in detail history without enabling change projections", () => {
     const historical = {
       versionNo: 1, status: "abandoned", changeType: "historical_takeover",
       changeReason: null, changeDirection: null, changeAmountCents: null,
       amountCents: "20001", approvalRoute: ["chairman_or_general_manager"],
       approvalRouteLabel: "原合同", archiveEffect: null
     };
+    const abandonedOriginal = { ...historical, changeType: "original" };
+    const effectiveV1 = {
+      versionNo: 1, status: "effective", changeType: "original",
+      changeReason: null, changeDirection: null, changeAmountCents: null,
+      amountCents: "100000", approvalRoute: ["chairman_or_general_manager"],
+      approvalRouteLabel: "原合同", archiveEffect: null
+    };
+    const abandonedV2Change = {
+      versionNo: 2, status: "abandoned", changeType: "change",
+      changeReason: "放弃工程量调整", changeDirection: "increase", changeAmountCents: "20000",
+      amountCents: "120000", approvalRoute: [],
+      approvalRouteLabel: "历史路线未冻结", archiveEffect: null
+    };
+    const abandonedV2Supplement = {
+      ...abandonedV2Change,
+      changeType: "supplement"
+    };
 
     expect(normalizeContractChangeVersions([historical])).toEqual([historical]);
-    expect(normalizeContractChangeVersions([{ ...historical, changeType: "original" }])).toBeNull();
+    expect(normalizeContractChangeVersions([abandonedOriginal])).toEqual([abandonedOriginal]);
+    expect(normalizeContractChangeVersions([abandonedV2Change, effectiveV1])).toEqual([
+      abandonedV2Change,
+      effectiveV1
+    ]);
+    expect(normalizeContractChangeVersions([abandonedV2Supplement, effectiveV1])).toEqual([
+      abandonedV2Supplement,
+      effectiveV1
+    ]);
+    // Abandoned change version with non-null archiveEffect must still fail closed
+    expect(normalizeContractChangeVersions([{
+      ...abandonedV2Change,
+      archiveEffect: {
+        status: "pending", replacesVersionNo: 1, beforeAmountCents: "100000",
+        afterAmountCents: "120000", historyReferencesStable: true
+      }
+    }, effectiveV1])).toBeNull();
     expect(normalizeContractChangeVersions([{ ...historical, status: "internal_status" }])).toBeNull();
     expect(normalizeContractChangeVersions([{ ...historical, amountCents: "020001" }])).toBeNull();
     expect(normalizeContractChangeVersions([{ ...historical, amountCents: "9223372036854775808" }])).toBeNull();
