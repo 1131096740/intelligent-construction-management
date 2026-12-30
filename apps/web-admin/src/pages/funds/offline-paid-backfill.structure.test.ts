@@ -72,15 +72,18 @@ describe("线下已审批已付款补录（Issue #635）前端结构与规范守
     expect(expenseWorkbench).toContain("/线下已付补录/");
   });
 
-  it("注册完整线下补录新建、修改与详情路由且带明确岗位守卫", () => {
+  it("注册完整线下补录新建、修改与详情路由且带明确全局岗位守卫", () => {
     const children = webAdminRoutes.find(route => route.path === "/")?.children ?? [];
     const createRoute = children.find(route => route.path === "线下已付补录/新建");
     const editRoute = children.find(route => route.path === "线下已付补录/:id/修改");
     const detailRoute = children.find(route => route.path === "线下已付补录/:id");
 
-    expect(createRoute?.meta?.requiredRoleKeys).toEqual(["comprehensive_director", "finance_staff", "finance_director"]);
-    expect(editRoute?.meta?.requiredRoleKeys).toEqual(["comprehensive_director", "finance_staff", "finance_director"]);
-    expect(detailRoute?.meta?.requiredRoleKeys).toEqual(expect.arrayContaining([
+    expect(createRoute?.meta?.requiredRoleKeys).toBeUndefined();
+    expect(editRoute?.meta?.requiredRoleKeys).toBeUndefined();
+    expect(detailRoute?.meta?.requiredRoleKeys).toBeUndefined();
+    expect(createRoute?.meta?.requiredGlobalRoleKeys).toEqual(["comprehensive_director", "finance_staff", "finance_director"]);
+    expect(editRoute?.meta?.requiredGlobalRoleKeys).toEqual(["comprehensive_director", "finance_staff", "finance_director"]);
+    expect(detailRoute?.meta?.requiredGlobalRoleKeys).toEqual(expect.arrayContaining([
       "comprehensive_director",
       "finance_staff",
       "finance_accountant",

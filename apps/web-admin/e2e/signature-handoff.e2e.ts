@@ -3,10 +3,21 @@ import { expect, test } from "@playwright/test";
 test("桌面生成同源二维码并在手机端完成后刷新状态", async ({ page }) => {
   let statusReads = 0;
   await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
+    json: {
+      generatedAt: new Date().toISOString(),
+      visibleProjectCount: 1,
+      queues: { pending: [], blocked: [], started: [], drafts: [] },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+    }
+  }));
+  await page.route((url) => url.pathname === "/api/me/notifications", (route) => route.fulfill({
+    json: { unreadCount: 0, items: [] }
+  }));
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
-      user: { id: "employee-1", name: "测试员工", phone: "13800000001", mustChangePassword: false, roleKeys: ["employee"], globalRoleKeys: ["employee"] },
+      user: { id: "contract-staff-1", name: "测试合同员", phone: "13800000001", mustChangePassword: false, roleKeys: ["contract_staff"], globalRoleKeys: ["contract_staff"] },
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
   }));
@@ -54,10 +65,21 @@ test("资料库只在服务端授权后生成下载票据", async ({ page }) => 
     window.open = () => null;
   });
   await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
+    json: {
+      generatedAt: new Date().toISOString(),
+      visibleProjectCount: 1,
+      queues: { pending: [], blocked: [], started: [], drafts: [] },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+    }
+  }));
+  await page.route((url) => url.pathname === "/api/me/notifications", (route) => route.fulfill({
+    json: { unreadCount: 0, items: [] }
+  }));
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
-      user: { id: "employee-1", name: "测试员工", phone: "13800000001", mustChangePassword: false, roleKeys: ["employee"], globalRoleKeys: ["employee"] },
+      user: { id: "contract-staff-1", name: "测试合同员", phone: "13800000001", mustChangePassword: false, roleKeys: ["contract_staff"], globalRoleKeys: ["contract_staff"] },
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
   }));
@@ -119,5 +141,5 @@ test("资料库只在服务端授权后生成下载票据", async ({ page }) => 
   expect(downloadTicketRequests).toBe(0);
   await page.getByText("下载", { exact: true }).click();
   await expect.poll(() => downloadTicketRequests).toBe(1);
-  await expect(page.getByText("资料已下载，后台已记录下载审计。", { exact: true })).toBeVisible();
+  await expect(page.getByText("已申请资料下载，实际下载可在审计日志查看。", { exact: true })).toBeVisible();
 });

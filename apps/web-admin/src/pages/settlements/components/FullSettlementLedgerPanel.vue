@@ -4,17 +4,11 @@
     aria-label="全口径已确认结算台账"
   >
     <JgPageHeader title="结算台账">
-      <template #actions>
-        <JgBusinessRecordLink
-          :to="workbenchInProgressRoute"
-          appearance="button-outline"
-          size="medium"
-          :label="workbenchInProgressButtonLabel"
-          :new-tab="false"
-          data-testid="settlement-ledger-in-progress-link"
-        />
+      <template
+        v-if="canExportLedger"
+        #actions
+      >
         <t-button
-          v-if="canExportLedger"
           variant="outline"
           size="medium"
           :disabled="loading || Boolean(loadError)"
@@ -143,9 +137,12 @@
         keyword-placeholder="搜索结算编号、合同、项目或甲乙方"
         keyword-aria-label="搜索结算编号、合同、项目或甲乙方"
         :active-filter-count="activeAdvancedFilterCount"
+        :mobile-active-filter-count="activeMobileFilterCount"
         :has-active-filters="hasActiveFilters"
-        :show-search-button="true"
+        :show-search-button="!isCompact"
         :loading="loading"
+        :mobile-drawer="true"
+        :mobile-result-count="displayedRows.length"
         embedded
         @search="loadLedger"
         @reset="resetFilters"
@@ -421,69 +418,75 @@
       attach="body"
       header="已确认结算只读摘要"
       width="560px"
-      :cancel-btn="null"
-      confirm-btn="关闭"
-      @confirm="readonlySummaryVisible = false"
+      :footer="false"
+      destroy-on-close
     >
-      <t-descriptions
+      <dl
         v-if="readonlySummaryRow"
-        :column="2"
-        bordered
-        size="small"
+        class="readonly-summary-grid"
         data-testid="settlement-ledger-readonly-dialog"
       >
-        <t-descriptions-item label="签约关系">
-          {{ relationshipShortLabel(readonlySummaryRow.relationship) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="结算来源">
-          {{ sourceModeLabel(readonlySummaryRow.sourceMode, readonlySummaryRow.relationship) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="结算编号 / 期间">
-          {{ readonlySummaryRow.reference || "—" }}
-        </t-descriptions-item>
-        <t-descriptions-item label="状态">
-          {{ readonlySummaryRow.statusLabel || "已确认" }}
-        </t-descriptions-item>
-        <t-descriptions-item
-          label="合同 / 业务名称"
-          :span="2"
-        >
-          {{ readonlySummaryRow.name || "—" }}
-        </t-descriptions-item>
-        <t-descriptions-item label="所属项目">
-          {{ readonlySummaryRow.projectName || "—" }}
-        </t-descriptions-item>
-        <t-descriptions-item label="结算金额">
-          {{ formatRowAmount(readonlySummaryRow) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="甲方">
-          {{ readonlySummaryRow.signingParty || "—" }}
-        </t-descriptions-item>
-        <t-descriptions-item label="乙方">
-          {{ resolveCounterpartyName(readonlySummaryRow) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="确认 / 结算日期">
-          {{ formatBeijingDate(readonlySummaryRow.occurredAt) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="经办人">
-          {{ readonlySummaryRow.initiatorName || "—" }}
-        </t-descriptions-item>
-        <t-descriptions-item
-          label="口径说明"
-          :span="2"
-        >
-          {{ readonlySummaryRow.accountingEffect || "已确认生效的正式结算依据" }}
-        </t-descriptions-item>
-      </t-descriptions>
+        <div class="readonly-summary-item">
+          <dt>签约关系</dt>
+          <dd>{{ relationshipShortLabel(readonlySummaryRow.relationship) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>结算来源</dt>
+          <dd>{{ sourceModeLabel(readonlySummaryRow.sourceMode, readonlySummaryRow.relationship) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>结算编号 / 期间</dt>
+          <dd class="jg-mono-code">
+            {{ readonlySummaryRow.reference || "—" }}
+          </dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>状态</dt>
+          <dd>{{ readonlySummaryRow.statusLabel || "已确认" }}</dd>
+        </div>
+        <div class="readonly-summary-item readonly-summary-item--full">
+          <dt>合同 / 业务名称</dt>
+          <dd>{{ readonlySummaryRow.name || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>所属项目</dt>
+          <dd>{{ readonlySummaryRow.projectName || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>结算金额</dt>
+          <dd class="jg-money">
+            {{ formatRowAmount(readonlySummaryRow) }}
+          </dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>甲方</dt>
+          <dd>{{ readonlySummaryRow.signingParty || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>乙方</dt>
+          <dd>{{ resolveCounterpartyName(readonlySummaryRow) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>确认 / 结算日期</dt>
+          <dd>{{ formatBeijingDate(readonlySummaryRow.occurredAt) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>经办人</dt>
+          <dd>{{ readonlySummaryRow.initiatorName || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item readonly-summary-item--full">
+          <dt>口径说明</dt>
+          <dd>{{ readonlySummaryRow.accountingEffect || "已确认生效的正式结算依据" }}</dd>
+        </div>
+      </dl>
     </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import {
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   hasNavigationEntryAccess,
-  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   type ContractRelationship,
   type ContractRelationshipLedger,
   type ContractRelationshipLedgerRow
@@ -527,7 +530,7 @@ import JgPageHeader from "../../../components/JgPageHeader.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { centsTextToYuanText } from "../../../lib/money";
+import { formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
 import { canReadHistoricalContractTakeovers } from "../../business-readonly-access";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
@@ -546,11 +549,7 @@ const allActorRoleKeys = computed(() => [
   ...(auth.user?.globalRoleKeys ?? [])
 ]);
 
-const OPERATING_PROFILE_READ_ROLES = new Set<string>([
-  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
-  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  "contract_staff"
-]);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
 const SIGNED_SETTLEMENT_PAGE_ROLES = new Set<string>(["contract_staff", "contract_director"]);
 
 const canReadOperatingProfile = computed(() =>
@@ -583,6 +582,7 @@ const readonlySummaryVisible = ref(false);
 const readonlySummaryRow = ref<FullSettlementLedgerRow | null>(null);
 let projectProfileSeq = 0;
 let crossCountSeq = 0;
+let ledgerRequestSeq = 0;
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
@@ -653,12 +653,6 @@ const workbenchInProgressRoute = computed<RouteLocationRaw>(() => ({
   path: "/结算工作台",
   ...(filters.projectId ? { query: { projectId: filters.projectId } } : {})
 }));
-
-const workbenchInProgressButtonLabel = computed(() =>
-  crossCounts.value
-    ? `查看办理中（${crossCounts.value.inProgressTotal} 笔）→`
-    : "查看办理中 →"
-);
 
 const categoryOptions = computed(() => {
   const options: Array<{ label: string; value: "" | ContractRelationship }> = [
@@ -904,14 +898,21 @@ const activeAdvancedFilterCount = computed(() =>
   [filters.companyEntityId, filters.asOf, filters.dateFrom, filters.dateTo, filters.sort].filter(Boolean).length
 );
 
-const hasActiveFilters = computed(() =>
-  Boolean(
-    filters.keyword.trim() ||
-    filters.relationship ||
-    filters.sourceMode ||
-    filters.projectId ||
-    activeAdvancedFilterCount.value > 0
-  )
+const activeMobileFilterCount = computed(() =>
+  [
+    filters.relationship,
+    filters.sourceMode,
+    filters.projectId,
+    filters.companyEntityId,
+    filters.asOf,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.sort
+  ].filter(Boolean).length
+);
+
+const hasActiveFilters = computed(
+  () => activeMobileFilterCount.value > 0 || Boolean(filters.keyword.trim())
 );
 
 function mobileRowSubtitle(row: FullSettlementLedgerRow): string {
@@ -996,8 +997,8 @@ const subtotalCards = computed(() => {
   return visibleSpecs.map((spec) => {
     const stat = byRel.get(spec.key);
     const amountText = stat?.knownAmountYuan
-      ? `¥${stat.knownAmountYuan}`
-      : `¥${centsTextToYuanText(stat?.knownAmountCents ?? "0")}`;
+      ? formatYuanDisplay(stat.knownAmountYuan, { mode: "summary" })
+      : formatCentsDisplay(stat?.knownAmountCents ?? "0");
     const scopeStart = spec.title.indexOf("（");
     const titleMain = scopeStart > 0 ? spec.title.slice(0, scopeStart) : spec.title;
     const titleScope = scopeStart > 0 ? spec.title.slice(scopeStart) : "";
@@ -1044,9 +1045,9 @@ function sourceModeTheme(mode?: string): TagTone {
 }
 
 function formatRowAmount(row: ContractRelationshipLedgerRow): string {
-  if (row.amountYuan) return `¥${row.amountYuan}`;
+  if (row.amountYuan) return formatYuanDisplay(row.amountYuan, { mode: "summary" });
   if (row.amountCents === null) return "待确定";
-  return `¥${centsTextToYuanText(row.amountCents)}`;
+  return formatCentsDisplay(row.amountCents);
 }
 
 function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
@@ -1172,6 +1173,7 @@ function rowDetailTarget(row: ContractRelationshipLedgerRow): string | null {
 }
 
 async function loadLedger() {
+  const reqSeq = ++ledgerRequestSeq;
   loading.value = true;
   loadError.value = "";
   const effectiveSort = filters.sort || toBackendSort(tablePrefs.sort.value);
@@ -1187,7 +1189,7 @@ async function loadLedger() {
   };
   appliedFilters.value = querySnapshot;
   try {
-    ledger.value = await fetchContractRelationshipLedger({
+    const nextLedger = await fetchContractRelationshipLedger({
       section: "settlements",
       ...(querySnapshot.projectId ? { projectId: querySnapshot.projectId } : {}),
       ...(querySnapshot.sourceMode ? { sourceMode: querySnapshot.sourceMode } : {}),
@@ -1198,10 +1200,15 @@ async function loadLedger() {
       ...(querySnapshot.dateTo ? { dateTo: querySnapshot.dateTo } : {}),
       ...(querySnapshot.sort ? { sort: querySnapshot.sort } : {})
     });
+    if (reqSeq !== ledgerRequestSeq) return;
+    ledger.value = nextLedger;
   } catch (failure) {
+    if (reqSeq !== ledgerRequestSeq) return;
     loadError.value = formatUnknownApiError(failure, "读取全口径结算台账失败，请稍后重试");
   } finally {
-    loading.value = false;
+    if (reqSeq === ledgerRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -1331,14 +1338,8 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 767px) {
-  .full-settlement-ledger__subtotals,
-  .full-settlement-ledger__subtotals--two {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .subtotal-card {
+  width: 100%;
   height: auto;
   padding: var(--jg-space-md);
   text-align: left;
@@ -1459,7 +1460,69 @@ onMounted(() => {
   width: auto;
 }
 
+.readonly-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+}
+
+.readonly-summary-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.readonly-summary-item--full {
+  grid-column: 1 / -1;
+}
+
+.readonly-summary-item dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.readonly-summary-item dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
 @media (max-width: 767px) {
+  .full-settlement-ledger__subtotals,
+  .full-settlement-ledger__subtotals--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-xs);
+  }
+
+  .subtotal-card {
+    padding: var(--jg-space-sm) var(--jg-space-sm-plus);
+  }
+
+  .subtotal-card__scope {
+    display: block;
+    font-size: var(--jg-font-size-mini);
+    color: var(--jg-color-text-tertiary);
+    white-space: normal;
+  }
+
+  .subtotal-card__note:not(.subtotal-card__note--unknown),
+  .subtotal-card__tag {
+    display: none;
+  }
+
+  .subtotal-card__note--unknown {
+    display: block;
+    color: var(--jg-color-warning);
+  }
+
+  .subtotal-card__value {
+    font-size: var(--jg-font-size-body);
+  }
+
+  .readonly-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .filter-field,
   .filter-field--select {
     flex: 1 1 100%;

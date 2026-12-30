@@ -7,7 +7,7 @@
     "legacyTokenAlias": 0,
     "directTdVar": 4,
     "nonstandardBreakpoints": 0,
-    "unsafeCurrencyConcat": 55,
+    "unsafeCurrencyConcat": 51,
     "hardcodedFontWeight": 36,
     "hardcodedLineHeight": 23,
     "deprecatedWordBreak": 10,
@@ -114,7 +114,6 @@
       "src/pages/projects/components/ProjectContractsTabPanel.vue": 2,
       "src/pages/projects/components/UpwardRemittanceFundLinkagePanel.vue": 2,
       "src/pages/search/global-search.config.ts": 2,
-      "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 4,
       "src/pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue": 1,
       "src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue": 7,
       "src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue": 1

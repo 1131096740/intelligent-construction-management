@@ -503,9 +503,9 @@
 <script setup lang="ts">
 import {
   canPerform,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   hasNavigationEntryAccess,
   type ContractRelationship,
-  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   PROJECT_OVERVIEW_READ_ROLE_KEYS,
   type ContractRelationshipLedger
 } from "@jiangkong/shared-domain";
@@ -568,11 +568,7 @@ const allActorRoleKeys = computed(() => [
   ...(auth.user?.globalRoleKeys ?? [])
 ]);
 
-const OPERATING_PROFILE_READ_ROLES = new Set<string>([
-  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
-  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  "contract_staff"
-]);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
 const AFFILIATE_SIGNED_RECORD_READ_ROLES = new Set<string>([
   ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
   "contract_staff"
@@ -616,6 +612,27 @@ const readonlySummaryVisible = ref(false);
 const readonlySummaryRow = ref<FullContractLedgerRow | null>(null);
 let projectProfileSeq = 0;
 let crossCountSeq = 0;
+let ledgerRequestSeq = 0;
+
+const appliedFilters = ref<{
+  sourceMode: "" | RelationshipLedgerSourceMode;
+  projectId: string;
+  companyEntityId: string;
+  asOf: string;
+  keyword: string;
+  dateFrom: string;
+  dateTo: string;
+  sort: string;
+}>({
+  sourceMode: "",
+  projectId: "",
+  companyEntityId: "",
+  asOf: "",
+  keyword: "",
+  dateFrom: "",
+  dateTo: "",
+  sort: "createdAt:desc"
+});
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
@@ -1133,24 +1150,37 @@ function rowDetailTarget(row: FullContractLedgerRow): string | null {
 }
 
 async function loadLedger() {
+  const reqSeq = ++ledgerRequestSeq;
   loading.value = true;
   loadError.value = "";
+  const querySnapshot = {
+    sourceMode: filters.sourceMode,
+    projectId: filters.projectId,
+    companyEntityId: filters.companyEntityId,
+    asOf: filters.asOf,
+    keyword: filters.keyword.trim(),
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
+    sort: filters.sort || "createdAt:desc"
+  };
+  appliedFilters.value = querySnapshot;
   try {
-    const activeSort = filters.sort || "createdAt:desc";
-    ledger.value = await fetchContractRelationshipLedger({
+    const nextLedger = await fetchContractRelationshipLedger({
       section: "contracts",
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
-      ...(filters.asOf ? { asOf: filters.asOf } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      sort: activeSort
+      ...(querySnapshot.projectId ? { projectId: querySnapshot.projectId } : {}),
+      ...(querySnapshot.sourceMode ? { sourceMode: querySnapshot.sourceMode } : {}),
+      ...(querySnapshot.companyEntityId ? { companyEntityId: querySnapshot.companyEntityId } : {}),
+      ...(querySnapshot.asOf ? { asOf: querySnapshot.asOf } : {}),
+      ...(querySnapshot.keyword ? { keyword: querySnapshot.keyword } : {}),
+      ...(querySnapshot.dateFrom ? { dateFrom: querySnapshot.dateFrom } : {}),
+      ...(querySnapshot.dateTo ? { dateTo: querySnapshot.dateTo } : {}),
+      sort: querySnapshot.sort
     });
+    if (reqSeq !== ledgerRequestSeq) return;
+    ledger.value = nextLedger;
     const missingOwnerProjectIds = Array.from(
       new Set(
-        (ledger.value?.rows ?? [])
+        (nextLedger?.rows ?? [])
           .filter((row) => row.relationship === "owner" && resolveCounterpartyName(row) === "—" && Boolean(row.projectId))
           .map((row) => row.projectId)
       )
@@ -1170,6 +1200,7 @@ async function loadLedger() {
             return [projectId, name] as const;
           })
         );
+        if (reqSeq !== ledgerRequestSeq) return;
         const nextMap = { ...projectContractorNameByProjectId.value };
         for (const entry of profiles) {
           if (entry.status === "fulfilled" && entry.value[1]) {
@@ -1180,27 +1211,30 @@ async function loadLedger() {
       }
     }
   } catch (failure) {
+    if (reqSeq !== ledgerRequestSeq) return;
     loadError.value = formatUnknownApiError(failure, "读取全口径合同总台账失败，请稍后重试");
   } finally {
-    loading.value = false;
+    if (reqSeq === ledgerRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function exportFilteredLedger() {
   exporting.value = true;
+  const query = appliedFilters.value;
   try {
-    const activeSort = filters.sort || "createdAt:desc";
     const blob = await exportContractRelationshipLedger({
       section: "contracts",
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
-      ...(filters.asOf ? { asOf: filters.asOf } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      sort: activeSort
+      ...(query.sourceMode ? { sourceMode: query.sourceMode } : {}),
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.companyEntityId ? { companyEntityId: query.companyEntityId } : {}),
+      ...(query.asOf ? { asOf: query.asOf } : {}),
+      ...(query.keyword ? { keyword: query.keyword } : {}),
+      ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
+      ...(query.dateTo ? { dateTo: query.dateTo } : {}),
+      sort: query.sort || "createdAt:desc"
     });
     saveBlob(blob, "全口径合同总台账.xlsx");
     toastSuccess("全口径合同总台账已按当前筛选导出，内容仅包含当前账号可见范围。");

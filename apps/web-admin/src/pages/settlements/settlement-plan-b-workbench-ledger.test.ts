@@ -381,13 +381,13 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
       "已结束/已作废"
     ]);
 
-    // Stage pills omit 旧流程在办 when legacy_in_progress === 0
+    // Stage pills cover in-progress stages only (without duplicating returned_for_revision tab) and omit 旧流程在办 when 0
     expect(vm.stageSummaryPills.value.map((p) => p.key)).toEqual([
       "pending_review",
-      "pending_confirm",
-      "returned_for_revision"
+      "pending_confirm"
     ]);
     expect(vm.stageSummaryPills.value.map((p) => p.label)).not.toContain("待归档");
+    expect(vm.stageSummaryPills.value.map((p) => p.label)).not.toContain("退回待修改");
 
     // Clicking pending_review pill filters stage=pending_review
     vm.handleStagePillClick("pending_review");
@@ -396,8 +396,8 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
       expect.objectContaining({ view: "in_progress", stage: "pending_review" })
     );
 
-    // Clicking returned_for_revision pill switches tab and forces returnReason visible
-    vm.handleStagePillClick("returned_for_revision");
+    // Switching to returned_for_revision tab forces returnReason visible
+    vm.activeTab.value = "returned_for_revision";
     await flush();
     expect(vm.activeTab.value).toBe("returned_for_revision");
     const returnCol = vm.activeUnifiedColumns.value.find((c) => c.key === "returnReason");
@@ -600,10 +600,11 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
       notice: ""
     } satisfies ContractRelationshipLedger);
 
-    // 1. SSR check for pure read-only header & zero 新建/发起付款 buttons
+    // 1. SSR check for pure read-only header (no duplicate 查看办理中 button, keeps bottom cross-link) & zero 新建/发起付款 buttons
     const ledgerHtml = await renderSsr(SignedSettlementLedgerPage, {}, ["contract_director"], ["contract_director"]);
     expect(ledgerHtml).toContain("结算台账");
-    expect(ledgerHtml).toContain("查看办理中");
+    expect(ledgerHtml).not.toContain("settlement-ledger-in-progress-link");
+    expect(ledgerHtml).toContain("前往结算工作台跟进 →");
     expect(ledgerHtml).toContain("导出当前筛选");
     expect(ledgerHtml).not.toContain("已签结算登记");
     expect(ledgerHtml).not.toContain("发起付款");
@@ -618,6 +619,7 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
       categoryOptions: { value: Array<{ value: string }> };
       inProgressTotalDisplay: { value: number };
       effectiveTotalDisplay: { value: number };
+      formatRowAmount: (row: ContractRelationshipLedgerRow) => string;
       rowDetailTarget: (row: ContractRelationshipLedgerRow) => string | null;
       toggleUnclassifiedFilter: () => void;
       loadLedger: () => Promise<void>;
@@ -626,6 +628,12 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
 
     await vm.loadLedger();
     await flush();
+
+    // P2-1: Unified negative & high-precision currency formatting (sign before ¥ + thousand separators)
+    expect(vm.formatRowAmount(makeLedgerRow({ amountYuan: "-25.5001", amountCents: null }))).toBe("-¥25.5001");
+    expect(vm.formatRowAmount(makeLedgerRow({ amountYuan: "1234567890123456.7890", amountCents: null }))).toBe(
+      "¥1,234,567,890,123,456.7890"
+    );
 
     // 4 card counts (1+1+0+1=3) + unclassifiedCount (1) === total rows (4)
     const cardTotal = vm.subtotalCards.value.reduce((acc, card) => acc + card.count, 0);

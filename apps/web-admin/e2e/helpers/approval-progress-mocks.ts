@@ -3,7 +3,7 @@ import type { ApprovalProgress } from "../../src/api/approval-progress.api";
 
 export async function mockApprovalProgress(
   page: Page,
-  businesses: Array<{ businessType: string; businessId: string; pending?: boolean }>
+  businesses: Array<{ businessType: string; businessId: string; pending?: boolean; canHandle?: boolean }>
 ) {
   await page.route(/\/api\/approval-progress(?:\?|$)/u, async (route) => {
     const request = route.request();
@@ -24,14 +24,14 @@ export async function mockApprovalProgress(
       businessCode: business.businessId,
       projectName: "E2E 项目",
       applicant: { id: "progress-applicant", name: "E2E 发起人" },
-      status: business.pending ? "pending" : "approved",
+      status: business.pending ? (business.canHandle ? "in_progress" : "pending") : "approved",
       createdAt: "2026-07-31T07:00:00.000Z",
       currentNodeIndex: 0,
       currentNodeName: business.pending ? "审批节点" : "流程已结束",
       nodes: [{ name: "审批节点", mode: "或签", status: business.pending ? "处理中" : "已通过", participants: [reviewer], pending: business.pending ? [reviewer] : [], legacyRoster: false }],
       pendingRecipients: business.pending ? [reviewer] : [],
       viewerOnly: false,
-      canHandle: false,
+      canHandle: Boolean(business.canHandle),
       reminderToken: "a".repeat(64),
       canRemind: false,
       reminderUnavailableReason: business.pending ? "本场景不发送短信" : "流程已结束",

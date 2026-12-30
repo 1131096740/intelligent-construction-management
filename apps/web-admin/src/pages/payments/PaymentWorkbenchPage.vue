@@ -68,7 +68,7 @@
       <header class="section-heading">
         <div>
           <h2 id="create-payment-title">
-            {{ editingPayment ? `编辑付款申请草稿（${editingPayment.code}）` : "新建付款申请" }}
+            {{ editingPayment ? `编辑付款申请草稿（${editingPayment.code}）` : "付款依据与申请信息" }}
           </h2>
           <p>
             {{
@@ -107,7 +107,7 @@
             placeholder="请选择项目（可输入编号或名称搜索）"
             :options="projectSelectOptions"
             :loading="loadingProjects"
-            :disabled="loadingProjects || projectSelectOptions.length === 0"
+            :disabled="loadingProjects || loadingContracts || projectSelectOptions.length === 0"
             @change="loadPaymentContracts"
           />
 
@@ -1931,6 +1931,8 @@ async function loadProjects() {
   }
 }
 
+let paymentContractsSeq = 0;
+
 async function loadPaymentContracts(bypassConfirmOrEvent?: unknown) {
   const bypassConfirm = bypassConfirmOrEvent === true;
   if (
@@ -1944,18 +1946,24 @@ async function loadPaymentContracts(bypassConfirmOrEvent?: unknown) {
     bindingSwitchDialogVisible.value = true;
     return;
   }
+  const reqSeq = ++paymentContractsSeq;
   contracts.value = [];
   contractsLoadError.value = false;
   createForm.contractOptionValue = "";
   clearContractSelectionState(true);
-  if (!createForm.projectId) return;
+  const targetProjectId = createForm.projectId;
+  if (!targetProjectId) {
+    loadingContracts.value = false;
+    return;
+  }
   loadingContracts.value = true;
   message.value = "";
   try {
     const [paymentContracts, capability] = await Promise.all([
-      fetchPaymentContractOptions(createForm.projectId),
-      fetchPaymentCreateCapability(createForm.projectId)
+      fetchPaymentContractOptions(targetProjectId),
+      fetchPaymentCreateCapability(targetProjectId)
     ]);
+    if (reqSeq !== paymentContractsSeq || createForm.projectId !== targetProjectId) return;
     contracts.value = paymentContracts;
     paymentEntryDefinition.value = capability.businessEntry;
     const requestedContract = pendingPreselectContract.value;
@@ -1973,13 +1981,16 @@ async function loadPaymentContracts(bypassConfirmOrEvent?: unknown) {
       }
     }
   } catch (error) {
+    if (reqSeq !== paymentContractsSeq) return;
     contractsLoadError.value = true;
     const reason = formatUnknownApiError(error, "未知错误");
     messageErrorSource.value = "contracts";
     message.value = `未能加载项目合同：${reason}。请确认项目权限后重试。`;
     messageState.value = "error";
   } finally {
-    loadingContracts.value = false;
+    if (reqSeq === paymentContractsSeq) {
+      loadingContracts.value = false;
+    }
   }
 }
 

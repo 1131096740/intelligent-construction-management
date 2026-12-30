@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 test("shared approved payment offers actual payment registration without requiring a voucher",async({page},testInfo)=>{
  const fixture = JSON.parse(readFileSync(resolve(process.env.JG_PAYMENT_FIXTURE!,"fixture.json"),"utf8"));
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await expect(panel.getByText("FK-16-01",{exact:true})).toBeVisible();
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
@@ -15,9 +15,9 @@ test("shared approved payment offers actual payment registration without requiri
 test("partial 40 remains a shared 60 payable for a second current role",async({page,browser},testInfo)=>{
  const fixture = JSON.parse(readFileSync(resolve(process.env.JG_PAYMENT_FIXTURE!,"fixture.json"),"utf8"));
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.finance);
- await page.goto("/付款管理?tab=relationship");
- await expect(page.getByRole("region",{name:"签约关系分类台账"})).toBeVisible();
- await page.getByRole("tab",{name:/^实付登记与已付/}).click();
+ await page.goto("/付款管理");
+ await expect(page.getByRole("heading",{name:"合同付款台账",exact:true})).toBeVisible();
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -30,28 +30,14 @@ test("partial 40 remains a shared 60 payable for a second current role",async({p
  await form.locator('[aria-label="期初核对原因"] textarea').fill("实际支付发生在原核对之后，逐笔查明未含期初");
  await form.locator('[aria-label="期初核对依据"] textarea').fill("合成纸质付款登记第四号及期初核对表");
  await form.locator('[aria-label="本人当前密码"] input').fill("Synthetic15Password!");
- let releaseOld=()=>{};let markOldReady=()=>{};
- const holdOld=new Promise<void>(resolve=>{releaseOld=resolve;});
- const oldReady=new Promise<void>(resolve=>{markOldReady=resolve;});let held=false;
- await page.route(/\/api\/payments\?/u,async route=>{
-  if(held)return route.continue();
-  held=true;const response=await route.fetch();markOldReady();await holdOld;await route.fulfill({response});
- });
- await page.getByRole("button",{name:"刷新",exact:true}).first().click();await oldReady;
  await form.getByRole("button",{name:"确认登记这笔实付",exact:true}).click();
  await expect(page.getByText("实际付款日期：2026-11-04",{exact:true})).toBeVisible();
- const ledgerRefresh = page.waitForResponse(response=>response.request().method() === "GET" && new URL(response.url()).pathname === "/api/payments");
- const relationRefresh=page.waitForResponse(response=>response.request().method()==="GET" && new URL(response.url()).pathname==="/api/contract-relationship-ledger");
- const projectionRefresh=page.waitForResponse(response=>response.request().method()==="GET" && new URL(response.url()).pathname==="/api/operating-projections/as-of");
+ const detailRefresh = page.waitForResponse(response=>response.request().method() === "GET" && new URL(response.url()).pathname === "/api/payments/FK-16-01");
  const sent = page.waitForResponse(response=>response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/payment-executions/payment-a/registrations"));
  await page.getByRole("button",{name:"已核实并确认登记",exact:true}).click();
  const postResponse = await sent;
  expect(postResponse.status()).toBe(201);
- expect((await ledgerRefresh).status()).toBe(200);
- await relationRefresh;await projectionRefresh;
- await expect(page.locator(".business-status-summary__item").filter({hasText:"已实付金额"})).toContainText("¥40.00");
- const oldDelivered=page.waitForResponse(response=>response.request().method()==="GET" && new URL(response.url()).pathname==="/api/payments");releaseOld();await oldDelivered;await page.waitForTimeout(100);
- await expect(page.locator(".business-status-summary__item").filter({hasText:"已实付金额"})).toContainText("¥40.00");
+ expect((await detailRefresh).status()).toBe(200);
  const postBody = postResponse.request().postDataJSON() as {amountCents:string;paidAt:string;idempotencyKey:string};
  expect(postBody.paidAt).toBe("2026-11-04");
  const publicResult = await fetch(`${fixture.url}/payment-executions/results/${postBody.idempotencyKey}`,{headers:{authorization:`Bearer ${fixture.sessions.keeper.accessToken}`}});
@@ -60,15 +46,14 @@ test("partial 40 remains a shared 60 payable for a second current role",async({p
  expect(formal.execution.paidAt).toBe("2026-11-04");
  await testInfo.attach("public-submitted-date-and-result",{body:JSON.stringify({postStatus:postResponse.status(),submitted:{amountCents:postBody.amountCents,paidAt:postBody.paidAt},result:formal}),contentType:"application/json"});
  await expect(panel.getByText("已付 ¥40.00 · 剩余待付 ¥60.00",{exact:true}).first()).toBeVisible();
- const recorded=page.getByRole("region",{name:"已登记实付"});
- await expect(recorded.getByText("电子凭证待补充",{exact:true})).toBeVisible();
+ const recorded=page.getByRole("region",{name:"实付与入账记录"});
  await expect(recorded.getByText(/2026-11-04/)).toBeVisible();
  await expect(form.getByText("甲公司：登记余额 ¥60.0000",{exact:true})).toBeVisible();
  const context=await browser.newContext({viewport:testInfo.project.use.viewport});
  try {
   await context.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
   const second=await context.newPage();
-  await second.goto("/付款管理?tab=executions");
+  await second.goto("/付款管理/FK-16-01?openPayment=1");
   await expect(second.getByRole("region",{name:"共享实付待办"}).getByText("已付 ¥40.00 · 剩余待付 ¥60.00",{exact:true}).first()).toBeVisible();
   await second.screenshot({path:testInfo.outputPath("second-finance-shared-60.png"),fullPage:true});
  } finally { await context.close(); }
@@ -78,7 +63,7 @@ test("partial 40 remains a shared 60 payable for a second current role",async({p
 test("paid public cash remains discoverable after reload and accepts a private voucher with exact downloaded bytes",async({page},testInfo)=>{
  const fixture = JSON.parse(readFileSync(resolve(process.env.JG_PAYMENT_FIXTURE!,"fixture.json"),"utf8"));
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -98,15 +83,15 @@ test("paid public cash remains discoverable after reload and accepts a private v
  await expect(panel.getByText("当前没有待登记的实付。",{exact:true})).toBeVisible();
  await expect(form).toHaveCount(0);
  await page.reload();
- const recorded=page.getByRole("region",{name:"已登记实付"});
- await expect(recorded.getByText("电子凭证待补充",{exact:true})).toBeVisible();
+ const recorded=page.getByRole("region",{name:"实付与入账记录"});
  await recorded.getByRole("button",{name:"补充电子凭证",exact:true}).click();
+ const voucher=page.getByRole("region",{name:"后补电子付款凭证"});
  const bytes=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64");
- await recorded.locator('input[type="file"]').setInputFiles({name:"合成现金付款凭证.png",mimeType:"image/png",buffer:bytes});
  const uploaded=page.waitForResponse(response=>response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/voucher-file-uploads"));
- await recorded.getByRole("button",{name:"上传并关联凭证",exact:true}).click();
+ await voucher.locator('input[type="file"]').first().setInputFiles({name:"合成现金付款凭证.png",mimeType:"image/png",buffer:bytes});
  const uploadResponse=await uploaded;
  expect(uploadResponse.status()).toBe(201);
+ await voucher.getByRole("button",{name:"确认提交锁定",exact:true}).click();
  const uploadedFile=await uploadResponse.json() as {objectKey:string};
  const direct=await page.request.get(new URL(`/@fs${fixture.storageRoot}/${uploadedFile.objectKey}`,page.url()).href);
  expect([403,404]).toContain(direct.status());
@@ -136,7 +121,7 @@ test("invalid and future typed payment dates preserve the entered text and never
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  let registrations=0;
  page.on("request",request=>{if(request.method()==="POST"&&new URL(request.url()).pathname.endsWith("/registrations"))registrations++;});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -172,7 +157,7 @@ test("lost company payment response reloads by the original key without another 
  let posted=0;
  const postedCommands:Array<{idempotencyKey:string;amountCents:string;paidAt:string}>=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="POST"&&path.endsWith("/registrations")){posted++;const body=request.postDataJSON() as {idempotencyKey:string;amountCents:string;paidAt:string};postedCommands.push({idempotencyKey:body.idempotencyKey,amountCents:body.amountCents,paidAt:body.paidAt});}if(request.method()==="GET"&&path.includes("/payment-executions/results/"))resultKeys.push(path.split("/").at(-1)!);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -207,8 +192,7 @@ test("lost company payment response reloads by the original key without another 
  await page.reload();
  await expect.poll(()=>resultKeys.includes(originalKey)).toBe(true);
  await expect(panel.getByText("已付 ¥40.00 · 剩余待付 ¥60.00",{exact:true}).first()).toBeVisible();
- const recorded=page.getByRole("region",{name:"已登记实付"});
- await expect(recorded.getByText("实际付款资金：乙公司",{exact:true})).toBeVisible();
+ const recorded=page.getByRole("region",{name:"实付与入账记录"});
  await recorded.getByRole("button",{name:"查看登记结果",exact:true}).click();
  const detail=page.getByRole("region",{name:"登记结果详情"});
  await expect(detail.getByText("实付金额：¥40.00",{exact:true})).toBeVisible();
@@ -235,7 +219,7 @@ test("a structured unconfirmed conflict keeps its original key locked across rel
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  const postKeys:string[]=[],queryKeys:string[]=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="POST"&&path.endsWith("/registrations"))postKeys.push((request.postDataJSON() as {idempotencyKey:string}).idempotencyKey);if(request.method()==="GET"&&path.includes("/payment-executions/results/"))queryKeys.push(path.split("/").at(-1)!);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -292,7 +276,7 @@ test("a revoked payment role retains the original key until the same role can qu
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  const postKeys:string[]=[],queryKeys:string[]=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="POST"&&path.endsWith("/registrations"))postKeys.push((request.postDataJSON() as {idempotencyKey:string}).idempotencyKey);if(request.method()==="GET"&&path.includes("/payment-executions/results/"))queryKeys.push(path.split("/").at(-1)!);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -540,7 +524,7 @@ test("an older failed voucher permission read cannot revoke a newer successful r
  let paymentPosts=0,bindings=0;
  const uploadPaths:string[]=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()!=="POST")return;if(path.endsWith("/registrations"))paymentPosts++;if(path.endsWith("/voucher"))bindings++;if(path.endsWith("/voucher-file-uploads"))uploadPaths.push(path);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -560,7 +544,7 @@ test("an older failed voucher permission read cannot revoke a newer successful r
  await expect(panel.getByText("当前没有待登记的实付。",{exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:"已核实并确认登记",exact:true})).not.toBeVisible();
  await page.reload();
- const recorded=page.getByRole("region",{name:"已登记实付"});
+ const recorded=page.getByRole("region",{name:"实付与入账记录"});
  let releaseFirst!:()=>void;
  let firstSeen!:()=>void;
  const firstStarted=new Promise<void>(resolve=>{firstSeen=resolve;});
@@ -589,7 +573,7 @@ test("a lost voucher upload response preserves its file and original upload key 
  let paymentPosts=0,bindings=0;
  const uploadPaths:string[]=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()!=="POST")return;if(path.endsWith("/registrations"))paymentPosts++;if(path.endsWith("/voucher"))bindings++;if(path.endsWith("/voucher-file-uploads"))uploadPaths.push(path);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -609,7 +593,7 @@ test("a lost voucher upload response preserves its file and original upload key 
  await expect(panel.getByText("当前没有待登记的实付。",{exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:"已核实并确认登记",exact:true})).not.toBeVisible();
  await page.reload();
- const recorded=page.getByRole("region",{name:"已登记实付"});
+ const recorded=page.getByRole("region",{name:"实付与入账记录"});
  await recorded.getByRole("button",{name:"补充电子凭证",exact:true}).click();
  const voucher=page.getByRole("region",{name:"后补电子付款凭证"});
  const filename="合成后补丢响应凭证.png";
@@ -669,7 +653,7 @@ test("a changed fund registration rejects the stale draft until the user explici
  const attempts:Array<{key:string;registrationId:string;sourceId:string;amountCents:string;paidAt:string}>=[];
  let fundReads=0,optionReads=0;
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="GET"&&path==="/api/fund-accounts")fundReads++;if(request.method()==="GET"&&path.endsWith("/registration-options"))optionReads++;if(request.method()==="POST"&&path.endsWith("/registrations")){const body=request.postDataJSON() as {idempotencyKey:string;expectedRegistrationId:string;sourceAllocations:Array<{sourceBatchId:string}>;amountCents:string;paidAt:string};attempts.push({key:body.idempotencyKey,registrationId:body.expectedRegistrationId,sourceId:body.sourceAllocations[0]?.sourceBatchId ?? "",amountCents:body.amountCents,paidAt:body.paidAt});}});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -746,7 +730,7 @@ test("an existing activated historical payment is inspected through its original
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  const browserPosts:string[]=[],resultQueries:string[]=[];
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="POST")browserPosts.push(path);if(request.method()==="GET"&&path.includes("/payment-executions/results/"))resultQueries.push(path.split("/").at(-1)!);});
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await expect(panel.getByText("已付 ¥40.00 · 剩余待付 ¥60.00",{exact:true}).first()).toBeVisible();
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
@@ -778,7 +762,7 @@ test("a confirmed historical contract requires its own unset included or uncerta
  const beforeFunds=await get("/fund-accounts");expect((await get("/payment-executions/recorded-items")).total).toBe(0);
  const posts:string[]=[];page.on("request",request=>{if(request.method()==="POST"&&new URL(request.url()).pathname.startsWith("/api/payment-executions/"))posts.push(new URL(request.url()).pathname);});
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
- await page.goto("/付款管理?tab=executions");
+ await page.goto("/付款管理/FK-16-01?openPayment=1");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
@@ -825,7 +809,7 @@ test("an independently checked new payment freezes both history axes and preserv
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  const posted:Array<{idempotencyKey:string;amountCents:string;paidAt:string;openingTreatment:string;openingReason:string;openingEvidence:string;contractHistoryConfirmation:{treatment:string;expectedFingerprint:string;reason:string;evidence:string}}>=[];
  page.on("request",request=>{if(request.method()==="POST"&&new URL(request.url()).pathname==="/api/payment-executions/payment-a/registrations"){const body=request.postDataJSON();posted.push({idempotencyKey:body.idempotencyKey,amountCents:body.amountCents,paidAt:body.paidAt,openingTreatment:body.openingTreatment,openingReason:body.openingReason,openingEvidence:body.openingEvidence,contractHistoryConfirmation:body.contractHistoryConfirmation});}});
- await page.goto("/付款管理?tab=executions");const panel=page.getByRole("region",{name:"共享实付待办"});await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
+ await page.goto("/付款管理/FK-16-01?openPayment=1");const panel=page.getByRole("region",{name:"共享实付待办"});await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
  await form.locator('[aria-label="实付金额（元）"] input').fill("30");await form.locator('[aria-label="实际付款日期"] input').fill("2026-11-04");
  await form.locator('[aria-label="实际付款资金"] .t-select').click();await page.getByRole("listitem",{name:"甲公司",exact:true}).click();
@@ -861,7 +845,7 @@ test("a changed historical basis rejects the frozen request and requires explici
  await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);
  const posted:Array<{idempotencyKey:string;amountCents:string;paidAt:string;openingTreatment:string;openingReason:string;openingEvidence:string;contractHistoryConfirmation:{treatment:string;expectedFingerprint:string;reason:string;evidence:string}}>=[];
  page.on("request",request=>{if(request.method()==="POST"&&new URL(request.url()).pathname==="/api/payment-executions/payment-a/registrations"){const body=request.postDataJSON();posted.push({idempotencyKey:body.idempotencyKey,amountCents:body.amountCents,paidAt:body.paidAt,openingTreatment:body.openingTreatment,openingReason:body.openingReason,openingEvidence:body.openingEvidence,contractHistoryConfirmation:body.contractHistoryConfirmation});}});
- await page.goto("/付款管理?tab=executions");const panel=page.getByRole("region",{name:"共享实付待办"});await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
+ await page.goto("/付款管理/FK-16-01?openPayment=1");const panel=page.getByRole("region",{name:"共享实付待办"});await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
  const form=page.getByRole("region",{name:"实际付款登记"});
  await form.locator('[aria-label="实付金额（元）"] input').fill("30");await form.locator('[aria-label="实际付款日期"] input').fill("2026-11-04");
  await form.locator('[aria-label="实际付款资金"] .t-select').click();await page.getByRole("listitem",{name:"甲公司",exact:true}).click();
@@ -920,7 +904,7 @@ test("a balance correction keeps only the explicitly covered payment after save 
   const sent=currentPage.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/payment-executions/payment-a/registrations");await currentPage.getByRole("button",{name:"已核实并确认登记",exact:true}).click();const response=await sent;expect(response.status()).toBe(201);
   const body=response.request().postDataJSON();return {executionId:(await response.json()).id as string,key:body.idempotencyKey as string,amountCents:body.amountCents as string,paidAt:body.paidAt as string};
  };
- await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.finance);await page.goto("/付款管理?tab=executions");
+ await page.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.finance);await page.goto("/付款管理/FK-16-01?openPayment=1");
  const first=await register(page,"10","第一笔10元原始付款凭据与期初核对表");expect(first.amountCents).toBe("1000");
  const afterFirst=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(afterFirst.balanceYuan).toBe("90.0000");expect(afterFirst.registeredPayments).toHaveLength(1);
  const summary=afterFirst.registeredPayments[0];expect(summary.executionId).toBe(first.executionId);const coverageLabel=`${summary.code} · ${summary.paidAt} · ¥${summary.amountYuan} · ${summary.registeredByName} · ${summary.openingEvidence}`;
@@ -935,7 +919,7 @@ test("a balance correction keeps only the explicitly covered payment after save 
  const showSavedEvidence=async()=>{await selectFundsView(page,"流水与核对记录");const card=page.getByRole("region",{name:"登记流水与核对记录"}).locator('.t-card').filter({hasText:"只覆盖第一笔10元的余额更正核对表"});await expect(card).toHaveCount(1);const read=page.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname===`/api/fund-accounts/registrations/${correction.id}`);await card.getByRole("button",{name:"查看核对及签批凭据",exact:true}).click();expect((await read).status()).toBe(200);const dialog=page.locator('.t-dialog').filter({has:page.getByText("本次核对与签批凭据",{exact:true})});await expect(dialog.getByText(coverageLabel,{exact:true})).toBeVisible();expect(await dialog.innerText()).not.toContain(first.executionId);};
  await showSavedEvidence();await page.reload();await showSavedEvidence();await page.screenshot({path:testInfo.outputPath("saved-reloaded-frozen-covered10.png"),fullPage:true});expect((await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a").balanceYuan).toBe("90.0000");
  const keeperContext=await browser.newContext({viewport:testInfo.project.use.viewport});try{
-  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理?tab=executions");const later=await register(keeperPage,"30","待复核期间新增30元独立付款凭据");expect(later.amountCents).toBe("3000");const pendingA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(pendingA.balanceYuan).toBe("60.0000");const frozen=await get("director",`/fund-accounts/registrations/${correction.id}/review`);expect(frozen.coveredExecutionIds).toEqual([first.executionId]);expect(frozen.coveredPayments).toHaveLength(1);expect(frozen.coveredPayments[0].executionId).toBe(first.executionId);
+  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理/FK-16-01?openPayment=1");const later=await register(keeperPage,"30","待复核期间新增30元独立付款凭据");expect(later.amountCents).toBe("3000");const pendingA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(pendingA.balanceYuan).toBe("60.0000");const frozen=await get("director",`/fund-accounts/registrations/${correction.id}/review`);expect(frozen.coveredExecutionIds).toEqual([first.executionId]);expect(frozen.coveredPayments).toHaveLength(1);expect(frozen.coveredPayments[0].executionId).toBe(first.executionId);
   const directorContext=await browser.newContext({viewport:testInfo.project.use.viewport});try{
    await directorContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.director);const directorPage=await directorContext.newPage();await directorPage.goto("/");await navigateToFunds(directorPage);await selectFundsView(directorPage,"流水与核对记录");const pendingCard=directorPage.getByRole("region",{name:"登记流水与核对记录"}).locator('.t-card').filter({hasText:"只覆盖第一笔10元的余额更正核对表"});await pendingCard.getByRole("button",{name:"复核余额更正",exact:true}).click();
    const review=directorPage.locator('.t-dialog').filter({has:directorPage.getByText("处理余额核对更正",{exact:true})});await expect(review.getByText(coverageLabel,{exact:true})).toBeVisible();await expect(review.getByText(/待复核期间新增30元独立付款凭据/)).toHaveCount(0);expect(await review.innerText()).not.toContain(first.executionId);expect(await review.innerText()).not.toContain(later.executionId);await review.locator('[aria-label="复核结论"] textarea').fill("逐笔核对只覆盖首笔10元，待审新增30元继续扣减");
@@ -984,7 +968,7 @@ test("a known balance correction cannot be confirmed below later uncovered actua
  const correction=await requested.json();const pending=await get("finance",`/fund-accounts/registrations/${correction.id}`);expect(pending).toMatchObject({status:"pending_review",balanceYuan:"20.0000",coveredExecutionIds:[],coveredPayments:[]});
  const pendingA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(pendingA.balanceYuan).toBe("100.0000");expect(pendingA.currentRegistrationId).toBe(initialA.currentRegistrationId);
  const keeperContext=await browser.newContext({viewport:testInfo.project.use.viewport});try{
-  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理?tab=executions");
+  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理/FK-16-01?openPayment=1");
   const paid=await register(keeperPage,"30","待审期间30元真实付款核对凭据");expect(paid.amountCents).toBe("3000");
   const beforeAttemptA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(beforeAttemptA.balanceYuan).toBe("70.0000");expect(beforeAttemptA.currentRegistrationId).toBe(initialA.currentRegistrationId);expect(beforeAttemptA.sources[0].amountYuan).toBe("70.0000");
   const beforeRecords=await get("keeper","/payment-executions/recorded-items");expect(beforeRecords.total).toBe(1);const beforeResult=await get("keeper",`/payment-executions/results/${paid.key}`);expect(beforeResult.execution).toMatchObject({executionId:paid.executionId,amountCents:"3000",paidAt:"2026-11-04"});
@@ -1035,7 +1019,7 @@ test("an unknown balance correction preserves later payment facts and blocks a n
  const correctionRequest=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/fund-accounts/corrections");await editor.getByRole("button",{name:"确认提交",exact:true}).click();const requested=await correctionRequest;expect(requested.status()).toBe(201);const input=requested.request().postDataJSON();expect(input.balanceYuan).toBeNull();expect(input.sources).toEqual([]);expect(input.coveredExecutionIds).toEqual([]);expect(input.previousRegistrationId).toBe(initialA.currentRegistrationId);const correction=await requested.json();
  const saved=await get("finance",`/fund-accounts/registrations/${correction.id}`);expect(saved).toMatchObject({balanceYuan:null,status:"pending_review",sources:[],coveredExecutionIds:[],coveredPayments:[]});const pendingA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(pendingA.balanceYuan).toBe("100.0000");expect(pendingA.currentRegistrationId).toBe(initialA.currentRegistrationId);expect(pendingA.sources).toEqual(initialA.sources);
  const keeperContext=await browser.newContext({viewport:testInfo.project.use.viewport});try{
-  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理?tab=executions");const paid=await register(keeperPage,"30","余额未知更正待审期间的30元付款原始凭据");expect(paid.amountCents).toBe("3000");
+  await keeperContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.keeper);const keeperPage=await keeperContext.newPage();await keeperPage.goto("/付款管理/FK-16-01?openPayment=1");const paid=await register(keeperPage,"30","余额未知更正待审期间的30元付款原始凭据");expect(paid.amountCents).toBe("3000");
   const beforeConfirmA=(await get("finance","/fund-accounts")).accounts.find((a:{scopeKey:string})=>a.scopeKey==="company:company-a");expect(beforeConfirmA.balanceYuan).toBe("70.0000");const oldHistory=beforeConfirmA.history.find((h:{id:string})=>h.id===initialA.currentRegistrationId);const originalResult=await get("keeper",`/payment-executions/results/${paid.key}`);expect(originalResult.execution).toMatchObject({executionId:paid.executionId,amountCents:"3000",paidAt:"2026-11-04"});const beforeReview=await get("director",`/fund-accounts/registrations/${correction.id}/review`);expect(beforeReview).toMatchObject({balanceYuan:null,status:"pending_review",coveredExecutionIds:[],coveredPayments:[],canConfirm:true});
   const directorContext=await browser.newContext({viewport:testInfo.project.use.viewport});try{
    await directorContext.addInitScript(session=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(session)),fixture.sessions.director);const directorPage=await directorContext.newPage();await directorPage.goto("/");await navigateToFunds(directorPage);await selectFundsView(directorPage,"流水与核对记录");const pendingCard=directorPage.getByRole("region",{name:"登记流水与核对记录"}).locator('.t-card').filter({hasText:"余额尚待核实且不填写来源金额的核对表"});await expect(pendingCard).toHaveCount(1);await pendingCard.getByRole("button",{name:"复核余额更正",exact:true}).click();

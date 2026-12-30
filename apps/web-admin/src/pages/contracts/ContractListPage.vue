@@ -830,6 +830,7 @@ import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   hasNavigationEntryAccess
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
@@ -914,6 +915,12 @@ const route = useRoute();
 const auth = useAuthStore();
 const roleKeys = computed(() => auth.user?.roleKeys ?? []);
 const globalRoleKeys = computed(() => auth.user?.globalRoleKeys ?? []);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
+const canReadOperatingProfile = computed(() =>
+  [...roleKeys.value, ...globalRoleKeys.value].some((role) =>
+    OPERATING_PROFILE_READ_ROLES.has(role)
+  )
+);
 const canManageContracts = computed(() => canManageContractRecords(roleKeys.value));
 const canAccessLegacyDebtOffsets = computed(() =>
   hasNavigationEntryAccess("contract_legacy_debt_offset", roleKeys.value, globalRoleKeys.value)
@@ -2065,7 +2072,7 @@ watch(
   () => serverFilters.projectId,
   async (nextProjectId) => {
     const seq = ++selectedProjectProfileSeq;
-    if (!nextProjectId) {
+    if (!nextProjectId || !canReadOperatingProfile.value) {
       isSelectedProjectSelfOperated.value = false;
       return;
     }

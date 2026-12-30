@@ -1,6 +1,5 @@
 import type {
   WorkItemActionGroupKey,
-  WorkItemActionGroupReadModel,
   WorkItemReadModel,
   WorkItemsReadModel,
   WorkbenchSummaryCardReadModel,
@@ -12,10 +11,7 @@ import {
   isUserFormDraftFormKey,
   type UserFormDraftFormKey
 } from "../../api/user-form-draft.api";
-import {
-  navigationWorkItemBadgeCounts,
-  resolveNavigationPathForWorkItem
-} from "../../app/navigation-work-item-badges";
+import { navigationWorkItemBadgeCounts } from "../../app/navigation-work-item-badges";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -513,97 +509,6 @@ export function buildHomeActionGroupChips(
 
   const pendingTotal = workItems?.queueMeta?.pending?.total ?? pendingRows.length;
   return [{ key: "", label: "全部", count: pendingTotal }, ...buckets];
-}
-
-function normalizeWorkItemTargetPath(rawPath: string | undefined): string {
-  const trimmed = (rawPath ?? "").trim();
-  if (!trimmed) return "";
-  return trimmed.length > 1 && trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
-}
-
-function resolveHomeActionGroupNavigation(
-  group: Pick<WorkItemActionGroupReadModel, "key" | "count" | "targetPath">,
-  sourceItems: readonly WorkItemReadModel[]
-): { actionMode: "route" | "filter"; targetPath: string } {
-  const rawTarget = normalizeWorkItemTargetPath(group.targetPath);
-
-  if (group.key === "supplement") {
-    if (group.count === 1) {
-      const singleTarget = normalizeWorkItemTargetPath(sourceItems[0]?.targetPath);
-      if (singleTarget && !singleTarget.startsWith("/首页")) {
-        return { actionMode: "route", targetPath: singleTarget };
-      }
-    }
-    if (sourceItems.length > 0 && sourceItems.length === group.count) {
-      const resolvedNavPaths = sourceItems
-        .map((item) => resolveNavigationPathForWorkItem(item))
-        .filter((navPath): navPath is string => Boolean(navPath && !navPath.startsWith("/首页")));
-      if (resolvedNavPaths.length === sourceItems.length) {
-        const uniqueNavPaths = new Set(resolvedNavPaths);
-        if (uniqueNavPaths.size === 1) {
-          return { actionMode: "route", targetPath: resolvedNavPaths[0]! };
-        }
-      }
-    }
-    // 混合待补资料（如合同待传双签件 + 结算上传 + 退回修改）或截断列表不再误跳历史合同接管，直接在首页定位该分组。
-    return { actionMode: "filter", targetPath: "" };
-  }
-
-  if (group.key === "procurement" && sourceItems.length > 0 && sourceItems.length === group.count) {
-    if (group.count === 1) {
-      const singleTarget = normalizeWorkItemTargetPath(sourceItems[0]?.targetPath);
-      if (singleTarget && !singleTarget.startsWith("/首页")) {
-        return { actionMode: "route", targetPath: singleTarget };
-      }
-    }
-    const resolvedNavPaths = sourceItems
-      .map((item) => resolveNavigationPathForWorkItem(item))
-      .filter((navPath): navPath is string => Boolean(navPath && !navPath.startsWith("/首页")));
-    if (resolvedNavPaths.length === sourceItems.length) {
-      const uniqueNavPaths = new Set(resolvedNavPaths);
-      if (uniqueNavPaths.size === 1) {
-        return { actionMode: "route", targetPath: resolvedNavPaths[0]! };
-      }
-      return { actionMode: "filter", targetPath: "" };
-    }
-  }
-
-  if (!rawTarget || rawTarget.startsWith("/首页")) {
-    return { actionMode: "filter", targetPath: "" };
-  }
-  return { actionMode: "route", targetPath: rawTarget };
-}
-
-/** @deprecated 首页动作分组卡片已收口为顶部快捷筛选胶囊，保留纯函数兼容既有调用与单测。 */
-export function toHomeActionGroups(
-  workItems: WorkItemsReadModel | null | undefined
-): HomeActionGroupCard[] {
-  const allPending = workItems?.queues?.pending ?? [];
-  return (workItems?.groups ?? []).map((group: WorkItemActionGroupReadModel) => {
-    const bucketFromPending = allPending.filter((item) => item.actionGroup === group.key);
-    const sourceItems = bucketFromPending.length >= group.items.length ? bucketFromPending : group.items;
-    const signedUploadCount = sourceItems.filter((item) => isSignedUploadWorkItem(item)).length;
-    const navigation = resolveHomeActionGroupNavigation(group, sourceItems);
-    return {
-      key: group.key,
-      title: group.title,
-      description: group.description,
-      count: group.count,
-      countText: String(group.count),
-      targetPath: navigation.targetPath,
-      actionMode: navigation.actionMode,
-      signedUploadCount,
-      items: group.items.map((item) => ({
-        id: item.id,
-        title: item.title,
-        meta: [item.projectName, item.businessCode].filter(Boolean).join(" · "),
-        targetPath: item.targetPath,
-        businessTypeLabel: workItemBusinessTypeLabel(item),
-        actionLabel: resolveHomeWorkItemActionLabel("pending", item),
-        isSignedUpload: isSignedUploadWorkItem(item)
-      }))
-    };
-  });
 }
 
 export function buildMobileHomeHeroSummary(
