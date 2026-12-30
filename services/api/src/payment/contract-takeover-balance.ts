@@ -70,6 +70,8 @@ export function toHistoricalContractPaymentBalance(
 }
 
 export interface HistoricalAdvanceOpeningInput {
+  id?: string;
+  takeoverId?: string;
   takeoverLevel?: string | null;
   historicalAdvancePaidCents?: bigint | null;
   historicalAdvanceDeductedCents?: bigint | null;
@@ -207,7 +209,13 @@ export async function loadLegacySettlementAdvanceDeductions(
     return empty;
   }
 
-  const entryClient = (tx as {
+  const typedTx = tx as {
+    contractTakeoverBalanceAccount?: {
+      findMany?: (args: {
+        where: Record<string, unknown>;
+        select: Record<string, boolean>;
+      }) => Promise<Array<{ id?: string; balanceType?: string }>>;
+    };
     contractTakeoverBalanceEntry?: {
       findMany?: (args: {
         where: Record<string, unknown>;
@@ -215,22 +223,81 @@ export async function loadLegacySettlementAdvanceDeductions(
       }) => Promise<
         Array<{
           id?: string;
+          accountId?: string | null;
           settlementId?: string | null;
           reversesEntryId?: string | null;
           amountCents?: bigint;
         }>
       >;
     };
-  } | null | undefined)?.contractTakeoverBalanceEntry;
+  } | null | undefined;
+  const accountClient = typedTx?.contractTakeoverBalanceAccount;
+  const entryClient = typedTx?.contractTakeoverBalanceEntry;
 
   if (typeof entryClient?.findMany === "function" && settlementIds.length > 0) {
-    const deductionEntries = await entryClient.findMany({
+    // 严格限定 balanceType = "historical_advance" 账户，防止混入 abnormal_overpay 等非预付账本条目（P0-5）。
+    // ContractTakeoverBalanceEntry 在 Prisma Schema 中仅持标量 accountId（无 relation），因此显式按账户表过滤。
+    const takeoverId = opening.takeoverId ?? opening.id;
+    let advanceAccountIdSet: Set<string> | null = null;
+    if (typeof accountClient?.findMany === "function" && takeoverId) {
+      const advanceAccounts = await accountClient.findMany({
+        where: {
+          takeoverId,
+          balanceType: "historical_advance"
+        },
+        select: { id: true }
+      });
+      advanceAccountIdSet = new Set(
+        advanceAccounts
+          .map((account) => account.id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      );
+      if (advanceAccountIdSet.size === 0) {
+        return empty;
+      }
+    }
+
+    const rawDeductionEntries = await entryClient.findMany({
       where: {
+        ...(advanceAccountIdSet ? { accountId: { in: [...advanceAccountIdSet] } } : {}),
         settlementId: { in: settlementIds },
         entryKind: "deduction"
       },
-      select: { id: true, settlementId: true, amountCents: true }
+      select: { id: true, accountId: true, settlementId: true, amountCents: true }
     });
+    if (rawDeductionEntries.length === 0) {
+      return empty;
+    }
+
+    if (!advanceAccountIdSet && typeof accountClient?.findMany === "function") {
+      const accountIds = [
+        ...new Set(
+          rawDeductionEntries
+            .map((entry) => entry.accountId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      if (accountIds.length > 0) {
+        const advanceAccounts = await accountClient.findMany({
+          where: {
+            id: { in: accountIds },
+            balanceType: "historical_advance"
+          },
+          select: { id: true }
+        });
+        advanceAccountIdSet = new Set(
+          advanceAccounts
+            .map((account) => account.id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        );
+      }
+    }
+
+    const deductionEntries = advanceAccountIdSet
+      ? rawDeductionEntries.filter(
+          (entry) => typeof entry.accountId === "string" && advanceAccountIdSet!.has(entry.accountId)
+        )
+      : rawDeductionEntries;
     if (deductionEntries.length === 0) {
       return empty;
     }

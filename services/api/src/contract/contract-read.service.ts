@@ -2786,6 +2786,7 @@ export class ContractReadService {
             effectiveLegacySystemSettlements,
             historicalBalance
               ? {
+                  takeoverId: historicalBalance.takeoverId,
                   takeoverLevel: historicalBalance.takeoverLevel,
                   historicalAdvancePaidCents: historicalBalance.advancePaidCents,
                   historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents

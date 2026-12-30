@@ -510,5 +510,94 @@ describe("signed settlement payment capacity (PAY-03/PAY-04/PAY-07/PAY-08)", () 
       expect(basis.payableCents).toBe(40_000n);
       expect(basis.remainingCents).toBe(40_000n);
     });
+
+    it("restricts legacy settlement advance deductions strictly to balanceType='historical_advance' accounts and ignores abnormal_overpay entries", async () => {
+      const accountFindMany = jest
+        .fn()
+        .mockResolvedValue([{ id: "acc-adv-1", balanceType: "historical_advance" }]);
+      const entryFindMany = jest
+        .fn()
+        // Even if a query returns mixed account entries, abnormal_overpay entry must be ignored
+        .mockResolvedValueOnce([
+          { id: "ded-adv-1", accountId: "acc-adv-1", settlementId: "leg-1", amountCents: 30_000n },
+          { id: "ded-abn-1", accountId: "acc-abn-1", settlementId: "leg-1", amountCents: 10_000n }
+        ])
+        .mockResolvedValueOnce([]);
+
+      const tx = {
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ss-1",
+              number: "YSJS-AB-1",
+              amountYuan: new Prisma.Decimal("0.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("0.0000"),
+              confirmationNo: 1n,
+              reviewedAt: new Date("2026-12-22T00:00:00Z")
+            }
+          ])
+        },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              // Legacy gross 100,000; retention 10,000; historical_advance deduction 30,000 => stored payable 60,000
+              id: "leg-1",
+              amountCents: 100_000n,
+              payableAmountCents: 60_000n,
+              sourceType: "system",
+              sourceTakeoverId: null
+            }
+          ])
+        },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-ab-1",
+            contractId: "contract-ab-1",
+            contractVersionId: "ver-ab-1",
+            paymentTermsVersionId: "terms-ab-1",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: new Date("2026-12-20T00:00:00Z"),
+            historicalSettledCents: 0n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 50_000n,
+            historicalAdvanceDeductedCents: 40_000n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        },
+        contractTakeoverBalanceAccount: { findMany: accountFindMany },
+        contractTakeoverBalanceEntry: { findMany: entryFindMany },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      const basis = await loadSignedSettlementPaymentBasis(tx as never, "contract-ab-1");
+      expect(accountFindMany).toHaveBeenCalledWith({
+        where: { takeoverId: "tk-ab-1", balanceType: "historical_advance" },
+        select: { id: true }
+      });
+      expect(entryFindMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          accountId: { in: ["acc-adv-1"] },
+          settlementId: { in: ["leg-1"] },
+          entryKind: "deduction"
+        },
+        select: { id: true, accountId: true, settlementId: true, amountCents: true }
+      });
+      // Only 30,000 historical_advance deduction added back (abnormal_overpay 10,000 ignored):
+      // payable = 60,000 + 30,000 = 90,000 (retention 10,000 strictly preserved!), paid = 50,000 => remaining = 40,000
+      expect(basis.retentionWithheldCents).toBe(10_000n);
+      expect(basis.payableCents).toBe(90_000n);
+      expect(basis.netPaidCents).toBe(50_000n);
+      expect(basis.remainingCents).toBe(40_000n);
+    });
   });
 });

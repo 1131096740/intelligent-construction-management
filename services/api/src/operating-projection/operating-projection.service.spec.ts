@@ -9,6 +9,7 @@ import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fingerprint } from "../common/takeover-record.utils";
 
+import { OperatingProjectionStreamAccumulator } from "./operating-projection.reducer";
 import {
   OperatingProjectionReadLimiter,
   OperatingProjectionService,
@@ -2835,10 +2836,25 @@ describe("退款经营投影按实际账户收付", () => {
             : mixedImpacts
       );
 
-      const view = await data.service.getProjectView("finance", { projectId: project.id });
-      expect(view.actualFunds.confirmedProjectOutflowsCents).toBe(expectedOutflow);
-      expect(view.actualFunds.projectExternalPaidCents).toBe(expectedOutflow);
-      expect(view.operating.payableCents).toBe(`-${correctedAmount.toString()}`);
+      const startFactsSpy = jest.spyOn(OperatingProjectionStreamAccumulator.prototype, "startFacts");
+      try {
+        const view = await data.service.getProjectView("finance", { projectId: project.id });
+        expect(view.actualFunds.confirmedProjectOutflowsCents).toBe(expectedOutflow);
+        expect(view.actualFunds.projectExternalPaidCents).toBe(expectedOutflow);
+        expect(view.operating.payableCents).toBe(`-${correctedAmount.toString()}`);
+
+        // P0-7 × 1A: 传给 reducer 的内存事实副本必须标为 reversed，杜绝原抵扣与更正后现金双算；且原事实对象不得被原地篡改。
+        const forwardedPaymentFacts = startFactsSpy.mock.calls
+          .flatMap(([batch]) => batch)
+          .filter((item) => item.sourceType === "payment_execution");
+        expect(forwardedPaymentFacts).toHaveLength(1);
+        expect(
+          ((forwardedPaymentFacts[0].sourceSnapshot as Record<string, unknown>).outboundLoanOffset as Record<string, unknown>).status
+        ).toBe("reversed");
+        expect(mixedPayment.sourceSnapshot.outboundLoanOffset.status).toBe("confirmed");
+      } finally {
+        startFactsSpy.mockRestore();
+      }
 
       const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
       expect(detail.projection.actualFunds.confirmedProjectOutflowsCents).toBe(expectedOutflow);
@@ -2921,40 +2937,97 @@ describe("退款经营投影按实际账户收付", () => {
       async (query: { select?: { fact?: unknown } }) =>
         query.select?.fact ? [] : mixedImpacts
     );
-    const dateOnlyView = await dateOnlyData.service.getProjectView("finance", {
-      projectId: project.id,
-      asOf: "2026-11-21"
-    });
-    expect(dateOnlyView.actualFunds.confirmedProjectOutflowsCents).toBe("1500");
+    const startFactsSpy = jest.spyOn(OperatingProjectionStreamAccumulator.prototype, "startFacts");
+    try {
+      const dateOnlyView = await dateOnlyData.service.getProjectView("finance", {
+        projectId: project.id,
+        asOf: "2026-11-21"
+      });
+      expect(dateOnlyView.actualFunds.confirmedProjectOutflowsCents).toBe("1500");
+      const dateOnlyForwarded = startFactsSpy.mock.calls
+        .flatMap(([batch]) => batch)
+        .filter((item) => item.sourceType === "payment_execution");
+      expect(dateOnlyForwarded).toHaveLength(1);
+      expect(
+        ((dateOnlyForwarded[0].sourceSnapshot as Record<string, unknown>).outboundLoanOffset as Record<string, unknown>).status
+      ).toBe("confirmed");
+      startFactsSpy.mockClear();
 
-    // Case B: amount + date correction (4000 -> 1000 < offset 2500) moved from 11-23 into 11-20 => offset reversed, cash outflow = 1000 without 409!
-    const movedAmountData = fixture("account-a", {
-      originalAmount: 4000n,
-      correctedAmount: 1000n,
-      originalPaidAt,
-      correctedPaidAt: paidAt,
-      noRefund: true
-    });
-    movedAmountData.tx.operatingFact.findMany.mockImplementation(
-      async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
-        if (query.where.sourceBusinessId) return [mixedPayment];
-        if (query.where.sourceType) return [];
-        const inWindow = query.where.OR
-          ? query.where.OR.some((branch) => originalPaidAt <= branch.occurredAt.lte)
-          : !query.where.occurredAt || originalPaidAt <= query.where.occurredAt.lte;
-        return inWindow ? [mixedPayment] : [];
-      }
-    );
-    movedAmountData.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
-      async (query: { select?: { fact?: unknown } }) =>
-        query.select?.fact ? [] : mixedImpacts
-    );
-    const movedAmountView = await movedAmountData.service.getProjectView("finance", {
-      projectId: project.id,
-      asOf: "2026-11-21"
-    });
-    expect(movedAmountView.actualFunds.confirmedProjectOutflowsCents).toBe("1000");
-    expect(movedAmountView.operating.payableCents).toBe("-1000");
+      // Case B: amount + date correction (4000 -> 1000 < offset 2500) moved from 11-23 into 11-20 => offset reversed, cash outflow = 1000 without 409!
+      const movedAmountData = fixture("account-a", {
+        originalAmount: 4000n,
+        correctedAmount: 1000n,
+        originalPaidAt,
+        correctedPaidAt: paidAt,
+        noRefund: true
+      });
+      movedAmountData.tx.operatingFact.findMany.mockImplementation(
+        async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
+          if (query.where.sourceBusinessId) return [mixedPayment];
+          if (query.where.sourceType) return [];
+          const inWindow = query.where.OR
+            ? query.where.OR.some((branch) => originalPaidAt <= branch.occurredAt.lte)
+            : !query.where.occurredAt || originalPaidAt <= query.where.occurredAt.lte;
+          return inWindow ? [mixedPayment] : [];
+        }
+      );
+      movedAmountData.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+        async (query: { select?: { fact?: unknown } }) =>
+          query.select?.fact ? [] : mixedImpacts
+      );
+      const movedAmountView = await movedAmountData.service.getProjectView("finance", {
+        projectId: project.id,
+        asOf: "2026-11-21"
+      });
+      expect(movedAmountView.actualFunds.confirmedProjectOutflowsCents).toBe("1000");
+      expect(movedAmountView.operating.payableCents).toBe("-1000");
+      const movedAmountForwarded = startFactsSpy.mock.calls
+        .flatMap(([batch]) => batch)
+        .filter((item) => item.sourceType === "payment_execution");
+      expect(movedAmountForwarded).toHaveLength(1);
+      expect(
+        ((movedAmountForwarded[0].sourceSnapshot as Record<string, unknown>).outboundLoanOffset as Record<string, unknown>).status
+      ).toBe("reversed");
+      expect(mixedPayment.sourceSnapshot.outboundLoanOffset.status).toBe("confirmed");
+      startFactsSpy.mockClear();
+
+      // Case C: date-only correction moves an in-window mixed offset execution OUT of cutoff => memory fact marked reversed
+      const inWindowPayment = { ...mixedPayment, occurredAt: paidAt };
+      const movedOutData = fixture("account-a", {
+        originalAmount: 4000n,
+        correctedAmount: 4000n,
+        originalPaidAt: paidAt,
+        correctedPaidAt: originalPaidAt,
+        noRefund: true
+      });
+      movedOutData.tx.operatingFact.findMany.mockImplementation(
+        async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+          if (query.where.sourceBusinessId) return [inWindowPayment];
+          if (query.where.sourceType) return [];
+          return [inWindowPayment];
+        }
+      );
+      movedOutData.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+        async (query: { select?: { fact?: unknown } }) =>
+          query.select?.fact
+            ? mixedImpacts.map((item) => ({ ...item, fact: inWindowPayment }))
+            : mixedImpacts
+      );
+      const movedOutView = await movedOutData.service.getProjectView("finance", {
+        projectId: project.id,
+        asOf: "2026-11-21"
+      });
+      expect(movedOutView.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+      const movedOutForwarded = startFactsSpy.mock.calls
+        .flatMap(([batch]) => batch)
+        .filter((item) => item.sourceType === "payment_execution");
+      expect(movedOutForwarded).toHaveLength(1);
+      expect(
+        ((movedOutForwarded[0].sourceSnapshot as Record<string, unknown>).outboundLoanOffset as Record<string, unknown>).status
+      ).toBe("reversed");
+    } finally {
+      startFactsSpy.mockRestore();
+    }
   });
 
   it("P0-7: multi-step correction chain (4000 -> 3000 reversing offset, then 3000 -> 2000) telescopes cash legs cleanly on detail page", async () => {

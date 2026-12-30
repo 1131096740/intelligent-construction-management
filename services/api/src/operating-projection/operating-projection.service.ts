@@ -1548,13 +1548,19 @@ export class OperatingProjectionService {
               }
             }
           }
-          const mapped = facts.map((fact) => versionedProjectionFactFromStored(
-            input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
-            projectById,
-            input.numericProtocolVersion ?? 1,
-            costAttributionByFactId,
-            projectBorneExpenseClaimIds
-          ));
+          const mapped = facts.map((fact) =>
+            projectFactWithEffectiveOutboundLoanOffset(
+              versionedProjectionFactFromStored(
+                input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
+                projectById,
+                input.numericProtocolVersion ?? 1,
+                costAttributionByFactId,
+                projectBorneExpenseClaimIds
+              ),
+              correctionsByExecutionId,
+              refundSnapshot
+            )
+          );
           accumulator.startFacts(mapped);
         },
         addImpacts: (impacts) => accumulator.addImpacts(
@@ -1687,7 +1693,11 @@ export class OperatingProjectionService {
               }))
         ];
         if (!movedImpacts.length) continue;
-        const moved = { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] };
+        const moved = projectFactWithEffectiveOutboundLoanOffset(
+          { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] },
+          correctionsByExecutionId,
+          refundSnapshot
+        );
         accumulator.startFacts([moved]);
         accumulator.addImpacts(movedImpacts);
         accumulator.finishFacts();
@@ -3947,6 +3957,49 @@ function effectivePaymentExecutionOutboundLoanOffsetCents(
     (correction) => correction.correctedAmountCents !== correction.originalAmountCents
   );
   return hasAmountCorrection ? 0n : originalOffsetCents;
+}
+
+/**
+ * 仅在传给 accumulator/reducer 的内存事实副本中同步出借抵扣生效状态（P0-7 × 1A 跨 PR 防双算）：
+ * - 若混合出借抵扣实付经金额更正冲销抵扣（effectiveOffsetCents === 0n）或经日期更正移出截止日，
+ *   将内存副本 `sourceSnapshot.outboundLoanOffset.status` 标为 `"reversed"`（绝不改写
+ *   `refundSnapshot.originals` 或数据库原始快照），防止下游 reducer 将原 `offsetAmountCents`
+ *   与更正后的全额现金流出叠加双算；
+ * - 未改金额的纯日期更正（且仍在截止日内）保持原 `"confirmed"` 状态不变。
+ */
+function projectFactWithEffectiveOutboundLoanOffset<
+  T extends ProjectionFactInput | ProjectionV2FactInput
+>(
+  fact: T,
+  correctionsByExecutionId: ReadonlyMap<string, readonly ProjectionCorrectionFact[]>,
+  refundSnapshot: {
+    originals: ReadonlyMap<string, ProjectionFactInput>;
+    corrected: ReadonlyMap<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>;
+  }
+): T {
+  if (fact.sourceType !== "payment_execution" || fact.numericProtocolVersion === 2) return fact;
+  const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(fact);
+  if (originalOffsetCents <= 0n) return fact;
+  const movedOutOfCutoff =
+    refundSnapshot.originals.has(fact.sourceBusinessId) &&
+    !refundSnapshot.corrected.has(fact.sourceBusinessId);
+  const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+    originalOffsetCents,
+    correctionsByExecutionId.get(fact.sourceBusinessId)
+  );
+  if (!movedOutOfCutoff && effectiveOffsetCents > 0n) return fact;
+  const source = jsonRecord(fact.sourceSnapshot);
+  const offset = jsonRecord(source.outboundLoanOffset);
+  return {
+    ...fact,
+    sourceSnapshot: {
+      ...source,
+      outboundLoanOffset: {
+        ...offset,
+        status: "reversed"
+      }
+    }
+  };
 }
 
 /**
