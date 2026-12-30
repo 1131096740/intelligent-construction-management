@@ -118,6 +118,30 @@ export function isHistoryExpensePaymentStatus(
   return paymentStatusSet.has(value);
 }
 
+export function historyExpenseUnpostedFingerprint(
+  rows: ReadonlyArray<{
+    id: string;
+    revision: number;
+    reviewStatus: string;
+    valuesSnapshot: unknown;
+    amountCents: bigint | string | null;
+    generatedFactId?: string | null;
+  }>
+): string {
+  return fingerprint(
+    rows
+      .filter((row) => !row.generatedFactId)
+      .map((row) => ({
+        id: row.id,
+        revision: row.revision,
+        reviewStatus: row.reviewStatus,
+        amountCents: row.amountCents === null ? null : row.amountCents.toString(),
+        values: row.valuesSnapshot
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id))
+  );
+}
+
 export function isHistoryExpenseReviewOutcome(
   value: string
 ): value is HistoryExpenseReviewOutcome {

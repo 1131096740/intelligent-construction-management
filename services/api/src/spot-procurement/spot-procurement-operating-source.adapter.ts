@@ -632,11 +632,8 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       orderBy: [{ paidAt: "asc" }, { id: "asc" }]
     });
     const paymentById = new Map(payments.map((payment) => [payment.id, payment]));
-    const activeExecutions = executions.filter(
-      (execution) => execution.registeredOperationalPayment?.openingTreatment !== "included_in_opening"
-    );
     return Promise.all(
-      activeExecutions.map(async (execution) => {
+      executions.map(async (execution) => {
         const payment = paymentById.get(execution.paymentId);
         if (!payment) {
           throw new BadRequestException("零采实际付款缺少付款申请坐标");
@@ -666,11 +663,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         }
       }
     });
-    if (
-      !execution ||
-      execution.voidedAt ||
-      execution.registeredOperationalPayment?.openingTreatment === "included_in_opening"
-    ) {
+    if (!execution || execution.voidedAt) {
       return null;
     }
     const payment = await tx.spotProcurementPayment.findFirst({
@@ -715,7 +708,12 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
     }
     const isSelfOperated = source.contractingMode === "self_operated";
     const isPublicCash = source.actualPayerKind === "public_cash";
-    const isCompanyPayer = !isPublicCash && (Boolean(source.paymentType) || isSelfOperated);
+    const hasExplicitCompanyPayer =
+      typeof source.payerCompanyEntityId === "string" &&
+      source.payerCompanyEntityId.trim().length > 0;
+    const isCompanyPayer =
+      !isPublicCash &&
+      (Boolean(source.paymentType) || hasExplicitCompanyPayer || isSelfOperated);
     const actualPayer = isPublicCash
       ? {
           kind: "public_cash" as const,
@@ -724,7 +722,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       : isCompanyPayer
         ? {
             kind: "participating_company" as const,
-            id: source.paymentType
+            id: hasExplicitCompanyPayer
               ? requiredJsonText(
                   source,
                   "payerCompanyEntityId",
@@ -1042,7 +1040,15 @@ export class SpotProcurementRefundOperatingSourceAdapter
       throw new BadRequestException("零采退款金额必须大于 0");
     }
     const isSelfOperated = source.contractingMode === "self_operated";
-    const isCompanyPayer = Boolean(source.paymentType) || isSelfOperated;
+    const isPublicCash =
+      source.actualPayerKind === "public_cash" ||
+      source.payerAccountKind === "public_cash";
+    const hasExplicitCompanyPayer =
+      typeof source.payerCompanyEntityId === "string" &&
+      source.payerCompanyEntityId.trim().length > 0;
+    const isCompanyPayer =
+      !isPublicCash &&
+      (Boolean(source.paymentType) || hasExplicitCompanyPayer || isSelfOperated);
     const actualPayer = source.refundCounterpartyUserId
       ? {
           kind: "employee" as const,
@@ -1052,21 +1058,31 @@ export class SpotProcurementRefundOperatingSourceAdapter
           kind: "downstream_counterparty" as const,
           id: requiredJsonText(source, "refundCounterpartyId", "零采退款")
         };
-    const payee = isCompanyPayer
+    const payee = isPublicCash
       ? {
-          kind: "participating_company" as const,
-          id: source.paymentType
-            ? requiredJsonText(source, "payerCompanyEntityId", "零采退款")
-            : requiredJsonText(
-                source,
-                "generalContractorCompanyEntityId",
-                "零采退款"
-              )
+          kind: "public_cash" as const,
+          id: "public_cash"
         }
-      : {
-          kind: "construction_enterprise" as const,
-          id: affiliate.businessPartyVersionId
-        };
+      : isCompanyPayer
+        ? {
+            kind: "participating_company" as const,
+            id: hasExplicitCompanyPayer
+              ? requiredJsonText(source, "payerCompanyEntityId", "零采退款")
+              : requiredJsonText(
+                  source,
+                  "generalContractorCompanyEntityId",
+                  "零采退款"
+                )
+          }
+        : {
+            kind: "construction_enterprise" as const,
+            id: affiliate.businessPartyVersionId
+          };
+    const impactKind = isPublicCash
+      ? ("public_cash_funds_increase" as const)
+      : isCompanyPayer
+        ? ("company_project_funds_increase" as const)
+        : ("construction_enterprise_funds_increase" as const);
     return {
       entryKind: "original",
       input: {
@@ -1114,19 +1130,17 @@ export class SpotProcurementRefundOperatingSourceAdapter
         impacts: [
           {
             idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
-            sourceImpactKey: isCompanyPayer
-              ? "company_project_funds_increase"
-              : "construction_enterprise_funds_increase",
-            impactKind: isCompanyPayer
-              ? "company_project_funds_increase"
-              : "construction_enterprise_funds_increase",
+            sourceImpactKey: impactKind,
+            impactKind,
             amountCents,
             direction: "increase",
             subjectRole: "payee",
             subject: payee,
-            description: isCompanyPayer
-              ? "零星采购退款冲减我方公司项目资金流出"
-              : "零星采购退款冲减施工企业项目资金流出"
+            description: isPublicCash
+              ? "零星采购公共现金退款冲减公共现金项目资金流出"
+              : isCompanyPayer
+                ? "零星采购退款冲减我方公司项目资金流出"
+                : "零星采购退款冲减施工企业项目资金流出"
           }
         ]
       }
@@ -1179,11 +1193,32 @@ export class SpotProcurementRefundOperatingSourceAdapter
     if (!discrepancy || discrepancy.procurementId !== procurement.id) {
       throw new BadRequestException("零采退款关联的差异事实不一致");
     }
-    if (
-      !payment ||
-      !payment.payeeNameSnapshot ||
-      (payment.paymentType && !payment.payerCompanyEntityId)
-    ) {
+    if (!payment || !payment.payeeNameSnapshot) {
+      throw new BadRequestException("零采退款关联的原付款主体或收款对象不完整");
+    }
+    const execFunding =
+      typeof tx.spotProcurementPaymentExecution?.findFirst === "function"
+        ? await tx.spotProcurementPaymentExecution.findFirst({
+            where: { paymentId: payment.id, voidedAt: null },
+            orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+            select: {
+              registeredOperationalPayment: {
+                select: { actualPayerCompanyId: true }
+              }
+            }
+          })
+        : null;
+    const isPublicCash =
+      payment.payerAccountKind === "public_cash" ||
+      Boolean(
+        execFunding?.registeredOperationalPayment &&
+          execFunding.registeredOperationalPayment.actualPayerCompanyId === null
+      );
+    const resolvedPayerCompanyId = isPublicCash
+      ? null
+      : (execFunding?.registeredOperationalPayment?.actualPayerCompanyId ??
+        payment.payerCompanyEntityId);
+    if (!isPublicCash && payment.paymentType && !resolvedPayerCompanyId) {
       throw new BadRequestException("零采退款关联的原付款主体或收款对象不完整");
     }
     const [effectiveDate, affiliate, projectContext] = await Promise.all([
@@ -1216,7 +1251,9 @@ export class SpotProcurementRefundOperatingSourceAdapter
         recordedByUserId: refund.recordedByUserId,
         refundMethod: refund.refundMethod,
         voucherFileId: refund.voucherFileId,
-        payerCompanyEntityId: payment.payerCompanyEntityId,
+        ...(isPublicCash ? { actualPayerKind: "public_cash" } : {}),
+        ...(payment.payerAccountKind ? { payerAccountKind: payment.payerAccountKind } : {}),
+        payerCompanyEntityId: resolvedPayerCompanyId,
         paymentType: payment.paymentType,
         refundCounterpartyId,
         refundCounterpartyUserId: payment.payeeUserId,

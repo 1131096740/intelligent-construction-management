@@ -44,7 +44,6 @@ export const OPERATING_PROJECTION_RISK_IMPACTS = Object.freeze([
   "clearing_open_reconciliation_risk", "clearing_continued_withheld_risk"
 ] as const);
 export const OPERATING_PROJECTION_REFUND_IMPACTS = Object.freeze([
-  "public_cash_funds_increase",
   "payment_refund_company_inflow", "payment_refund_public_cash_inflow",
   "cash_return_public_cash_inflow",
   "payment_correction_company_cash", "payment_correction_enterprise_cash", "payment_correction_public_cash", "payment_correction_opening_basis"

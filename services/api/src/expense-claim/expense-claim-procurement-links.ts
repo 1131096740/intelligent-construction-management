@@ -1064,6 +1064,32 @@ export async function autoCloseLinkedProcurementsOnApproval(
           gp.status === "approved_pending_procurement") ||
         (gp.requestProtocolVersion === 1 && gp.status === "archived")
       ) {
+        const [otherPendingDirect, otherPendingLinked] = await Promise.all([
+          typeof tx.expenseClaim?.count === "function"
+            ? tx.expenseClaim.count({
+                where: {
+                  generalProcurementId: gp.id,
+                  id: { not: params.claimId },
+                  status: "approval_pending"
+                }
+              })
+            : Promise.resolve(0),
+          typeof tx.expenseClaimProcurementLink?.count === "function"
+            ? tx.expenseClaimProcurementLink.count({
+                where: {
+                  generalProcurementId: gp.id,
+                  expenseClaimId: { not: params.claimId },
+                  isActive: true,
+                  expenseClaim: { status: "approval_pending" }
+                }
+              })
+            : Promise.resolve(0)
+        ]);
+        if (otherPendingDirect + otherPendingLinked > 0) {
+          throw new ConflictException(
+            `综合采购申请 ${gp.code} 仍有其他审批中的付款或报销，无法自动完成`
+          );
+        }
         await tx.generalProcurement.update({
           where: { id: gp.id },
           data: {
@@ -1190,6 +1216,81 @@ export async function autoCloseLinkedProcurementsOnApproval(
     }
 
     const activePayments = paymentsBySpId.get(sp.id) ?? [];
+    if (activePayments.some((payment) => payment.status === "approval_pending")) {
+      throw new ConflictException(
+        `零星材料采购申请 ${sp.code} 仍有审批中的付款申请，无法自动完成`
+      );
+    }
+    const [
+      otherPendingDirectClaims,
+      otherPendingLinkedClaims,
+      pendingVersions,
+      requestedTermination,
+      unresolvedDiscrepancies
+    ] = await Promise.all([
+      typeof tx.expenseClaim?.count === "function"
+        ? tx.expenseClaim.count({
+            where: {
+              spotProcurementId: sp.id,
+              id: { not: params.claimId },
+              status: "approval_pending"
+            }
+          })
+        : Promise.resolve(0),
+      typeof tx.expenseClaimProcurementLink?.count === "function"
+        ? tx.expenseClaimProcurementLink.count({
+            where: {
+              spotProcurementId: sp.id,
+              expenseClaimId: { not: params.claimId },
+              isActive: true,
+              expenseClaim: { status: "approval_pending" }
+            }
+          })
+        : Promise.resolve(0),
+      typeof tx.spotProcurementVersion?.count === "function"
+        ? tx.spotProcurementVersion.count({
+            where: {
+              procurementId: sp.id,
+              status: { in: ["draft", "approval_pending"] }
+            }
+          })
+        : Promise.resolve(0),
+      typeof tx.spotProcurementAbnormalTermination?.findFirst === "function"
+        ? tx.spotProcurementAbnormalTermination.findFirst({
+            where: { procurementId: sp.id, status: "requested" },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof tx.spotProcurementDiscrepancy?.count === "function"
+        ? tx.spotProcurementDiscrepancy.count({
+            where: {
+              procurementId: sp.id,
+              invalidatedAt: null,
+              status: { not: "resolved" }
+            }
+          })
+        : Promise.resolve(0)
+    ]);
+    if (otherPendingDirectClaims + otherPendingLinkedClaims > 0) {
+      throw new ConflictException(
+        `零星材料采购申请 ${sp.code} 仍有其他审批中的垫付报销，无法自动完成`
+      );
+    }
+    if (pendingVersions > 0) {
+      throw new ConflictException(
+        `零星材料采购申请 ${sp.code} 存在待审批或草稿修订版，无法自动完成`
+      );
+    }
+    if (requestedTermination) {
+      throw new ConflictException(
+        `零星材料采购申请 ${sp.code} 存在待确认的异常终止申请，无法自动完成`
+      );
+    }
+    if (unresolvedDiscrepancies > 0) {
+      throw new ConflictException(
+        `零星材料采购申请 ${sp.code} 存在未处理完毕的收货差异，无法自动完成`
+      );
+    }
     for (const payment of activePayments) {
       if (!isUntouchedSpotPlaceholderPayment(payment)) {
         // 拍板 C：采购办结不阻断或互斥已生成的有效直付单（出纳待办与实付仍可正常执行）
@@ -1241,7 +1342,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
         status: "approved_in_progress",
         closedAt: null
       },
-      data: { status: "closed", closedAt: now }
+      data: { status: "closed", closedAt: now, closedByUserId: params.actorUserId }
     });
     if (closedSp.count !== 1) {
       throw new ConflictException(
@@ -1277,6 +1378,164 @@ export async function autoCloseLinkedProcurementsOnApproval(
   }
 
   return { closedIds, alreadyClosedIds, invalidatedPlaceholderIds };
+}
+
+export async function reopenAutoClosedProcurementsOnClaimFullVoid(
+  tx: TxLike,
+  audit: Pick<AuditService, "record"> | undefined,
+  params: {
+    claimId: string;
+    claimCode: string;
+    actorUserId: string;
+    activeLinks: ReadonlyArray<{
+      procurementKind: string;
+      generalProcurementId: string | null;
+      spotProcurementId: string | null;
+    }>;
+  }
+): Promise<{ reopenedGeneralIds: string[]; reopenedSpotIds: string[] }> {
+  const reopenedGeneralIds: string[] = [];
+  const reopenedSpotIds: string[] = [];
+  if (!params.activeLinks.length) {
+    return { reopenedGeneralIds, reopenedSpotIds };
+  }
+
+  const gpIds = [
+    ...new Set(
+      params.activeLinks
+        .filter((link) => link.procurementKind === "general" && link.generalProcurementId)
+        .map((link) => link.generalProcurementId!)
+    )
+  ];
+  const spIds = [
+    ...new Set(
+      params.activeLinks
+        .filter((link) => link.procurementKind === "spot_material" && link.spotProcurementId)
+        .map((link) => link.spotProcurementId!)
+    )
+  ];
+
+  if (gpIds.length > 0 && typeof tx.generalProcurement?.findMany === "function") {
+    const gps = await tx.generalProcurement.findMany({
+      where: { id: { in: gpIds }, status: "closed" },
+      select: { id: true, code: true, projectId: true, requestProtocolVersion: true }
+    });
+    for (const gp of gps) {
+      const [otherDirect, otherLinked] = await Promise.all([
+        typeof tx.expenseClaim?.count === "function"
+          ? tx.expenseClaim.count({
+              where: {
+                generalProcurementId: gp.id,
+                id: { not: params.claimId },
+                status: { notIn: ["draft", "rejected", "voided", "withdrawn", "abandoned"] }
+              }
+            })
+          : Promise.resolve(0),
+        typeof tx.expenseClaimProcurementLink?.count === "function"
+          ? tx.expenseClaimProcurementLink.count({
+              where: {
+                generalProcurementId: gp.id,
+                expenseClaimId: { not: params.claimId },
+                isActive: true
+              }
+            })
+          : Promise.resolve(0)
+      ]);
+      if (otherDirect + otherLinked > 0) continue;
+      const nextStatus =
+        gp.requestProtocolVersion === 1 ? "archived" : "approved_pending_procurement";
+      await tx.generalProcurement.update({
+        where: { id: gp.id },
+        data: {
+          status: nextStatus,
+          closedAt: null,
+          closedByUserId: null,
+          closeNote: null,
+          revision: { increment: 1 }
+        }
+      });
+      reopenedGeneralIds.push(gp.id);
+      if (audit) {
+        await audit.record(tx, {
+          actorUserId: params.actorUserId,
+          action: "general_procurement.reopen_after_claim_void",
+          businessType: "general_procurement",
+          businessId: gp.id,
+          metadata: {
+            procurementId: gp.id,
+            procurementCode: gp.code,
+            projectId: gp.projectId,
+            expenseClaimId: params.claimId,
+            expenseClaimCode: params.claimCode,
+            reopenedStatus: nextStatus
+          }
+        });
+      }
+    }
+  }
+
+  if (spIds.length > 0 && typeof tx.spotProcurement?.findMany === "function") {
+    const sps = await tx.spotProcurement.findMany({
+      where: { id: { in: spIds }, status: "closed" },
+      select: { id: true, code: true, projectId: true, currentVersionId: true }
+    });
+    for (const sp of sps) {
+      const [otherLinked, otherPaidPayments] = await Promise.all([
+        typeof tx.expenseClaimProcurementLink?.count === "function"
+          ? tx.expenseClaimProcurementLink.count({
+              where: {
+                spotProcurementId: sp.id,
+                expenseClaimId: { not: params.claimId },
+                isActive: true
+              }
+            })
+          : Promise.resolve(0),
+        typeof tx.spotProcurementPayment?.count === "function"
+          ? tx.spotProcurementPayment.count({
+              where: {
+                procurementId: sp.id,
+                invalidatedAt: null,
+                status: { in: ["partially_paid", "paid", "closed"] }
+              }
+            })
+          : Promise.resolve(0)
+      ]);
+      if (otherLinked > 0 || otherPaidPayments > 0) continue;
+      await tx.spotProcurement.updateMany({
+        where: { id: sp.id, status: "closed" },
+        data: {
+          status: "approved_in_progress",
+          closedAt: null,
+          closedByUserId: null,
+          closeNote: null
+        }
+      });
+      if (typeof tx.spotProcurementReceipt?.updateMany === "function") {
+        await tx.spotProcurementReceipt.updateMany({
+          where: { procurementId: sp.id, status: "locked" },
+          data: { status: "reviewed", lockedAt: null }
+        });
+      }
+      reopenedSpotIds.push(sp.id);
+      if (audit) {
+        await audit.record(tx, {
+          actorUserId: params.actorUserId,
+          action: "spot_procurement.application.reopen_after_claim_void",
+          businessType: "spot_procurement_application",
+          businessId: sp.currentVersionId ?? sp.id,
+          metadata: {
+            procurementId: sp.id,
+            procurementCode: sp.code,
+            projectId: sp.projectId,
+            expenseClaimId: params.claimId,
+            expenseClaimCode: params.claimCode
+          }
+        });
+      }
+    }
+  }
+
+  return { reopenedGeneralIds, reopenedSpotIds };
 }
 
 const GENERAL_PROCUREMENT_CATEGORY_LABELS: Record<string, string> = {
@@ -1569,11 +1828,93 @@ export interface GeneralProcurementLinkedClaimItem {
   handledByUserId: string;
   applicantUserId: string | null;
   requestedAmountCents: bigint;
+  companyPayableAmountCents?: bigint;
+  loanOffsetAmountCents?: bigint;
+  voidedRemainingAmountCents: bigint;
+  refundedAmountCents: bigint;
+  effectiveAmountCents: bigint;
   fundedAmountCents: bigint;
+  netPaidAmountCents: bigint;
   createdAt: Date;
   linkedProcurementCount: number;
   linkedProcurementCodes: string[];
   viaProcurementLink: boolean;
+}
+
+export function effectiveLinkedClaimOccupiedAmountCents(claim: {
+  claimType: string;
+  status: string;
+  requestedAmountCents: bigint;
+  companyPayableAmountCents?: bigint | null;
+  voidedRemainingAmountCents?: bigint | null;
+}): bigint {
+  const voided = claim.voidedRemainingAmountCents ?? 0n;
+  if (
+    claim.claimType === "incidental_expense" &&
+    ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
+    typeof claim.companyPayableAmountCents === "bigint"
+  ) {
+    return claim.companyPayableAmountCents >= 0n ? claim.companyPayableAmountCents : 0n;
+  }
+  return claim.requestedAmountCents > voided ? claim.requestedAmountCents - voided : 0n;
+}
+
+export function effectiveLinkedClaimNetPaidAmountCents(claim: {
+  fundedAmountCents: bigint;
+  refundedAmountCents?: bigint | null;
+}): bigint {
+  const refunded = claim.refundedAmountCents ?? 0n;
+  return claim.fundedAmountCents > refunded ? claim.fundedAmountCents - refunded : 0n;
+}
+
+export async function loadClaimRefundedCentsMap(
+  db: {
+    expenseClaimPaymentExecution?: { findMany?: unknown };
+    paymentExecutionRefund?: { findMany?: unknown };
+  },
+  claimIds: readonly string[]
+): Promise<Map<string, bigint>> {
+  const refundedByClaimId = new Map<string, bigint>();
+  if (
+    claimIds.length === 0 ||
+    typeof db.expenseClaimPaymentExecution?.findMany !== "function" ||
+    typeof db.paymentExecutionRefund?.findMany !== "function"
+  ) {
+    return refundedByClaimId;
+  }
+  const executions = await (
+    db.expenseClaimPaymentExecution.findMany as (args: unknown) => Promise<
+      Array<{ id: string; expenseClaimId: string }>
+    >
+  )({
+    where: { expenseClaimId: { in: [...claimIds] }, status: "confirmed" },
+    select: { id: true, expenseClaimId: true }
+  });
+  if (!executions.length) return refundedByClaimId;
+  const claimIdByExecId = new Map(
+    executions.map((item) => [item.id, item.expenseClaimId])
+  );
+  const refunds = await (
+    db.paymentExecutionRefund.findMany as (args: unknown) => Promise<
+      Array<{ expenseClaimPaymentExecutionId: string | null; amountCents: bigint }>
+    >
+  )({
+    where: {
+      executionType: "expense_claim_payment_execution",
+      expenseClaimPaymentExecutionId: { in: executions.map((item) => item.id) }
+    },
+    select: { expenseClaimPaymentExecutionId: true, amountCents: true }
+  });
+  for (const refund of refunds) {
+    if (!refund.expenseClaimPaymentExecutionId) continue;
+    const claimId = claimIdByExecId.get(refund.expenseClaimPaymentExecutionId);
+    if (!claimId) continue;
+    refundedByClaimId.set(
+      claimId,
+      (refundedByClaimId.get(claimId) ?? 0n) + refund.amountCents
+    );
+  }
+  return refundedByClaimId;
 }
 
 export async function loadProcurementInvoiceAttachmentsForClaims(
@@ -1656,6 +1997,8 @@ export async function loadGeneralProcurementLinkedClaims(
   db: {
     expenseClaim?: { findMany?: unknown };
     expenseClaimProcurementLink?: { findMany?: unknown };
+    expenseClaimPaymentExecution?: { findMany?: unknown };
+    paymentExecutionRefund?: { findMany?: unknown };
   },
   procurementId: string
 ): Promise<{
@@ -1677,6 +2020,9 @@ export async function loadGeneralProcurementLinkedClaims(
               handledByUserId: string;
               applicantUserId: string | null;
               requestedAmountCents: bigint;
+              companyPayableAmountCents?: bigint;
+              loanOffsetAmountCents?: bigint;
+              voidedRemainingAmountCents?: bigint;
               fundedAmountCents: bigint;
               createdAt: Date;
             }>
@@ -1695,6 +2041,9 @@ export async function loadGeneralProcurementLinkedClaims(
             handledByUserId: true,
             applicantUserId: true,
             requestedAmountCents: true,
+            companyPayableAmountCents: true,
+            loanOffsetAmountCents: true,
+            voidedRemainingAmountCents: true,
             fundedAmountCents: true,
             createdAt: true
           }
@@ -1718,6 +2067,9 @@ export async function loadGeneralProcurementLinkedClaims(
                 handledByUserId: string;
                 applicantUserId: string | null;
                 requestedAmountCents: bigint;
+                companyPayableAmountCents?: bigint;
+                loanOffsetAmountCents?: bigint;
+                voidedRemainingAmountCents?: bigint;
                 fundedAmountCents: bigint;
                 createdAt: Date;
               };
@@ -1740,6 +2092,9 @@ export async function loadGeneralProcurementLinkedClaims(
                 handledByUserId: true,
                 applicantUserId: true,
                 requestedAmountCents: true,
+                companyPayableAmountCents: true,
+                loanOffsetAmountCents: true,
+                voidedRemainingAmountCents: true,
                 fundedAmountCents: true,
                 createdAt: true
               }
@@ -1751,10 +2106,17 @@ export async function loadGeneralProcurementLinkedClaims(
   const linkClaimIds = [
     ...new Set(activeLinkRows.map((row) => row.expenseClaimId))
   ];
-  const siblingLinks =
+  const fundedClaimIds = [
+    ...new Set(
+      [...directClaims, ...activeLinkRows.map((row) => row.expenseClaim)]
+        .filter((claim) => claim.fundedAmountCents > 0n)
+        .map((claim) => claim.id)
+    )
+  ];
+  const [siblingLinks, refundedByClaimId] = await Promise.all([
     linkClaimIds.length > 0 &&
     typeof db.expenseClaimProcurementLink?.findMany === "function"
-      ? await (
+      ? (
           db.expenseClaimProcurementLink.findMany as (args: unknown) => Promise<
             Array<{
               expenseClaimId: string;
@@ -1769,7 +2131,9 @@ export async function loadGeneralProcurementLinkedClaims(
             generalProcurement: { select: { code: true } }
           }
         })
-      : [];
+      : Promise.resolve([]),
+    loadClaimRefundedCentsMap(db, fundedClaimIds)
+  ]);
 
   const codesByClaimId = new Map<string, string[]>();
   for (const s of siblingLinks) {
@@ -1782,9 +2146,21 @@ export async function loadGeneralProcurementLinkedClaims(
 
   const byId = new Map<string, GeneralProcurementLinkedClaimItem>();
   for (const c of directClaims) {
+    const voidedRemainingAmountCents = c.voidedRemainingAmountCents ?? 0n;
+    const refundedAmountCents = refundedByClaimId.get(c.id) ?? 0n;
     byId.set(c.id, {
       ...c,
       handledByNameSnapshot: c.handledByNameSnapshot ?? c.applicantNameSnapshot,
+      voidedRemainingAmountCents,
+      refundedAmountCents,
+      effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents({
+        ...c,
+        voidedRemainingAmountCents
+      }),
+      netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+        fundedAmountCents: c.fundedAmountCents,
+        refundedAmountCents
+      }),
       linkedProcurementCount: 1,
       linkedProcurementCodes: [],
       viaProcurementLink: false
@@ -1793,9 +2169,21 @@ export async function loadGeneralProcurementLinkedClaims(
   for (const row of activeLinkRows) {
     const c = row.expenseClaim;
     const codes = codesByClaimId.get(c.id) ?? [];
+    const voidedRemainingAmountCents = c.voidedRemainingAmountCents ?? 0n;
+    const refundedAmountCents = refundedByClaimId.get(c.id) ?? 0n;
     byId.set(c.id, {
       ...c,
       handledByNameSnapshot: c.handledByNameSnapshot ?? c.applicantNameSnapshot,
+      voidedRemainingAmountCents,
+      refundedAmountCents,
+      effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents({
+        ...c,
+        voidedRemainingAmountCents
+      }),
+      netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+        fundedAmountCents: c.fundedAmountCents,
+        refundedAmountCents
+      }),
       linkedProcurementCount: codes.length || 1,
       linkedProcurementCodes: codes,
       viaProcurementLink: true
@@ -1812,6 +2200,8 @@ export async function loadSpotProcurementLinkedClaims(
   db: {
     expenseClaim?: { findMany?: unknown };
     expenseClaimProcurementLink?: { findMany?: unknown };
+    expenseClaimPaymentExecution?: { findMany?: unknown };
+    paymentExecutionRefund?: { findMany?: unknown };
   },
   procurementId: string
 ): Promise<GeneralProcurementLinkedClaimItem[]> {
@@ -1830,6 +2220,9 @@ export async function loadSpotProcurementLinkedClaims(
               handledByUserId: string;
               applicantUserId: string | null;
               requestedAmountCents: bigint;
+              companyPayableAmountCents?: bigint;
+              loanOffsetAmountCents?: bigint;
+              voidedRemainingAmountCents?: bigint;
               fundedAmountCents: bigint;
               createdAt: Date;
             }>
@@ -1848,6 +2241,9 @@ export async function loadSpotProcurementLinkedClaims(
             handledByUserId: true,
             applicantUserId: true,
             requestedAmountCents: true,
+            companyPayableAmountCents: true,
+            loanOffsetAmountCents: true,
+            voidedRemainingAmountCents: true,
             fundedAmountCents: true,
             createdAt: true
           }
@@ -1871,6 +2267,9 @@ export async function loadSpotProcurementLinkedClaims(
                 handledByUserId: string;
                 applicantUserId: string | null;
                 requestedAmountCents: bigint;
+                companyPayableAmountCents?: bigint;
+                loanOffsetAmountCents?: bigint;
+                voidedRemainingAmountCents?: bigint;
                 fundedAmountCents: bigint;
                 createdAt: Date;
               };
@@ -1893,6 +2292,9 @@ export async function loadSpotProcurementLinkedClaims(
                 handledByUserId: true,
                 applicantUserId: true,
                 requestedAmountCents: true,
+                companyPayableAmountCents: true,
+                loanOffsetAmountCents: true,
+                voidedRemainingAmountCents: true,
                 fundedAmountCents: true,
                 createdAt: true
               }
@@ -1904,10 +2306,17 @@ export async function loadSpotProcurementLinkedClaims(
   const linkClaimIds = [
     ...new Set(activeLinkRows.map((row) => row.expenseClaimId))
   ];
-  const siblingLinks =
+  const fundedClaimIds = [
+    ...new Set(
+      [...directClaims, ...activeLinkRows.map((row) => row.expenseClaim)]
+        .filter((claim) => claim.fundedAmountCents > 0n)
+        .map((claim) => claim.id)
+    )
+  ];
+  const [siblingLinks, refundedByClaimId] = await Promise.all([
     linkClaimIds.length > 0 &&
     typeof db.expenseClaimProcurementLink?.findMany === "function"
-      ? await (
+      ? (
           db.expenseClaimProcurementLink.findMany as (args: unknown) => Promise<
             Array<{
               expenseClaimId: string;
@@ -1922,7 +2331,9 @@ export async function loadSpotProcurementLinkedClaims(
             spotProcurement: { select: { code: true } }
           }
         })
-      : [];
+      : Promise.resolve([]),
+    loadClaimRefundedCentsMap(db, fundedClaimIds)
+  ]);
 
   const codesByClaimId = new Map<string, string[]>();
   for (const s of siblingLinks) {
@@ -1935,9 +2346,21 @@ export async function loadSpotProcurementLinkedClaims(
 
   const byId = new Map<string, GeneralProcurementLinkedClaimItem>();
   for (const c of directClaims) {
+    const voidedRemainingAmountCents = c.voidedRemainingAmountCents ?? 0n;
+    const refundedAmountCents = refundedByClaimId.get(c.id) ?? 0n;
     byId.set(c.id, {
       ...c,
       handledByNameSnapshot: c.handledByNameSnapshot ?? c.applicantNameSnapshot,
+      voidedRemainingAmountCents,
+      refundedAmountCents,
+      effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents({
+        ...c,
+        voidedRemainingAmountCents
+      }),
+      netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+        fundedAmountCents: c.fundedAmountCents,
+        refundedAmountCents
+      }),
       linkedProcurementCount: 1,
       linkedProcurementCodes: [],
       viaProcurementLink: false
@@ -1946,9 +2369,21 @@ export async function loadSpotProcurementLinkedClaims(
   for (const row of activeLinkRows) {
     const c = row.expenseClaim;
     const codes = codesByClaimId.get(c.id) ?? [];
+    const voidedRemainingAmountCents = c.voidedRemainingAmountCents ?? 0n;
+    const refundedAmountCents = refundedByClaimId.get(c.id) ?? 0n;
     byId.set(c.id, {
       ...c,
       handledByNameSnapshot: c.handledByNameSnapshot ?? c.applicantNameSnapshot,
+      voidedRemainingAmountCents,
+      refundedAmountCents,
+      effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents({
+        ...c,
+        voidedRemainingAmountCents
+      }),
+      netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+        fundedAmountCents: c.fundedAmountCents,
+        refundedAmountCents
+      }),
       linkedProcurementCount: codes.length || 1,
       linkedProcurementCodes: codes,
       viaProcurementLink: true

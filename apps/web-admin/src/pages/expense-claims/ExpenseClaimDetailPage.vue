@@ -528,10 +528,20 @@ const canOpenPayment = computed(() => Boolean(
 ));
 const paymentActionLabel = computed(() => frozenPayment.value ? "核对原实际付款"
   : detail.value?.claimType === "incidental_expense" ? "登记实际付款" : isPublicCashPaymentContext.value ? "登记公共现金实付" : "登记公司补付");
-const workbenchRemaining = computed(() => {
+const workbenchFundsSummary = computed(() => {
   const claim = detail.value;
-  if (!claim) return "0";
-  return computeExpenseClaimFundsSummary(claim).remainingPayableCents;
+  if (!claim) return null;
+  return computeExpenseClaimFundsSummary(claim);
+});
+const workbenchRemaining = computed(() => workbenchFundsSummary.value?.remainingPayableCents ?? "0");
+const workbenchHasRefund = computed(() => {
+  const refunded = workbenchFundsSummary.value?.refundedCents;
+  if (!refunded) return false;
+  try {
+    return BigInt(refunded) > 0n;
+  } catch {
+    return false;
+  }
 });
 const workbenchPaymentRecords = computed(() => {
   const claim = detail.value;
@@ -541,13 +551,17 @@ const workbenchPaymentRecords = computed(() => {
       ...row,
       paidAt: row.occurredAt,
       payerName: null as string | null,
+      status: "confirmed" as string,
+      reversedAt: null as string | null,
       paymentBatch: undefined as ExpenseClaimDetailReadModel["paymentExecutions"][number]["paymentBatch"]
     }));
   }
   return claim.paymentExecutions.map(row => ({
     ...row,
     voucherFileId: row.effectiveVoucherFileId ?? row.voucherFileId ?? row.paymentBatch?.voucherFileId ?? null,
-    payerName: row.registeredFunding?.actualPayerName ?? null
+    payerName: row.registeredFunding?.actualPayerName ?? null,
+    status: row.status ?? "confirmed",
+    reversedAt: row.reversedAt ?? null
   }));
 });
 function eligibleFundingSources(account: FundAccount) {
@@ -872,7 +886,13 @@ function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["inci
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function statusLabel(value: string, hasRejection = false) {
   if (value === "draft" && hasRejection) return "已驳回（待修改）";
-  if (value === "voided" && Boolean(detail.value?.closedShortAt)) return "已整单作废";
+  if (
+    value === "voided" &&
+    (Boolean(detail.value?.closedShortAt) ||
+      BigInt(detail.value?.voidedRemainingAmountCents || "0") > 0n)
+  ) {
+    return "已整单作废（未付）";
+  }
   if (isPublicCashPaymentSubject.value) {
     if (value === "approved_pending_payment") return "待公共现金付款";
     if (value === "partially_paid") return "部分公共现金付款";
@@ -2803,7 +2823,7 @@ watch(
           :title="workbenchAction === 'record' ? '付款记录' : '登记实际付款'"
           :business-code="`${title} · ${detail.code}`"
           :status-label="statusLabel(detail.status)"
-          :status-tone="workbenchRemaining === '0' ? 'success' : 'warning'"
+          :status-tone="detail.status === 'voided' || detail.status === 'withdrawn' ? 'default' : detail.status === 'rejected' ? 'danger' : workbenchRemaining === '0' ? 'success' : 'warning'"
           back-label="返回付款工作台"
           :busy="paymentSubmitting"
           wide
@@ -2867,10 +2887,34 @@ watch(
               </dl>
               <div class="expense-payment-workbench__hero-amounts">
                 <div class="expense-payment-workbench__hero-metric">
-                  <span>{{ workbenchAction === 'record' ? '累计实付' : '剩余待付' }}</span>
-                  <strong class="jg-money">{{ amount(workbenchAction === 'record' ? detail.fundedAmountCents : workbenchRemaining) }}</strong>
+                  <span>{{ workbenchAction === 'record' ? (workbenchHasRefund ? '净实付' : '累计实付') : '剩余待付' }}</span>
+                  <strong class="jg-money">{{ amount(workbenchAction === 'record' ? (workbenchHasRefund ? (workbenchFundsSummary?.netPaidCents ?? detail.fundedAmountCents) : detail.fundedAmountCents) : workbenchRemaining) }}</strong>
                 </div>
-                <div class="expense-payment-workbench__hero-sub">
+                <div
+                  v-if="workbenchHasRefund"
+                  class="expense-payment-workbench__hero-sub"
+                >
+                  <span>累计实付</span>
+                  <span class="jg-money">{{ amount(detail.fundedAmountCents) }}</span>
+                </div>
+                <div
+                  v-if="workbenchHasRefund"
+                  class="expense-payment-workbench__hero-sub"
+                >
+                  <span>累计退款</span>
+                  <span class="jg-money">{{ amount(workbenchFundsSummary?.refundedCents ?? '0') }}</span>
+                </div>
+                <div
+                  v-if="workbenchHasRefund && workbenchAction !== 'record'"
+                  class="expense-payment-workbench__hero-sub"
+                >
+                  <span>净实付</span>
+                  <span class="jg-money">{{ amount(workbenchFundsSummary?.netPaidCents ?? detail.fundedAmountCents) }}</span>
+                </div>
+                <div
+                  v-if="!workbenchHasRefund || workbenchAction === 'record'"
+                  class="expense-payment-workbench__hero-sub"
+                >
                   <span>{{ workbenchAction === 'record' ? '剩余待付' : '累计实付' }}</span>
                   <span class="jg-money">{{ amount(workbenchAction === 'record' ? workbenchRemaining : detail.fundedAmountCents) }}</span>
                 </div>
@@ -2979,8 +3023,13 @@ watch(
                   <dl class="expense-payment-workbench__facts">
                     <div>
                       <dt>实付金额</dt>
-                      <dd class="jg-money">
+                      <dd class="jg-money expense-claim-detail__bank-row">
                         <strong>{{ amount(record.amountCents) }}</strong>
+                        <JgStatusTag
+                          v-if="record.status === 'reversed' || record.reversedAt"
+                          label="已冲销"
+                          tone="default"
+                        />
                       </dd>
                     </div>
                     <div>

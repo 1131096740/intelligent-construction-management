@@ -3046,23 +3046,22 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         "BX-DRAFT",
         "BX-PENDING",
         "BX-PAY",
-        "BX-PART-PAY",
-        "BX-REJECTED"
+        "BX-PART-PAY"
       ]);
       expect(activeLedger.summary).toMatchObject({
-        total: 5,
+        total: 4,
         drafts: 1,
         inProgress: 1,
         pendingFunds: 2,
         completed: 3,
-        ended: 2
+        ended: 3
       });
 
       const draftsLedger = await service.listLedger("actor", { view: "drafts" });
       expect(draftsLedger.rows.map((row) => row.code)).toEqual(["BX-DRAFT"]);
-      expect(draftsLedger.summary.total).toBe(5);
+      expect(draftsLedger.summary.total).toBe(4);
       expect(draftsLedger.summary.completed).toBe(3);
-      expect(draftsLedger.summary.ended).toBe(2);
+      expect(draftsLedger.summary.ended).toBe(3);
 
       const inProgressLedger = await service.listLedger("actor", { view: "in_progress" });
       expect(inProgressLedger.rows.map((row) => row.code)).toEqual(["BX-PENDING"]);
@@ -3077,13 +3076,13 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         "JK-DISBURSED"
       ]);
       expect(completedLedger.pagination.total).toBe(3);
-      expect(completedLedger.summary.total).toBe(5);
+      expect(completedLedger.summary.total).toBe(4);
       expect(completedLedger.summary.completed).toBe(3);
-      expect(completedLedger.summary.ended).toBe(2);
+      expect(completedLedger.summary.ended).toBe(3);
 
       const endedLedger = await service.listLedger("actor", { view: "ended" });
-      expect(endedLedger.rows.map((row) => row.code)).toEqual(["BX-VOIDED", "BX-WITHDRAWN"]);
-      expect(endedLedger.pagination.total).toBe(2);
+      expect(endedLedger.rows.map((row) => row.code)).toEqual(["BX-REJECTED", "BX-VOIDED", "BX-WITHDRAWN"]);
+      expect(endedLedger.pagination.total).toBe(3);
 
       // claimType filter scopes completed & ended summary counts consistently
       const loanLedger = await service.listLedger("actor", { view: "all", claimType: "loan" });
@@ -3110,7 +3109,7 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     expect(tx.expenseClaim.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          status: { in: ["voided", "withdrawn"] }
+          status: { in: ["rejected", "voided", "withdrawn"] }
         })
       })
     );
@@ -3118,7 +3117,7 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     expect(tx.expenseClaim.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          status: { notIn: ["paid", "offset_completed", "disbursed", "voided", "withdrawn"] }
+          status: { notIn: ["paid", "offset_completed", "disbursed", "rejected", "voided", "withdrawn"] }
         })
       })
     );

@@ -4,8 +4,9 @@ import { useRoute, useRouter } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 import {
   formatCentsBigIntYuan,
+  formatTenThousandthsBigIntYuan,
   sumCentsValues,
-  sumDisplayAmounts
+  sumDisplayAmountsScaled
 } from "../../lib/ledger-totals";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
@@ -20,7 +21,7 @@ import {
 } from "../../api/general-procurement.api";
 import { fetchProjects } from "../../api/project-operating.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -194,8 +195,8 @@ const selectionSummaryText = computed(() => {
   if (selectedRows.value.length === 0) return "";
   const anchor = selectedRows.value[0]!;
   const scopeLabel = procurementScope(anchor) === "company_daily" ? "公司日常" : anchor.projectName;
-  const estimated = sumDisplayAmounts(selectedRows.value.map((row) => estimatedAmountText(row)));
-  const amountPart = estimated.count > 0 ? ` · 预计参考 ${formatCentsBigIntYuan(estimated.totalCents)}` : "";
+  const estimated = sumDisplayAmountsScaled(selectedRows.value.map((row) => estimatedAmountText(row)));
+  const amountPart = estimated.count > 0 ? ` · 预计参考 ${formatTenThousandthsBigIntYuan(estimated.totalTenThousandths)}` : "";
   return `${scopeLabel}${amountPart}`;
 });
 
@@ -219,22 +220,17 @@ function startMergedReimbursement() {
 
 const gpPageFootData = computed(() => {
   if (!rows.value.length) return [];
-  const estimated = sumDisplayAmounts(rows.value.map((row) => estimatedAmountText(row)));
-  const seenMergedClaimIds = new Set<string>();
-  const dedupedActualCents: Array<string | null | undefined> = [];
+  const estimated = sumDisplayAmountsScaled(rows.value.map((row) => estimatedAmountText(row)));
+  const directAndStandaloneActualCents: Array<string | null | undefined> = [];
   let hasMergedRows = false;
   for (const row of rows.value) {
     const merged = row.mergedReimbursement;
     if (merged && (merged.isMergedReimbursement || merged.linkedProcurementCount > 1)) {
       hasMergedRows = true;
-      if (seenMergedClaimIds.has(merged.claimId)) {
-        continue;
-      }
-      seenMergedClaimIds.add(merged.claimId);
     }
-    dedupedActualCents.push(row.actualAmountCents);
+    directAndStandaloneActualCents.push(row.actualAmountCents);
   }
-  const actual = sumCentsValues(dedupedActualCents);
+  const actual = sumCentsValues(directAndStandaloneActualCents);
   const firstColKey = String(
     visibleTableColumns.value.find((col) => col.colKey !== "selection")?.colKey ?? "code"
   );
@@ -246,7 +242,7 @@ const gpPageFootData = computed(() => {
   return [
     {
       [firstColKey]: `本页合计（${rows.value.length} 笔）`,
-      estimatedAmount: estimated.count > 0 ? formatCentsBigIntYuan(estimated.totalCents) : "—",
+      estimatedAmount: estimated.count > 0 ? formatTenThousandthsBigIntYuan(estimated.totalTenThousandths) : "—",
       actualAmount: actualText
     }
   ];
@@ -456,7 +452,14 @@ function actualAmountText(row: ProcurementListItem) {
       ? `（共${rowWithList.mergedReimbursements!.length}笔报销）`
       : "";
   if (row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)) {
-    return `合并整单 ¥${centsTextToYuanText(row.mergedReimbursement.totalAmountCents)}（${row.mergedReimbursement.linkedProcurementCount}张）${extraCount}`;
+    const mergedPart = `合并整单 ${formatCentsDisplay(row.mergedReimbursement.totalAmountCents)}（${row.mergedReimbursement.linkedProcurementCount}张）${extraCount}`;
+    const hasDirectActual =
+      row.actualAmountCents != null &&
+      /^-?\d+$/u.test(row.actualAmountCents.trim()) &&
+      BigInt(row.actualAmountCents.trim()) > 0n;
+    return hasDirectActual
+      ? `直付/单独报销 ${formatCentsDisplay(row.actualAmountCents!)} + ${mergedPart}`
+      : mergedPart;
   }
   return row.actualAmountCents == null
     ? "待确定"

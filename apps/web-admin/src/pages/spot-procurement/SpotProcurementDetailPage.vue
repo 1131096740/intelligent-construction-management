@@ -59,6 +59,7 @@ import {
   fetchSpotProcurementCreateProjectOptions,
   prepareSpotProcurementReviewAction,
   prepareSpotProcurementWithdrawalAction,
+  rejectSpotProcurementAbnormalTermination,
   requestSpotProcurementAbnormalTermination,
   recreateSpotProcurementPaymentDraft,
   submitSpotProcurement,
@@ -66,6 +67,7 @@ import {
   uploadSpotProcurementDraftFile,
   updateSpotProcurementDraft,
   voidSpotProcurement,
+  withdrawSpotProcurementAbnormalTermination,
   type PrepareSpotProcurementReviewActionResult,
   type PrepareSpotProcurementWithdrawalActionResult,
   type SpotProcurementCreateProjectOptionReadModel,
@@ -499,6 +501,14 @@ const abnormalTerminationConfirmVisible = ref(false);
 const abnormalTerminationConfirmError = ref("");
 const abnormalTerminationConfirmErrorCode = ref<string | null>(null);
 const abnormalTerminationConfirmProcurementId = ref("");
+const abnormalTerminationRejectVisible = ref(false);
+const abnormalTerminationRejectError = ref("");
+const abnormalTerminationRejectErrorCode = ref<string | null>(null);
+const abnormalTerminationRejectProcurementId = ref("");
+const abnormalTerminationWithdrawVisible = ref(false);
+const abnormalTerminationWithdrawError = ref("");
+const abnormalTerminationWithdrawErrorCode = ref<string | null>(null);
+const abnormalTerminationWithdrawProcurementId = ref("");
 let detailRouteGeneration = 0;
 let detailLoadRequestId = 0;
 let submitOperationId = 0;
@@ -628,6 +638,22 @@ const abnormalTerminationConfirmAction = computed(() =>
   abnormalTerminationConfirmProcurementId.value
     ? spotProcurementCapability.value.availableActions.find(
         (action) => action.key === "confirm_abnormal_termination"
+      ) ?? null
+    : null
+);
+const abnormalTerminationRejectAction = computed(() =>
+  spotProcurementCapability.value?.procurement.id ===
+  abnormalTerminationRejectProcurementId.value
+    ? spotProcurementCapability.value.availableActions.find(
+        (action) => action.key === "reject_abnormal_termination"
+      ) ?? null
+    : null
+);
+const abnormalTerminationWithdrawAction = computed(() =>
+  spotProcurementCapability.value?.procurement.id ===
+  abnormalTerminationWithdrawProcurementId.value
+    ? spotProcurementCapability.value.availableActions.find(
+        (action) => action.key === "withdraw_abnormal_termination"
       ) ?? null
     : null
 );
@@ -2715,6 +2741,42 @@ function openAbnormalTerminationConfirm() {
   abnormalTerminationConfirmVisible.value = true;
 }
 
+function openAbnormalTerminationReject() {
+  const current = detail.value;
+  const action = spotProcurementCapability.value?.availableActions.find(
+    (item) => item.key === "reject_abnormal_termination"
+  );
+  if (
+    !current ||
+    current.procurement.id !== spotProcurementCapability.value?.procurement.id ||
+    !action?.enabled
+  ) {
+    return;
+  }
+  abnormalTerminationRejectProcurementId.value = current.procurement.id;
+  abnormalTerminationRejectError.value = "";
+  abnormalTerminationRejectErrorCode.value = null;
+  abnormalTerminationRejectVisible.value = true;
+}
+
+function openAbnormalTerminationWithdraw() {
+  const current = detail.value;
+  const action = spotProcurementCapability.value?.availableActions.find(
+    (item) => item.key === "withdraw_abnormal_termination"
+  );
+  if (
+    !current ||
+    current.procurement.id !== spotProcurementCapability.value?.procurement.id ||
+    !action?.enabled
+  ) {
+    return;
+  }
+  abnormalTerminationWithdrawProcurementId.value = current.procurement.id;
+  abnormalTerminationWithdrawError.value = "";
+  abnormalTerminationWithdrawErrorCode.value = null;
+  abnormalTerminationWithdrawVisible.value = true;
+}
+
 function captureAbnormalTerminationContext(
   procurementIdValue: string
 ): AbnormalTerminationActionContext {
@@ -2758,6 +2820,34 @@ function requireCurrentAbnormalTerminationConfirmProcurementId(
     )
   ) {
     throw new Error("异常终止操作上下文已失效，请重新打开终止确认");
+  }
+  return context.procurementId;
+}
+
+function requireCurrentAbnormalTerminationRejectProcurementId(
+  context: AbnormalTerminationActionContext
+) {
+  if (
+    !abnormalTerminationContextIsCurrent(
+      context,
+      abnormalTerminationRejectProcurementId.value
+    )
+  ) {
+    throw new Error("异常终止驳回上下文已失效，请重新打开");
+  }
+  return context.procurementId;
+}
+
+function requireCurrentAbnormalTerminationWithdrawProcurementId(
+  context: AbnormalTerminationActionContext
+) {
+  if (
+    !abnormalTerminationContextIsCurrent(
+      context,
+      abnormalTerminationWithdrawProcurementId.value
+    )
+  ) {
+    throw new Error("异常终止撤回上下文已失效，请重新打开");
   }
   return context.procurementId;
 }
@@ -2909,6 +2999,103 @@ function confirmAbnormalTerminationAction() {
     );
 }
 
+function rejectAbnormalTerminationAction(values: { reason: string }) {
+  const context = captureAbnormalTerminationContext(
+    abnormalTerminationRejectProcurementId.value
+  );
+  const request = rejectSpotProcurementAbnormalTermination(
+    requireCurrentAbnormalTerminationRejectProcurementId(context),
+    { reason: values.reason }
+  );
+  actionBusy.value = true;
+  abnormalTerminationRejectError.value = "";
+  abnormalTerminationRejectErrorCode.value = null;
+  return request
+    .then(() => {
+      if (
+        !abnormalTerminationContextIsCurrent(
+          context,
+          abnormalTerminationRejectProcurementId.value
+        )
+      ) {
+        return;
+      }
+      abnormalTerminationRejectVisible.value = false;
+      showSuccess("已驳回异常终止申请，采购可继续正常办理或关单。");
+      return loadDetail();
+    })
+    .catch((error) => {
+      if (
+        !abnormalTerminationContextIsCurrent(
+          context,
+          abnormalTerminationRejectProcurementId.value
+        )
+      ) {
+        return;
+      }
+      abnormalTerminationRejectError.value = formatUnknownApiError(
+        error,
+        "驳回异常终止失败"
+      );
+      abnormalTerminationRejectErrorCode.value = readStructuredErrorCode(error);
+    })
+    .finally(() =>
+      finishAbnormalTerminationAction(
+        context,
+        abnormalTerminationRejectProcurementId.value
+      )
+    );
+}
+
+function withdrawAbnormalTerminationAction(values: { reason?: string }) {
+  const context = captureAbnormalTerminationContext(
+    abnormalTerminationWithdrawProcurementId.value
+  );
+  const request = withdrawSpotProcurementAbnormalTermination(
+    requireCurrentAbnormalTerminationWithdrawProcurementId(context),
+    { reason: values.reason }
+  );
+  actionBusy.value = true;
+  abnormalTerminationWithdrawError.value = "";
+  abnormalTerminationWithdrawErrorCode.value = null;
+  return request
+    .then(() => {
+      if (
+        !abnormalTerminationContextIsCurrent(
+          context,
+          abnormalTerminationWithdrawProcurementId.value
+        )
+      ) {
+        return;
+      }
+      abnormalTerminationWithdrawVisible.value = false;
+      showSuccess("已撤回异常终止申请，采购恢复正常办理。");
+      return loadDetail();
+    })
+    .catch((error) => {
+      if (
+        !abnormalTerminationContextIsCurrent(
+          context,
+          abnormalTerminationWithdrawProcurementId.value
+        )
+      ) {
+        return;
+      }
+      abnormalTerminationWithdrawError.value = formatUnknownApiError(
+        error,
+        "撤回异常终止失败"
+      );
+      abnormalTerminationWithdrawErrorCode.value =
+        readStructuredErrorCode(error);
+    })
+    .finally(() =>
+      finishAbnormalTerminationAction(
+        context,
+        abnormalTerminationWithdrawProcurementId.value
+      )
+    );
+}
+
 function runPrimaryAction() {
   const key = primaryAction.value?.key;
   if (key === "submit_approval") void runSubmit();
@@ -3026,6 +3213,14 @@ function clearDetailRouteContext() {
   abnormalTerminationConfirmError.value = "";
   abnormalTerminationConfirmErrorCode.value = null;
   abnormalTerminationConfirmProcurementId.value = "";
+  abnormalTerminationRejectVisible.value = false;
+  abnormalTerminationRejectError.value = "";
+  abnormalTerminationRejectErrorCode.value = null;
+  abnormalTerminationRejectProcurementId.value = "";
+  abnormalTerminationWithdrawVisible.value = false;
+  abnormalTerminationWithdrawError.value = "";
+  abnormalTerminationWithdrawErrorCode.value = null;
+  abnormalTerminationWithdrawProcurementId.value = "";
   editProjectSwitchRequestId += 1;
   editAutosaveSaver.cancel();
 }
@@ -3192,6 +3387,25 @@ onBeforeUnmount(() => {
             @click="openAbnormalTerminationConfirm"
           >
             {{ actionLabel("confirm_abnormal_termination") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('reject_abnormal_termination')"
+            theme="danger"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openAbnormalTerminationReject"
+          >
+            {{ actionLabel("reject_abnormal_termination") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('withdraw_abnormal_termination')"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openAbnormalTerminationWithdraw"
+          >
+            {{ actionLabel("withdraw_abnormal_termination") }}
           </t-button>
         </template>
       </JgDetailHeader>
@@ -4141,6 +4355,36 @@ onBeforeUnmount(() => {
       :error="abnormalTerminationConfirmError"
       :error-code="abnormalTerminationConfirmErrorCode"
       @confirm="confirmAbnormalTerminationAction"
+    />
+    <SensitiveActionDialog
+      v-if="abnormalTerminationRejectAction?.enabled"
+      v-model="abnormalTerminationRejectVisible"
+      title="驳回异常终止"
+      description="驳回后该异常终止申请失效，零星采购恢复正常办理与关单流程。"
+      confirm-text="确认驳回"
+      confirm-theme="danger"
+      :require-reason="true"
+      :require-password="false"
+      reason-label="驳回原因"
+      :loading="actionBusy"
+      :error="abnormalTerminationRejectError"
+      :error-code="abnormalTerminationRejectErrorCode"
+      @confirm="rejectAbnormalTerminationAction"
+    />
+    <SensitiveActionDialog
+      v-if="abnormalTerminationWithdrawAction?.enabled"
+      v-model="abnormalTerminationWithdrawVisible"
+      title="撤回异常终止"
+      description="撤回后该异常终止申请失效，零星采购恢复正常办理与关单流程。"
+      confirm-text="确认撤回"
+      confirm-theme="primary"
+      :require-reason="false"
+      :require-password="false"
+      reason-label="撤回说明（选填）"
+      :loading="actionBusy"
+      :error="abnormalTerminationWithdrawError"
+      :error-code="abnormalTerminationWithdrawErrorCode"
+      @confirm="withdrawAbnormalTerminationAction"
     />
     <ApprovalProgressPanel
       business-type="spot_procurement_version"
