@@ -121,7 +121,10 @@ describe("Cross-domain void-remaining frontend audit fixes", () => {
     const src = readSource("../expense-claims/ExpenseClaimDetailPage.vue");
     expect(src).toContain("const isFullVoidForClaim = computed(");
     expect(src).toContain('BigInt(detail.value.loanOffsetAmountCents || "0") === 0n');
-    expect(src).toContain('if (value === "voided" && Boolean(detail.value?.closedShortAt)) return "已整单作废";');
+    expect(src).toContain('value === "voided" &&');
+    expect(src).toContain("Boolean(detail.value?.closedShortAt) ||");
+    expect(src).toContain('BigInt(detail.value?.voidedRemainingAmountCents || "0") > 0n');
+    expect(src).toContain('return "已整单作废（未付）";');
     expect(src).toContain("claimVoidedRemainingNotice");
     expect(src).toContain('label: "结清处理"');
     const validateFnStart = src.indexOf("function validatePayment(");
