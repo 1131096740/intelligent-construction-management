@@ -140,6 +140,9 @@ describe("AffiliateBusinessLedgerPanel pending contract void flow", () => {
       actionAvailable: (row: { availableActions: string[] }, action: string) => boolean;
       openVoidContract: (row: ReturnType<typeof makeContractRow>) => void;
       submitVoidContract: (values: { password: string; reason: string }) => Promise<void>;
+      openRecord: (type: "contract" | "settlement" | "payment") => void;
+      contractForm: { value: { contractType: string } };
+      contractTypePickerResetKey: { value: number };
       voidVisible: { value: boolean };
       voidError: { value: string };
       voidDialogFacts: { value: Array<{ label: string; value: string }> };
@@ -295,5 +298,18 @@ describe("AffiliateBusinessLedgerPanel pending contract void flow", () => {
     expect(source).toContain(":require-reason=\"isContractSelfConfirm\"");
     const auth = useAuthStore();
     expect(auth).toBeDefined();
+  });
+
+  it("Handfeel B: resets contractType to blank and increments contractTypePickerResetKey on openRecord('contract')", () => {
+    const { scope, vm } = setupVm();
+    try {
+      const initialKey = vm.contractTypePickerResetKey.value;
+      vm.contractForm.value.contractType = "other";
+      vm.openRecord("contract");
+      expect(vm.contractForm.value.contractType).toBe("");
+      expect(vm.contractTypePickerResetKey.value).toBe(initialKey + 1);
+    } finally {
+      scope.stop();
+    }
   });
 });

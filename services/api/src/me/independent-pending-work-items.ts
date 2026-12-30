@@ -5,10 +5,8 @@ import {
 } from "@jiangkong/shared-domain";
 import type { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
-import {
-  fingerprint,
-  isHistoricalExpenseTakeoverBatch
-} from "../common/takeover-record.utils";
+import { isHistoricalExpenseTakeoverBatch } from "../common/takeover-record.utils";
+import { historyExpenseUnpostedFingerprint } from "../history-expense/history-expense.domain";
 import type { WorkItem, WorkbenchCardTone } from "./me.service";
 import type { WorkItemActionGroupKey } from "./work-item-action-group";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -78,19 +76,26 @@ function projectIdsWithAnyRole(
 }
 
 function takeoverRowsSnapshot(
-  rows: ReadonlyArray<{ id: string; rowNo?: number; revision: number; valuesSnapshot: unknown }>
+  rows: ReadonlyArray<{
+    id: string;
+    rowNo?: number;
+    revision: number;
+    reviewStatus?: string;
+    amountCents?: bigint | string | null;
+    generatedFactId?: string | null;
+    valuesSnapshot: unknown;
+  }>
 ): string {
-  const ordered = [...rows].sort((left, right) => {
-    const rowNoDiff = (left.rowNo ?? 0) - (right.rowNo ?? 0);
-    return rowNoDiff !== 0 ? rowNoDiff : left.id.localeCompare(right.id);
-  });
-  return fingerprint({
-    rows: ordered.map((row) => ({
+  return historyExpenseUnpostedFingerprint(
+    rows.map((row) => ({
       id: row.id,
       revision: row.revision,
-      values: row.valuesSnapshot
+      reviewStatus: row.reviewStatus ?? "pending",
+      amountCents: row.amountCents ?? null,
+      generatedFactId: row.generatedFactId ?? null,
+      valuesSnapshot: row.valuesSnapshot
     }))
-  });
+  );
 }
 
 function takeoverSnapshotFingerprint(value: unknown): string | undefined {
@@ -1048,8 +1053,19 @@ export async function independentPendingWorkItems(
       const rows = await prisma.projectOwnerContractSupplement.findMany({
         where:
           mode === "pending"
-            ? { projectId: { in: contractDirectorProjects }, status: "pending_confirm", voidedAt: null }
-            : { projectId: { in: visibleProjectIds }, recordedByUserId: userId, status: "pending_confirm", voidedAt: null },
+            ? {
+                projectId: { in: contractDirectorProjects },
+                status: "pending_confirm",
+                voidedAt: null,
+                ownerContract: { voidedAt: null, status: { in: ["effective", "confirmed"] } }
+              }
+            : {
+                projectId: { in: visibleProjectIds },
+                recordedByUserId: userId,
+                status: "pending_confirm",
+                voidedAt: null,
+                ownerContract: { voidedAt: null, status: { in: ["effective", "confirmed"] } }
+              },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -1061,11 +1077,24 @@ export async function independentPendingWorkItems(
           status: true,
           voidedAt: true,
           createdAt: true,
-          updatedAt: true
+          updatedAt: true,
+          ownerContract: {
+            select: {
+              status: true,
+              voidedAt: true
+            }
+          }
         }
       });
       for (const row of rows) {
         if (row.status !== "pending_confirm" || row.voidedAt) continue;
+        if (
+          row.ownerContract &&
+          (row.ownerContract.voidedAt ||
+            !["effective", "confirmed"].includes(row.ownerContract.status))
+        ) {
+          continue;
+        }
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}project-owner-contract-supplement:${row.id}`,
@@ -1413,8 +1442,15 @@ export async function independentPendingWorkItems(
       const rows = await prisma.operatingTakeoverBatch.findMany({
         where:
           mode === "pending"
-            ? { projectId: { in: financeDirectorProjects }, status: "under_review" }
-            : { projectId: { in: visibleProjectIds }, createdByUserId: userId, status: "under_review" },
+            ? {
+                projectId: { in: financeDirectorProjects },
+                status: { in: ["under_review", "partially_activated"] }
+              }
+            : {
+                projectId: { in: visibleProjectIds },
+                createdByUserId: userId,
+                status: { in: ["under_review", "partially_activated"] }
+              },
         orderBy: { updatedAt: "desc" },
         select: {
           id: true,
@@ -1433,6 +1469,9 @@ export async function independentPendingWorkItems(
               rowNo: true,
               sceneKey: true,
               revision: true,
+              reviewStatus: true,
+              amountCents: true,
+              generatedFactId: true,
               valuesSnapshot: true
             }
           },
@@ -1443,7 +1482,7 @@ export async function independentPendingWorkItems(
         }
       });
       for (const row of rows) {
-        if (row.status !== "under_review") continue;
+        if (row.status !== "under_review" && row.status !== "partially_activated") continue;
         const batchRows = Array.isArray(row.rows) ? row.rows : undefined;
         if (!isHistoricalExpenseTakeoverBatch(batchRows, row.sceneKeys)) continue;
         const currentSnapshot = batchRows ? takeoverRowsSnapshot(batchRows) : null;

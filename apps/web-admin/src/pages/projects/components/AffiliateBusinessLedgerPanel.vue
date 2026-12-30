@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
-import {
-  canonicalContractTypeLabel,
-  isDirectPaymentContract
-} from "@jiangkong/shared-domain";
+import { isDirectPaymentContract } from "@jiangkong/shared-domain";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -12,6 +9,12 @@ import {
   type JgLedgerColumnDefinition
 } from "../../../app/use-table-preferences";
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
+import JgContractTypeSettlementPicker from "../../../components/JgContractTypeSettlementPicker.vue";
+import {
+  contractTypeSelectionIncompleteMessage,
+  resolveContractTypeDisplayBadges,
+  type ContractPrimaryCategoryKey
+} from "../../../components/contract-type-picker.config";
 import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
@@ -178,18 +181,18 @@ const voidDialogFacts = computed(() => {
   ];
 });
 const contractForm = ref(createContractForm());
+const contractTypePickerResetKey = ref(0);
+const contractTypePickerRef = ref<{
+  primaryCategory: ContractPrimaryCategoryKey | "";
+  reset?: () => void;
+} | null>(null);
 const settlementForm = ref(createSettlementForm());
 const settlementRelationship = ref<"outside" | "upward">("outside");
 const paymentForm = ref(createPaymentForm());
 
-const contractTypeOptions = [
-  { label: "材料采购合同", value: "material_purchase" },
-  { label: "工程机械设备租赁合同", value: "equipment_rental" },
-  { label: "劳务分包合同", value: "labor_subcontract" },
-  { label: "专业分包合同", value: "professional_subcontract" },
-  { label: "其他合同", value: "other" },
-  { label: "直接付款合同", value: "general_direct_payment" }
-] satisfies Array<{ label: string; value: ProjectAffiliateContractType }>;
+function onContractTypeChange(value: string) {
+  contractForm.value.contractType = value as ProjectAffiliateContractType | "";
+}
 
 const basisOptions = [
   { label: "书面依据", value: "written" },
@@ -224,7 +227,7 @@ const DEFAULT_AFFILIATE_PAYMENT_SORT: PersonalTableSort = {
 
 const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateContractFactReadModel>[] = [
   { key: "externalContractReference", label: "外部合同编号", required: true, fixed: "left", defaultWidth: 184, minWidth: 150, cellRole: "code" },
-  { key: "contractType", label: "合同类型", defaultWidth: 170, minWidth: 140, cellRole: "short" },
+  { key: "contractType", label: "合同类型", defaultWidth: 210, minWidth: 168, cellRole: "short" },
   { key: "counterpartyName", label: "相对方", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
   { key: "amountCents", label: "金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", className: "jg-money", sortable: true },
   { key: "signedAt", label: "签订日期", defaultWidth: 120, minWidth: 108, cellRole: "time", sortable: true },
@@ -563,7 +566,10 @@ function openRecord(type: RecordType) {
   recordMode.value = "original";
   recordError.value = "";
   evidenceFiles.value = [];
-  if (type === "contract") contractForm.value = createContractForm();
+  if (type === "contract") {
+    contractForm.value = createContractForm();
+    contractTypePickerResetKey.value += 1;
+  }
   if (type === "settlement") { settlementForm.value = createSettlementForm(); settlementRelationship.value = "outside"; }
   if (type === "payment") paymentForm.value = createPaymentForm();
   recordVisible.value = true;
@@ -664,6 +670,15 @@ async function submitRecord() {
     }
     if (recordType.value === "contract") {
       const form = contractForm.value;
+      const contractType = form.contractType.trim() as ProjectAffiliateContractType | "";
+      if (!contractType) {
+        recordError.value = contractTypeSelectionIncompleteMessage(
+          contractTypePickerRef.value?.primaryCategory ?? "",
+          form.contractType,
+          "outside"
+        );
+        return;
+      }
       const evidenceFileId = evidenceFile
         ? (
             await uploadProjectAffiliateContractEvidenceWithCapability(
@@ -676,9 +691,9 @@ async function submitRecord() {
         : undefined;
       const derivedAmountNature = pricingModeToAmountNature(form.pricingMode);
       const allowAdvance =
-        !isDirectPaymentContract(form.contractType) && form.advanceAllowed;
+        !isDirectPaymentContract(contractType) && form.advanceAllowed;
       await recordProjectAffiliateContractFactWithCapability(props.projectId, {
-        contractType: form.contractType,
+        contractType,
         externalContractReference: required(form.externalContractReference, "外部合同编号"),
         counterpartyName: required(form.counterpartyName, "合同相对方"),
         ...(recordMode.value === "original" && counterpartyVersionId.value.trim()
@@ -1242,7 +1257,7 @@ function actionAvailable(
 
 function createContractForm() {
   return {
-    contractType: "material_purchase" as ProjectAffiliateContractType,
+    contractType: "" as ProjectAffiliateContractType | "",
     externalContractReference: "",
     counterpartyName: "",
     signedAt: todayText(),
@@ -1340,11 +1355,8 @@ function todayText() {
   return todayBeijingDate();
 }
 
-function contractTypeLabel(value: string) {
-  return canonicalContractTypeLabel(value, undefined, {
-    relationship: "outside",
-    fallback: "其他合同"
-  });
+function contractTypeBadges(value: string) {
+  return resolveContractTypeDisplayBadges(value, { relationship: "outside" });
 }
 
 watch(
@@ -1507,13 +1519,23 @@ function errorMessage(error: unknown, fallback: string) {
               :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               :title="row.counterpartyName || row.externalContractReference"
               :code="row.externalContractReference"
-              :subtitle="contractTypeLabel(row.contractType)"
               :status-label="statusLabel(row.status)"
               :status-tone="statusTheme(row.status)"
               :amount-label="row.amountCents !== null ? '合同金额' : undefined"
               :amount="row.amountCents !== null ? formatMoney(row.amountCents) : undefined"
               :facts="affiliateContractMobileFacts(row)"
             >
+              <template #subtitle>
+                <span class="affiliate-ledger__type-badges">
+                  <span>{{ contractTypeBadges(row.contractType).categoryLabel }}</span>
+                  <JgStatusTag
+                    v-if="contractTypeBadges(row.contractType).settlementBadge"
+                    :label="contractTypeBadges(row.contractType).settlementBadge!.shortLabel"
+                    :tone="contractTypeBadges(row.contractType).settlementBadge!.tone"
+                    size="small"
+                  />
+                </span>
+              </template>
               <template
                 v-if="normalizedFocusRecordId === row.id"
                 #tags
@@ -1589,7 +1611,15 @@ function errorMessage(error: unknown, fallback: string) {
             @reset-preferences="handleResetContractPreferences"
           >
             <template #contractType="{ row }">
-              {{ contractTypeLabel(row.contractType) }}
+              <div class="affiliate-ledger__type-badges">
+                <span>{{ contractTypeBadges(row.contractType).categoryLabel }}</span>
+                <JgStatusTag
+                  v-if="contractTypeBadges(row.contractType).settlementBadge"
+                  :label="contractTypeBadges(row.contractType).settlementBadge!.shortLabel"
+                  :tone="contractTypeBadges(row.contractType).settlementBadge!.tone"
+                  size="small"
+                />
+              </div>
             </template>
             <template #amountCents="{ row }">
               <span class="jg-money">{{ formatMoney(row.amountCents) }}</span>
@@ -2014,12 +2044,18 @@ function errorMessage(error: unknown, fallback: string) {
         />
 
         <template v-if="recordType === 'contract'">
-          <t-select
-            v-model="contractForm.contractType"
-            label="合同类型"
-            :options="contractTypeOptions"
-            :disabled="recordMode !== 'original'"
-          />
+          <div class="affiliate-ledger__field">
+            <span class="jg-field-label">合同类型与结算方式</span>
+            <JgContractTypeSettlementPicker
+              ref="contractTypePickerRef"
+              :model-value="contractForm.contractType"
+              relationship="outside"
+              :disabled="recordMode !== 'original'"
+              :reset-key="contractTypePickerResetKey"
+              test-id-prefix="affiliate-contract-type-picker"
+              @update:model-value="onContractTypeChange"
+            />
+          </div>
           <t-input
             v-model="contractForm.externalContractReference"
             label="外部合同编号"
@@ -2412,6 +2448,13 @@ function errorMessage(error: unknown, fallback: string) {
   display: grid;
   gap: var(--jg-space-xs);
   min-width: 0;
+}
+
+.affiliate-ledger__type-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .affiliate-ledger__switch-field {

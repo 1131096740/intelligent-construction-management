@@ -157,6 +157,32 @@
           </template>
         </t-alert>
 
+        <div
+          v-if="selectedContract && selectedContractTypeBadges"
+          class="contract-payment-mode-strip"
+          data-testid="payment-contract-mode-strip"
+          aria-label="当前合同付款口径摘要"
+        >
+          <div class="contract-payment-mode-strip__head">
+            <span class="contract-payment-mode-strip__label">当前合同付款口径</span>
+            <strong class="contract-payment-mode-strip__category">
+              {{ selectedContractTypeBadges.categoryLabel }}
+            </strong>
+            <JgStatusTag
+              v-if="selectedContractTypeBadges.settlementBadge"
+              :label="selectedContractTypeBadges.settlementBadge.label"
+              :tone="selectedContractTypeBadges.settlementBadge.tone"
+              size="small"
+            />
+            <span class="contract-payment-mode-strip__facts">
+              合同金额 {{ selectedContractAmountText }} · 相对方 {{ selectedContract.counterparty || "—" }}
+            </span>
+          </div>
+          <p class="contract-payment-mode-strip__summary">
+            {{ selectedContractAllowedMethodsSummary }}
+          </p>
+        </div>
+
         <label
           v-if="createForm.sourceType === 'settlement'"
           class="create-field create-field--wide"
@@ -170,6 +196,50 @@
           />
           <small>{{ selectedSettlementHint }}</small>
         </label>
+
+        <t-alert
+          v-if="showSettlementBlockedGuidance"
+          class="settlement-blocked-alert"
+          theme="warning"
+          :title="settlementBlockedTitle"
+          :message="settlementBlockedMessage"
+          data-testid="payment-settlement-blocked-alert"
+        >
+          <template
+            v-if="showSettlementBlockedActions"
+            #operation
+          >
+            <t-space size="small" break-line>
+              <t-button
+                v-if="!isAffiliateContractFact && canOpenSignedSettlementRegistration"
+                size="small"
+                variant="outline"
+                data-testid="payment-go-settlement-register-btn"
+                @click="goToSignedSettlementRegistration"
+              >
+                前往结算工作台登记结算
+              </t-button>
+              <t-button
+                v-else-if="isAffiliateContractFact && canOpenAffiliateSettlementRegistration"
+                size="small"
+                variant="outline"
+                data-testid="payment-go-project-workbench-btn"
+                @click="goToSignedSettlementRegistration"
+              >
+                前往项目工作台登记表外结算
+              </t-button>
+              <t-button
+                v-if="canViewSelectedContractDetail"
+                size="small"
+                variant="outline"
+                data-testid="payment-view-contract-detail-btn"
+                @click="goToSelectedContractDetail"
+              >
+                查看合同详情
+              </t-button>
+            </t-space>
+          </template>
+        </t-alert>
 
         <t-alert
           v-if="isAffiliatePayment"
@@ -198,8 +268,11 @@
             </strong>
             <span>
               累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents)">
+                · 扣留质保金 {{ formatCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents ?? '0') }}
+              </template>
               · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
-              <template v-if="affiliatePaymentPreview.proxyPaidCents !== '0'">
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
                 · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
               </template>
               · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
@@ -244,6 +317,9 @@
             <span>
               合同金额 {{ affiliatePaymentPreview.amountNature === 'uncapped' ? '无固定总价' : formatCents(affiliatePaymentPreview.effectiveContractAmountCents) }}
               · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+              <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
+                · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
+              </template>
               · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
               · 当前可申请 {{ affiliatePaymentPreview.remainingDirectPaymentCents === null ? '按审批把关（无固定总价）' : formatCents(affiliatePaymentPreview.remainingDirectPaymentCents) }}
             </span>
@@ -254,7 +330,7 @@
         </div>
 
         <div
-          v-if="createForm.sourceType === 'signed_settlement'"
+          v-if="createForm.sourceType === 'signed_settlement' && !showSettlementBlockedGuidance"
           class="signed-settlement-basis"
           aria-label="已签结算付款依据"
         >
@@ -273,7 +349,13 @@
               </strong>
               <span>
                 累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+                <template v-if="hasPositiveCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents)">
+                  · 扣留质保金 {{ formatCents(affiliatePaymentPreview.confirmedSignedRetentionWithheldCents ?? '0') }}
+                </template>
                 · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+                <template v-if="hasPositiveCents(affiliatePaymentPreview.proxyPaidCents)">
+                  · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
+                </template>
                 · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
                 · 当前可申请 {{ formatCents(affiliatePaymentPreview.remainingSettlementPayableCents) }}
               </span>
@@ -412,7 +494,7 @@
           {{
             createForm.sourceType === "contract_advance"
               ? "核对预付款额度"
-              : selectedContract?.canApplyContractDirectPayment
+              : contractPaymentRoute === "generic_direct"
                 ? "核对付款约定"
                 : "校验可付款额度"
           }}
@@ -649,6 +731,8 @@ import JgInvoiceSlotCard, {
   type InvoiceSlotDraft
 } from "../../components/JgInvoiceSlotCard.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import { resolveContractTypeDisplayBadges } from "../../components/contract-type-picker.config";
 import PaymentConfirmationSummary from "../../components/PaymentConfirmationSummary.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import SignedSettlementPaymentBasisPanel from "./SignedSettlementPaymentBasisPanel.vue";
@@ -716,6 +800,32 @@ const canOpenPaymentPlans = computed(() => {
     authStore.user.roleKeys,
     authStore.user.globalRoleKeys
   );
+});
+const SIGNED_SETTLEMENT_REGISTRATION_ROLE_SET = new Set<string>([
+  "contract_staff",
+  "contract_director"
+]);
+const canOpenSignedSettlementRegistration = computed(() => {
+  if (!authStore?.user) return false;
+  return [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ].some((role) => SIGNED_SETTLEMENT_REGISTRATION_ROLE_SET.has(role));
+});
+const canOpenProjectWorkbench = computed(() => {
+  if (!authStore?.user) return false;
+  return hasNavigationEntryAccess(
+    "project_workbench",
+    authStore.user.roleKeys,
+    authStore.user.globalRoleKeys
+  );
+});
+const canOpenAffiliateSettlementRegistration = computed(() => {
+  if (!authStore?.user || !canOpenProjectWorkbench.value) return false;
+  return canPerform("project.affiliate_settlement_fact.record", [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ]);
 });
 const canCreatePaymentPlan = computed(() => {
   if (!authStore?.user) return false;
@@ -916,6 +1026,45 @@ const contractPaymentRoute = computed<
 });
 const isAffiliatePayment = computed(() => selectedContract.value?.paymentSubjectType === "affiliate");
 const isContractAdvanceSource = computed(() => createForm.sourceType === "contract_advance");
+const selectedContractTypeBadges = computed(() => {
+  const contract = selectedContract.value;
+  if (!contract) return null;
+  if (contractPaymentRoute.value === "unsupported") {
+    return {
+      categoryLabel: "合同类型待确认",
+      settlementBadge: { label: "待核对口径", shortLabel: "待核对", tone: "warning" as const },
+      combinedLabel: "合同类型待确认"
+    };
+  }
+  return resolveContractTypeDisplayBadges(contract.contractTypeKey, {
+    relationship: isAffiliateContractFact.value ? "outside" : "inside",
+    canApplyContractDirectPayment:
+      contract.canApplyContractDirectPayment === true ||
+      isDirectPaymentContract(contract.contractTypeKey)
+  });
+});
+const selectedContractAmountText = computed(() => {
+  const contract = selectedContract.value;
+  if (!contract) return "—";
+  return contract.amountCents ? formatCents(contract.amountCents) : "无固定总价";
+});
+const selectedContractAllowedMethodsSummary = computed(() => {
+  if (contractPaymentRoute.value === "generic_direct") {
+    return isAffiliateContractFact.value
+      ? "当前合同允许按合同约定发起表外直接付款（不办结算、禁预付款）；实付后须另办履约确认计入成本。"
+      : "当前合同允许按已生效合同付款约定直接申请付款（不办结算、禁预付款）；实付后须在合同详情另办履约确认计入成本。";
+  }
+  if (contractPaymentRoute.value === "unsupported") {
+    return "当前合同类型尚未明确，暂不可判断合法付款方式，请联系合同部核对合同类型。";
+  }
+  if (isAffiliateContractFact.value) {
+    return "当前合同须先办理并确认施工企业结算，再按累计已确认结算发起付款需求审批。";
+  }
+  if (isAffiliatePayment.value) {
+    return "当前合同须先办理并确认结算（已签结算或单张结算），再发起施工企业付款需求审批。";
+  }
+  return "当前合同须先办理结算再付款（支持已签结算最近确认一期或单张结算）；如需先款后货，可选择「合同预付款」。";
+});
 const availablePaymentSourceOptions = computed(() => {
   if (["unselected", "unsupported"].includes(contractPaymentRoute.value)) return [];
   if (isAffiliateContractFact.value) {
@@ -931,6 +1080,76 @@ const availablePaymentSourceOptions = computed(() => {
       ? new Set<PaymentCreateSourceType>(["signed_settlement", "settlement"])
       : new Set<PaymentCreateSourceType>(["contract_advance", "signed_settlement", "settlement"]);
   return paymentCreateSourceOptions.filter((option) => allowed.has(option.value));
+});
+const canSwitchToContractAdvance = computed(() =>
+  availablePaymentSourceOptions.value.some((option) => option.value === "contract_advance")
+);
+const canViewSelectedContractDetail = computed(() =>
+  Boolean(
+    selectedContract.value &&
+      !isAffiliateContractFact.value &&
+      selectedContract.value.contractId
+  )
+);
+const showSettlementBlockedActions = computed(() =>
+  Boolean(
+    (!isAffiliateContractFact.value && canOpenSignedSettlementRegistration.value) ||
+      (isAffiliateContractFact.value && canOpenAffiliateSettlementRegistration.value) ||
+      canViewSelectedContractDetail.value
+  )
+);
+const showSettlementBlockedGuidance = computed(() => {
+  if (!selectedContract.value || contractPaymentRoute.value !== "settlement_required") {
+    return false;
+  }
+  if (createForm.sourceType === "settlement") {
+    return settlementSelectOptions.value.length === 0;
+  }
+  if (createForm.sourceType === "signed_settlement") {
+    if (isAffiliateContractFact.value) {
+      return (
+        !affiliatePreviewBusy.value &&
+        !affiliatePreviewError.value &&
+        !affiliatePaymentPreview.value?.latestConfirmedSignedSettlement
+      );
+    }
+    return (
+      !signedSettlementBasisBusy.value &&
+      !signedSettlementBasisError.value &&
+      !latestSignedSettlement.value
+    );
+  }
+  if (createForm.sourceType === "affiliate_settlement_fact" && isAffiliateContractFact.value) {
+    return (
+      !affiliatePreviewBusy.value &&
+      !affiliatePreviewError.value &&
+      Boolean(affiliatePaymentPreview.value) &&
+      affiliatePaymentPreview.value!.settlementFacts.length === 0
+    );
+  }
+  return false;
+});
+const settlementBlockedTitle = computed(() => {
+  const categoryLabel = selectedContractTypeBadges.value?.categoryLabel || "当前合同";
+  return `当前合同为${categoryLabel}（需先结算后付款），暂不可直接付款`;
+});
+const settlementBlockedMessage = computed(() => {
+  if (isAffiliateContractFact.value) {
+    if (canOpenAffiliateSettlementRegistration.value) {
+      return "当前暂无可用的已确认表外结算，请先在项目工作台登记并确认表外结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+    }
+    return "当前暂无可用的已确认表外结算，请联系合同部在项目工作台补录并确认表外结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+  }
+  if (!canOpenSignedSettlementRegistration.value) {
+    if (canSwitchToContractAdvance.value) {
+      return "当前暂无可用的已确认结算，请联系合同员或合同部主管在结算工作台补录已签结算。如需先款后货可切换上方「合同预付款」；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+    }
+    return "当前暂无可用的已确认结算，请联系合同员或合同部主管在结算工作台补录已签结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+  }
+  if (canSwitchToContractAdvance.value) {
+    return "当前暂无可用的已确认结算。如需先款后货可切换上方「合同预付款」；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+  }
+  return "当前暂无可用的已确认结算，请先完成结算登记与确认；若本协议无需结算、属建档误选，请联系合同部主管核对。";
 });
 const paymentSourceSelectOptions = computed(() => {
   if (availablePaymentSourceOptions.value.length > 0) {
@@ -1485,7 +1704,7 @@ const submitDisabledReason = computed(() => {
     }
   }
   if (createForm.sourceType === "contract_due" && !visibleContractPaymentPreview.value) {
-    return selectedContract.value.canApplyContractDirectPayment
+    return contractPaymentRoute.value === "generic_direct"
       ? "请先核对合同付款约定和可申请金额。" : "请先校验可付款额度，确认当前可申请金额。";
   }
   if (createForm.sourceType === "contract_advance") {
@@ -1622,10 +1841,20 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           ? formatCents(settlement.payableAmountCents)
           : "请先校验可付款额度"
     },
+    ...(affiliatePreview &&
+    createForm.sourceType !== "affiliate_direct_payment" &&
+    hasPositiveCents(affiliatePreview.confirmedSignedRetentionWithheldCents)
+      ? [
+          {
+            label: "扣留质保金",
+            value: formatCents(affiliatePreview.confirmedSignedRetentionWithheldCents ?? "0")
+          }
+        ]
+      : []),
     {
       label: contractPaymentRoute.value === "generic_direct" && !affiliatePreview ? "合同累计占用" : "已付金额",
       value: affiliatePreview
-        ? formatCents(affiliatePreview.actualPaidCents)
+        ? formatAffiliateTotalPaid(affiliatePreview.actualPaidCents, affiliatePreview.proxyPaidCents)
         : contractPaymentRoute.value === "generic_direct" && preview
         ? formatCents(preview.genericContractCapacity.contractOccupiedCents)
         : signedCapacity
@@ -1647,6 +1876,27 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
 
 function formatCents(amountCents: string | null) {
   return formatCentsDisplay(amountCents, { emptyText: "无法计算余额" });
+}
+
+function hasPositiveCents(amountCents?: string | null): boolean {
+  if (!amountCents) return false;
+  try {
+    return BigInt(amountCents.trim()) > 0n;
+  } catch {
+    return false;
+  }
+}
+
+function formatAffiliateTotalPaid(actualPaidCents: string, proxyPaidCents?: string | null): string {
+  if (!hasPositiveCents(proxyPaidCents)) {
+    return formatCents(actualPaidCents);
+  }
+  try {
+    const totalCents = BigInt(actualPaidCents.trim() || "0") + BigInt((proxyPaidCents ?? "0").trim() || "0");
+    return `${formatCents(totalCents.toString())}（含已代付 ${formatCents(proxyPaidCents ?? "0")}）`;
+  } catch {
+    return formatCents(actualPaidCents);
+  }
 }
 
 function formatInputAmount(value: string) {
@@ -2281,6 +2531,40 @@ function goToTemporaryContractAdvances() {
   void router.push("/待补合同暂付款");
 }
 
+function goToSignedSettlementRegistration() {
+  if (isAffiliateContractFact.value) {
+    if (!canOpenAffiliateSettlementRegistration.value) return;
+    void router.push(
+      createForm.projectId
+        ? { path: "/项目经营", query: { projectId: createForm.projectId } }
+        : "/项目经营"
+    );
+    return;
+  }
+  if (!canOpenSignedSettlementRegistration.value) return;
+  const query: Record<string, string> = {};
+  if (createForm.projectId) {
+    query.projectId = createForm.projectId;
+  }
+  const contractId = selectedContract.value?.contractId?.trim();
+  if (contractId) {
+    query.contractId = contractId;
+  }
+  void router.push(
+    Object.keys(query).length > 0
+      ? { path: "/结算工作台/已签登记", query }
+      : "/结算工作台/已签登记"
+  );
+}
+
+function goToSelectedContractDetail() {
+  const contract = selectedContract.value;
+  if (!contract || contract.contractSourceKind === "affiliate_contract_fact" || !contract.contractId) {
+    return;
+  }
+  void router.push(`/合同管理/${encodeURIComponent(contract.contractId)}`);
+}
+
 watch(
   () => readSingleRouteQuery(route.query, "draftId"),
   (nextDraftId) => {
@@ -2310,8 +2594,11 @@ onMounted(async () => {
 <style scoped>
 .payment-workbench-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
   width: 100%;
+  max-width: var(--jg-layout-form-max-width);
+  margin-inline: auto;
   min-width: 0;
   color: var(--jg-color-text-primary);
 }
@@ -2343,7 +2630,7 @@ onMounted(async () => {
 
 .create-panel {
   min-width: 0;
-  padding-block: var(--jg-space-sm) var(--jg-space-lg);
+  padding: var(--jg-space-lg);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
@@ -2441,9 +2728,15 @@ onMounted(async () => {
 }
 
 .affiliate-payment-alert,
-.no-payable-contracts-alert {
+.no-payable-contracts-alert,
+.settlement-blocked-alert {
   grid-column: 1 / -1;
 }
+
+.contract-payment-mode-strip { display: grid; grid-column: 1 / -1; gap: var(--jg-space-xs); padding: var(--jg-space-sm) var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-muted); }
+.contract-payment-mode-strip__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); }
+.contract-payment-mode-strip__label, .contract-payment-mode-strip__facts, .contract-payment-mode-strip__summary { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.contract-payment-mode-strip__category { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
 
 .affiliate-settlement-radios {
   display: grid;
@@ -2518,20 +2811,6 @@ onMounted(async () => {
   display: grid;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-lg);
-}
-
-.payment-workbench-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-md);
-  width: 100%;
-  max-width: var(--jg-layout-form-max-width);
-  margin-inline: auto;
-  min-width: 0;
-}
-
-.create-panel {
-  padding: var(--jg-space-lg);
 }
 
 .capacity-explanation {

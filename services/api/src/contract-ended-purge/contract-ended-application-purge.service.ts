@@ -150,35 +150,80 @@ export class ContractEndedApplicationPurgeService {
   ) {
     const limit = this.limit(rawLimit);
     const batchId = randomUUID();
-    const [resumableReceipts, terminalCandidates] = await Promise.all([
-      this.prisma.contractEndedApplicationPurgeReceipt.findMany({
-        where: { status: { in: RESUMABLE_RECEIPT_STATUSES } },
-        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-        take: limit,
-        select: { contractVersionId: true }
-      }),
-      this.prisma.contractVersion.findMany({
+    const maxTerminalScan = Math.max(limit * 10, 200);
+    const pageSize = Math.min(Math.max(limit * 2, 40), 100);
+    const resumableReceipts = await this.prisma.contractEndedApplicationPurgeReceipt.findMany({
+      where: { status: { in: RESUMABLE_RECEIPT_STATUSES } },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: limit,
+      select: { contractVersionId: true }
+    });
+    const resumableIds = [...new Set(resumableReceipts.map((receipt) => receipt.contractVersionId))];
+    const resumableIdSet = new Set(resumableIds);
+    // Keep at least half of each batch available for fresh terminal candidates so stuck retryable receipts cannot starve new eligible rows.
+    const initialResumableBudget =
+      resumableIds.length > 0 && limit > 1
+        ? Math.min(resumableIds.length, Math.floor(limit / 2))
+        : resumableIds.length;
+    const processedIds = new Set<string>();
+    const results: Array<"completed" | "retryable" | "skipped"> = [];
+    let actionableCount = 0;
+
+    const runIds = async (ids: readonly string[]) => {
+      if (!ids.length) return;
+      for (const id of ids) processedIds.add(id);
+      const batchResults = await Promise.all(
+        ids.map((id) => this.purgeCandidate(id, batchId, now))
+      );
+      for (const status of batchResults) {
+        results.push(status);
+        if (status !== "skipped") actionableCount += 1;
+      }
+    };
+
+    if (initialResumableBudget > 0) {
+      await runIds(resumableIds.slice(0, initialResumableBudget));
+    }
+
+    let terminalScanned = 0;
+    while (actionableCount < limit && terminalScanned < maxTerminalScan) {
+      const batchTake = Math.min(pageSize, maxTerminalScan - terminalScanned);
+      const excludedIds = [...new Set([...processedIds, ...resumableIdSet])];
+      const terminalCandidates = await this.prisma.contractVersion.findMany({
         where: {
           status: { in: TERMINAL_STATUSES },
-          OR: [{ endedAt: { not: null } }, { firstSubmittedAt: { not: null } }]
+          OR: [{ endedAt: { not: null } }, { firstSubmittedAt: { not: null } }],
+          ...(excludedIds.length > 0 ? { NOT: { id: { in: excludedIds } } } : {})
         },
         orderBy: [{ endedAt: "asc" }, { id: "asc" }],
-        take: limit,
+        take: batchTake,
         select: { id: true }
-      })
-    ]);
-    const candidates = [...new Set([
-      ...resumableReceipts.map((receipt) => receipt.contractVersionId),
-      ...terminalCandidates.map((candidate) => candidate.id)
-    ])]
-      .slice(0, limit)
-      .map((id) => ({ id }));
-    const results = await Promise.all(
-      candidates.map((candidate) => this.purgeCandidate(candidate.id, batchId, now))
-    );
+      });
+      if (!terminalCandidates.length) break;
+      terminalScanned += terminalCandidates.length;
+
+      const freshIds = terminalCandidates
+        .map((candidate) => candidate.id)
+        .filter((id) => !processedIds.has(id) && !resumableIdSet.has(id));
+      if (!freshIds.length) break;
+      for (const candidateId of freshIds) {
+        if (actionableCount >= limit) break;
+        await runIds([candidateId]);
+      }
+      if (terminalCandidates.length < batchTake) break;
+    }
+
+    if (actionableCount < limit && initialResumableBudget < resumableIds.length) {
+      const remainingResumable = resumableIds
+        .slice(initialResumableBudget)
+        .filter((id) => !processedIds.has(id))
+        .slice(0, limit - actionableCount);
+      await runIds(remainingResumable);
+    }
+
     return {
       batchId,
-      scannedCount: candidates.length,
+      scannedCount: results.length,
       completedCount: results.filter((result) => result === "completed").length,
       retryableCount: results.filter((result) => result === "retryable").length,
       skippedCount: results.filter((result) => result === "skipped").length

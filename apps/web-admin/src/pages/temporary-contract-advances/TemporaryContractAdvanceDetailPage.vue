@@ -886,11 +886,18 @@ async function confirmVoidApproved(values: { reason: string; password: string })
   voidApprovedLoading.value = true;
   clearVoidApprovedError();
   try {
-    await abandonTemporaryContractAdvance(targetAdvanceId, {
-      expectedUpdatedAt: item.value.updatedAt,
-      reason: values.reason.trim(),
-      confirmationPassword: values.password
-    });
+    if (capabilities.value?.canVoidRemaining) {
+      await voidTemporaryContractAdvanceRemaining(targetAdvanceId, {
+        reason: values.reason.trim(),
+        confirmationPassword: values.password
+      });
+    } else {
+      await abandonTemporaryContractAdvance(targetAdvanceId, {
+        expectedUpdatedAt: item.value.updatedAt,
+        reason: values.reason.trim(),
+        confirmationPassword: values.password
+      });
+    }
     if (
       requestSeq !== voidApprovedRequestSeq ||
       advanceId.value !== requestedRouteAdvanceId ||

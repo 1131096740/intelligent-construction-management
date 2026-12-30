@@ -17,6 +17,7 @@ import {
   SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND,
   settlementAmountYuanToCents
 } from "../payment/signed-settlement-payment-capacity";
+import { loadAffiliateContractPaymentCapacity } from "../payment/affiliate-contract-payment-capacity";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import {
@@ -217,6 +218,35 @@ function decimalYuanToCentsBigInt(value: { toString(): string } | string | numbe
   return sign * cents;
 }
 
+function resolveContractVersionBaseAmountCents(
+  version: {
+    amountCents?: bigint | null;
+    amountYuan?: Prisma.Decimal | string | number | null;
+    numericProtocolVersion?: number | null;
+    amountLimitType?: string | null;
+  } | null | undefined
+): { isUnlimited: boolean; amountCents: bigint | null } {
+  if (!version) return { isUnlimited: false, amountCents: null };
+  const isUnlimited =
+    version.amountLimitType === "unlimited" ||
+    version.amountLimitType === "uncapped" ||
+    (version.numericProtocolVersion === 2 &&
+      (version.amountYuan === null || version.amountYuan === undefined));
+  if (isUnlimited) {
+    return { isUnlimited: true, amountCents: null };
+  }
+  if (version.numericProtocolVersion === 2) {
+    return {
+      isUnlimited: false,
+      amountCents: decimalYuanToCentsBigInt(version.amountYuan)
+    };
+  }
+  return {
+    isUnlimited: false,
+    amountCents: version.amountCents ?? null
+  };
+}
+
 const PAYMENT_CONTRACT_OVERVIEW_ROLES = new Set<RoleKey>([
   "chairman",
   "general_manager",
@@ -324,13 +354,14 @@ export class ApprovalRiskSummaryService {
 
   private async loadEffectiveContractAmountCents(
     contractId: string | null | undefined,
+    baseVersionId: string | null | undefined,
     baseAmountCents: bigint | null
   ): Promise<bigint | null> {
     if (!contractId || baseAmountCents === null) return baseAmountCents;
     const changeClient = (this.prisma as unknown as {
       contractSignedChange?: {
         findMany?: (args: {
-          where: { contractId: string; status: string };
+          where: { contractId: string; baseVersionId?: string; status: string };
           orderBy: Array<{ sequenceNo: "asc" }>;
           select: { sequenceNo: true; effectiveAmountYuan: true; amountDeltaYuan: true };
         }) => Promise<
@@ -346,7 +377,11 @@ export class ApprovalRiskSummaryService {
       return baseAmountCents;
     }
     const changes = await changeClient.findMany({
-      where: { contractId, status: "approved" },
+      where: {
+        contractId,
+        ...(baseVersionId ? { baseVersionId } : {}),
+        status: "approved"
+      },
       orderBy: [{ sequenceNo: "asc" }],
       select: { sequenceNo: true, effectiveAmountYuan: true, amountDeltaYuan: true }
     });
@@ -409,7 +444,15 @@ export class ApprovalRiskSummaryService {
               contractId,
               state: "confirmed"
             },
-            select: { id: true, number: true, confirmationNo: true, amountYuan: true }
+            select: {
+              id: true,
+              number: true,
+              confirmationNo: true,
+              amountYuan: true,
+              retentionWithheldYuan: true,
+              retentionReleasedYuan: true,
+              payableAmountYuan: true
+            }
           })
         : Promise.resolve([]),
       typeof this.prisma.contractTakeover?.findFirst === "function"
@@ -502,6 +545,7 @@ export class ApprovalRiskSummaryService {
 
     const seenSignedSettlementIds = new Set<string>();
     let signedSettledYuan = new Prisma.Decimal(0);
+    let signedPayableYuan = new Prisma.Decimal(0);
     for (const row of signedSettlements) {
       if (row.id) {
         if (seenSignedSettlementIds.has(row.id)) continue;
@@ -515,11 +559,28 @@ export class ApprovalRiskSummaryService {
             ? `YSJS-${row.id.slice(0, 6)}`
             : null);
       if (code && legacySettlementCodes.has(code)) continue;
-      signedSettledYuan = signedSettledYuan.plus(
-        new Prisma.Decimal(row.amountYuan == null ? 0 : row.amountYuan.toString())
-      );
+      const rowAmount = new Prisma.Decimal(row.amountYuan == null ? 0 : row.amountYuan.toString());
+      const rowPayable =
+        row.payableAmountYuan !== null && row.payableAmountYuan !== undefined
+          ? new Prisma.Decimal(row.payableAmountYuan.toString())
+          : rowAmount
+              .minus(
+                new Prisma.Decimal(
+                  row.retentionWithheldYuan == null ? 0 : row.retentionWithheldYuan.toString()
+                )
+              )
+              .plus(
+                new Prisma.Decimal(
+                  row.retentionReleasedYuan == null ? 0 : row.retentionReleasedYuan.toString()
+                )
+              );
+      signedSettledYuan = signedSettledYuan.plus(rowAmount);
+      signedPayableYuan = signedPayableYuan.plus(rowPayable);
     }
     const signedSettledCents = settlementAmountYuanToCents(signedSettledYuan);
+    const signedPayableCents = settlementAmountYuanToCents(signedPayableYuan);
+    const signedRetentionWithheldCents =
+      signedSettledCents > signedPayableCents ? signedSettledCents - signedPayableCents : 0n;
     const historicalSettledCents = options.excludeHistoricalSettled
       ? 0n
       : (historicalBalance?.settledCents ?? 0n);
@@ -532,7 +593,9 @@ export class ApprovalRiskSummaryService {
     const historicalRetentionWithheldCents =
       historicalRetentionNetCents > 0n ? historicalRetentionNetCents : 0n;
     const retentionWithheldCents =
-      legacyRetentionWithheldCents + historicalRetentionWithheldCents;
+      legacyRetentionWithheldCents +
+      signedRetentionWithheldCents +
+      historicalRetentionWithheldCents;
     const cumulativePayableCents = cumulativeSettledCents - retentionWithheldCents;
 
     const historicalAdvance = historicalAdvancePaymentBasis(
@@ -603,6 +666,7 @@ export class ApprovalRiskSummaryService {
       settlementId: true,
       signedSettlementId: true,
       affiliateContractFactId: true,
+      affiliateContractLedgerId: true,
       code: true,
       status: true,
       sourceType: true,
@@ -671,7 +735,15 @@ export class ApprovalRiskSummaryService {
       hasContractWideOverviewAccess && payment.contractVersionId
         ? this.prisma.contractVersion.findUnique({
             where: { id: payment.contractVersionId },
-            select: { id: true, amountCents: true, amountLimitType: true, status: true, draftData: true }
+            select: {
+              id: true,
+              amountCents: true,
+              amountYuan: true,
+              numericProtocolVersion: true,
+              amountLimitType: true,
+              status: true,
+              draftData: true
+            }
           })
         : Promise.resolve(null),
       !payment.contractId &&
@@ -680,6 +752,7 @@ export class ApprovalRiskSummaryService {
         ? this.prisma.projectAffiliateContractFact.findUnique({
             where: { id: payment.affiliateContractFactId },
             select: {
+              ledgerId: true,
               externalContractReference: true,
               counterpartyName: true,
               counterpartyVersionId: true,
@@ -774,20 +847,71 @@ export class ApprovalRiskSummaryService {
         duplicateRadar
       };
     }
-    const isUnlimited =
-      contractVersion?.amountLimitType === "unlimited" ||
-      affiliateContractFact?.amountNature === "open_amount";
-    const baseContractTotalCents =
-      contractVersion?.amountCents ?? affiliateContractFact?.amountCents ?? null;
+    const affiliateLedgerId =
+      payment.affiliateContractLedgerId ?? affiliateContractFact?.ledgerId ?? null;
+    const affiliateCapacity =
+      hasContractWideOverviewAccess &&
+      !payment.contractId &&
+      affiliateLedgerId &&
+      typeof this.prisma.projectAffiliateContractFact?.findMany === "function" &&
+      typeof this.prisma.projectAffiliateSettlementFact?.findMany === "function" &&
+      typeof this.prisma.projectAffiliatePaymentFact?.findMany === "function"
+        ? await loadAffiliateContractPaymentCapacity(
+            this.prisma as unknown as Prisma.TransactionClient,
+            {
+              projectId: payment.projectId,
+              affiliateContractLedgerId: affiliateLedgerId,
+              excludePaymentRequestId: payment.id
+            }
+          ).catch((error) => {
+            if (error instanceof NotFoundException) return null;
+            throw error;
+          })
+        : null;
+
+    const versionBase = resolveContractVersionBaseAmountCents(contractVersion);
+    const isUnlimited = affiliateCapacity
+      ? affiliateCapacity.amountNature === "uncapped"
+      : versionBase.isUnlimited ||
+        affiliateContractFact?.amountNature === "open_amount" ||
+        affiliateContractFact?.amountNature === "uncapped";
+    const baseContractTotalCents = affiliateCapacity
+      ? affiliateCapacity.effectiveContractAmountCents
+      : payment.contractId
+        ? versionBase.amountCents
+        : affiliateContractFact?.amountCents ?? null;
     const contractTotalCents = isUnlimited
-      ? baseContractTotalCents
-      : await this.loadEffectiveContractAmountCents(payment.contractId, baseContractTotalCents);
-    const cumulativeSettledCents = contractTotals?.cumulativeSettledCents ?? 0n;
-    const cumulativePayableCents = contractTotals?.cumulativePayableCents ?? 0n;
-    const retentionWithheldCents = contractTotals?.retentionWithheldCents ?? 0n;
-    const cumulativePaidCents = contractTotals?.cumulativePaidCents ?? payment.paidAmountCents;
+      ? null
+      : payment.contractId
+        ? await this.loadEffectiveContractAmountCents(
+            payment.contractId,
+            payment.contractVersionId,
+            baseContractTotalCents
+          )
+        : baseContractTotalCents;
+    const cumulativeSettledCents =
+      affiliateCapacity?.totalConfirmedSettledCents ??
+      contractTotals?.cumulativeSettledCents ??
+      0n;
+    const cumulativePayableCents =
+      affiliateCapacity?.totalConfirmedPayableCents ??
+      contractTotals?.cumulativePayableCents ??
+      0n;
+    const affiliateRetentionCents =
+      affiliateCapacity && affiliateCapacity.confirmedSignedRetentionWithheldCents > 0n
+        ? affiliateCapacity.confirmedSignedRetentionWithheldCents
+        : 0n;
+    const retentionWithheldCents = affiliateCapacity
+      ? affiliateRetentionCents
+      : contractTotals?.retentionWithheldCents ?? 0n;
+    const cumulativePaidCents = affiliateCapacity
+      ? affiliateCapacity.actualPaidCents + affiliateCapacity.proxyPaidCents
+      : contractTotals?.cumulativePaidCents ?? payment.paidAmountCents;
     const historicalPaidTotalCents = contractTotals?.historicalPaidTotalCents ?? 0n;
-    const inFlightCents = contractTotals?.inFlightCents ?? 0n;
+    const inFlightCents =
+      affiliateCapacity?.outstandingPaymentRequestCents ??
+      contractTotals?.inFlightCents ??
+      0n;
 
     const currentUnpaidCents =
       payment.status === "paid" || payment.remainingWithdrawnCents != null
@@ -1018,6 +1142,8 @@ export class ApprovalRiskSummaryService {
         status: true,
         firstSubmittedAt: true,
         amountCents: true,
+        amountYuan: true,
+        numericProtocolVersion: true,
         amountLimitType: true,
         changeType: true,
         taxFactStatus: true,
@@ -1068,16 +1194,26 @@ export class ApprovalRiskSummaryService {
       })
     ]);
 
-    const isUnlimited = currentVersion.amountLimitType === "unlimited";
+    const currentBase = resolveContractVersionBaseAmountCents(currentVersion);
+    const isUnlimited = currentBase.isUnlimited;
     const effectiveContractAmountCents = isUnlimited
-      ? currentVersion.amountCents
-      : await this.loadEffectiveContractAmountCents(contract.id, currentVersion.amountCents);
-    const contractEffectiveCents = effectiveContractAmountCents ?? currentVersion.amountCents;
+      ? null
+      : await this.loadEffectiveContractAmountCents(
+          contract.id,
+          currentVersion.id,
+          currentBase.amountCents
+        );
+    const contractEffectiveCents = effectiveContractAmountCents ?? currentBase.amountCents ?? 0n;
     const cumulativeSettledCents = contractTotals.cumulativeSettledCents;
     const cumulativePaidCents = contractTotals.cumulativePaidCents;
     const historicalPaidTotalCents = contractTotals.historicalPaidTotalCents;
     const prevVersion = readableVersions.find((v) => v.versionNo < currentVersion.versionNo);
-    const versionDeltaCents = prevVersion ? currentVersion.amountCents - prevVersion.amountCents : null;
+    const prevBase = prevVersion ? resolveContractVersionBaseAmountCents(prevVersion) : null;
+    const prevAmountCents = prevBase && !prevBase.isUnlimited ? prevBase.amountCents : null;
+    const versionDeltaCents =
+      !isUnlimited && currentBase.amountCents !== null && prevAmountCents !== null
+        ? currentBase.amountCents - prevAmountCents
+        : null;
 
     const partySnap = partySnapshots.find((s) => ["party_b", "counterparty", "supplier", "subcontractor", "payee"].includes(s.roleKey));
     const snapObj = recordObj(partySnap?.snapshot);
@@ -1100,8 +1236,8 @@ export class ApprovalRiskSummaryService {
         detail: "请重点核对单价条款、付款比例及结算确认边界"
       });
     }
-    if (versionDeltaCents !== null && prevVersion && prevVersion.amountCents > 0n) {
-      const pct = Number((versionDeltaCents * 10000n) / prevVersion.amountCents) / 100;
+    if (versionDeltaCents !== null && prevVersion && prevAmountCents !== null && prevAmountCents > 0n) {
+      const pct = Number((versionDeltaCents * 10000n) / prevAmountCents) / 100;
       if (pct >= 10) {
         flags.push({
           code: "major_increase",
@@ -1230,7 +1366,13 @@ export class ApprovalRiskSummaryService {
       this.prisma.contract.findUnique({ where: { id: settlement.contractId }, select: { code: true, name: true, counterparty: true } }),
       this.prisma.contractVersion.findUnique({
         where: { id: settlement.contractVersionId },
-        select: { amountCents: true, amountLimitType: true }
+        select: {
+          id: true,
+          amountCents: true,
+          amountYuan: true,
+          numericProtocolVersion: true,
+          amountLimitType: true
+        }
       }),
       this.loadContractFinancialTotals(settlement.contractId, {
         excludeSettlementId: settlement.id,
@@ -1245,12 +1387,14 @@ export class ApprovalRiskSummaryService {
       })
     ]);
 
-    const isUnlimited = version?.amountLimitType === "unlimited";
+    const versionBase = resolveContractVersionBaseAmountCents(version);
+    const isUnlimited = versionBase.isUnlimited;
     const effectiveContractTotalCents = isUnlimited
-      ? (version?.amountCents ?? 0n)
+      ? null
       : await this.loadEffectiveContractAmountCents(
           settlement.contractId,
-          version?.amountCents ?? 0n
+          settlement.contractVersionId,
+          versionBase.amountCents ?? 0n
         );
     const priorTotalCents = contractTotals.cumulativeSettledCents;
     const projectedTotalCents = priorTotalCents + settlement.amountCents;
@@ -1465,7 +1609,7 @@ export class ApprovalRiskSummaryService {
         !SPOT_PAYMENT_INACTIVE_RISK_STATUS_SET.has(p.status)
     );
 
-    const [attachments, versionLines, invoices] = await Promise.all([
+    const [attachments, versionLines, invoices, rawLinkedClaims] = await Promise.all([
       version
         ? this.prisma.spotProcurementAttachment.findMany({
             where: { versionId: version.id },
@@ -1486,8 +1630,53 @@ export class ApprovalRiskSummaryService {
             where: { paymentId: { in: effectivePayments.map((p) => p.id) }, status: "active" },
             select: { id: true }
           })
+        : Promise.resolve([]),
+      canReadProcurement && typeof this.prisma.expenseClaim?.findMany === "function"
+        ? this.prisma.expenseClaim.findMany({
+            where: {
+              OR: [
+                { spotProcurementId: procurement.id },
+                { procurementLinks: { some: { spotProcurementId: procurement.id, isActive: true } } }
+              ],
+              voidedAt: null,
+              status: { notIn: [...GENERAL_CLAIM_INACTIVE_RISK_STATUSES] }
+            },
+            select: { id: true, status: true, requestedAmountCents: true, fundedAmountCents: true }
+          })
         : Promise.resolve([])
     ]);
+
+    const effectiveLinkedClaims = rawLinkedClaims.filter(
+      (c) =>
+        !c.status ||
+        !GENERAL_CLAIM_INACTIVE_RISK_STATUSES.includes(
+          c.status as (typeof GENERAL_CLAIM_INACTIVE_RISK_STATUSES)[number]
+        )
+    );
+    const linkedClaimIds = effectiveLinkedClaims
+      .map((c) => c.id)
+      .filter((claimId): claimId is string => typeof claimId === "string" && claimId.length > 0);
+    const siblingSpotClaimLinks =
+      linkedClaimIds.length > 0 &&
+      typeof this.prisma.expenseClaimProcurementLink?.findMany === "function"
+        ? await this.prisma.expenseClaimProcurementLink.findMany({
+            where: { expenseClaimId: { in: linkedClaimIds }, isActive: true },
+            select: { expenseClaimId: true }
+          })
+        : [];
+    const spotClaimLinkCountByClaimId = new Map<string, number>();
+    for (const link of siblingSpotClaimLinks) {
+      spotClaimLinkCountByClaimId.set(
+        link.expenseClaimId,
+        (spotClaimLinkCountByClaimId.get(link.expenseClaimId) ?? 0) + 1
+      );
+    }
+    const singleLinkedClaims = effectiveLinkedClaims.filter(
+      (c) => !c.id || (spotClaimLinkCountByClaimId.get(c.id) ?? 1) <= 1
+    );
+    const mergedLinkedClaims = effectiveLinkedClaims.filter(
+      (c) => Boolean(c.id) && (spotClaimLinkCountByClaimId.get(c.id!) ?? 1) > 1
+    );
 
     const headerEstimatedCents = parseDecimalYuanToCents(version?.estimatedTotalAmount);
     const approvedAmountCents =
@@ -1501,11 +1690,19 @@ export class ApprovalRiskSummaryService {
         ? sumSpotLineEstimatedCents(versionLines)
         : null;
     const estimatedCents = headerEstimatedCents ?? approvedAmountCents ?? lineEstimatedCents;
-    const totalLinkedPaymentCents = effectivePayments.reduce(
+    const directSpotPaymentCents = effectivePayments.reduce(
       (sum, p) => sum + (p.settlementAmountCents || p.companyPaymentAmountCents),
       0n
     );
-    const totalPaidCents = effectivePayments.reduce((sum, p) => sum + p.paidAmountCents, 0n);
+    const linkedClaimTotalCents = singleLinkedClaims.reduce(
+      (sum, c) => sum + c.requestedAmountCents,
+      0n
+    );
+    const totalLinkedPaymentCents = directSpotPaymentCents + linkedClaimTotalCents;
+    const totalPaidCents =
+      effectivePayments.reduce((sum, p) => sum + p.paidAmountCents, 0n) +
+      singleLinkedClaims.reduce((sum, c) => sum + c.fundedAmountCents, 0n);
+    const linkedPaymentCount = effectivePayments.length + singleLinkedClaims.length;
     const primaryPayment = businessType === "spot_procurement_payment"
       ? visiblePayments.find((p) => p.id === id) ?? null
       : effectivePayments[0] ?? null;
@@ -1552,9 +1749,16 @@ export class ApprovalRiskSummaryService {
       amountCents: (estimatedCents ?? (totalLinkedPaymentCents > 0n ? totalLinkedPaymentCents : null))?.toString() ?? null,
       amountLabel: estimatedCents !== null ? "预估采购金额" : "关联采购金额",
       metrics: [
-        { key: "linked_payments", label: "关联付款笔数", valueText: `${effectivePayments.length} 笔` },
+        { key: "linked_payments", label: "关联付款笔数", valueText: `${linkedPaymentCount} 笔` },
         { key: "linked_amount", label: "关联付款总额", valueCents: totalLinkedPaymentCents.toString() },
-        { key: "paid_amount", label: "累计已付", valueCents: totalPaidCents.toString() }
+        { key: "paid_amount", label: "累计已付", valueCents: totalPaidCents.toString() },
+        ...(mergedLinkedClaims.length > 0
+          ? [{
+              key: "merged_claims",
+              label: "含多单合并报销",
+              valueText: `${mergedLinkedClaims.length} 笔（不计入单笔占用额）`
+            }]
+          : [])
       ],
       progress: estimatedCents && estimatedCents > 0n && totalLinkedPaymentCents > 0n
         ? {

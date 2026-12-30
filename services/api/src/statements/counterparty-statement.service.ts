@@ -26,7 +26,10 @@ import {
   isUpwardContractVersion,
   loadTakeoverRootDraftDataForContract
 } from "../contract/contract-subject-guard";
+import { recordValue } from "../contract-html-document/contract-html-document.types";
+import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
 import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { normalizeSettlementPeriod } from "../operating-ledger/settlement-source-dedup";
 import {
   formatUtcDateOnly,
   loadLegacyContractInvoicesByContractIds,
@@ -674,7 +677,18 @@ export class CounterpartyStatementService {
       const effectiveTime = change.reviewedAt ?? change.createdAt;
       return effectiveTime <= cutoffEnd;
     });
-    const baseContractAmountCents = effectiveVersion.amountCents;
+    const effectiveSimpleForm = recordValue(recordValue(effectiveVersion.draftData)[SIMPLE_FORM_KEY]);
+    const isUncappedContract =
+      effectiveVersion.amountLimitType === "unlimited" ||
+      effectiveVersion.amountLimitType === "uncapped" ||
+      effectiveSimpleForm.amountNature === "uncapped" ||
+      (effectiveVersion.numericProtocolVersion === 2 &&
+        (effectiveVersion.amountYuan === null || effectiveVersion.amountYuan === undefined));
+    const baseContractAmountCents = isUncappedContract
+      ? 0n
+      : effectiveVersion.numericProtocolVersion === 2
+        ? decimalYuanToCents(effectiveVersion.amountYuan)
+        : effectiveVersion.amountCents;
     let supplementalTotalDeltaCents = 0n;
     const supplementalAgreements: CounterpartyStatementSupplementalItem[] = filteredChanges.map((change) => {
       const deltaCents = decimalYuanToCents(change.amountDeltaYuan);
@@ -688,7 +702,9 @@ export class CounterpartyStatementService {
         confirmedAt: change.reviewedAt ? shanghaiDateOnly(change.reviewedAt) : null
       };
     });
-    const effectiveContractAmountCents = baseContractAmountCents + supplementalTotalDeltaCents;
+    const effectiveContractAmountCents = isUncappedContract
+      ? 0n
+      : baseContractAmountCents + supplementalTotalDeltaCents;
 
     const settlementItems: CounterpartyStatementSettlementItem[] = [];
     let cumulativeEffectiveSettlementCents = 0n;
@@ -727,9 +743,16 @@ export class CounterpartyStatementService {
       }
     }
 
+    const legacySettlementKeys = new Set<string>();
     for (const row of systemSettlements) {
       const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
+      if (row.code?.trim()) {
+        legacySettlementKeys.add(normalizeSettlementPeriod(row.code.trim()));
+      }
+      if (row.periodLabel?.trim()) {
+        legacySettlementKeys.add(normalizeSettlementPeriod(row.periodLabel.trim()));
+      }
       // 修复旧负结算 payableAmountCents=0n 扭曲质保金：负结算按 amountCents 冲减应付款
       const rowPayableCents =
         row.amountCents < 0n
@@ -761,12 +784,20 @@ export class CounterpartyStatementService {
       });
     }
 
-    const legacySettlementCodes = new Set(settlementItems.map((item) => item.code));
+    // 仅与旧 Settlement 跨源按标准化编号/期次去重；SignedContractSettlement 表内严格按主键 id 去重，
+    // 确保同号负向红冲结算不会被静默吞没。
+    const seenSignedSettlementIds = new Set<string>();
     for (const row of signedSettlements) {
+      if (row.id) {
+        if (seenSignedSettlementIds.has(row.id)) continue;
+        seenSignedSettlementIds.add(row.id);
+      }
       const refDate = row.reviewedAt ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
-      const code = row.number?.trim() || `YSJS-${row.confirmationNo?.toString() ?? row.id.slice(0, 6)}`;
-      if (legacySettlementCodes.has(code)) continue;
+      const rawNumber = row.number?.trim() || "";
+      const code = rawNumber || `YSJS-${row.confirmationNo?.toString() ?? row.id.slice(0, 6)}`;
+      const normalizedKey = normalizeSettlementPeriod(rawNumber || code);
+      if (normalizedKey && legacySettlementKeys.has(normalizedKey)) continue;
       const amountCents = decimalYuanToCents(row.amountYuan);
       const rowPayableCents =
         row.payableAmountYuan !== null && row.payableAmountYuan !== undefined
@@ -1095,7 +1126,9 @@ export class CounterpartyStatementService {
       retentionWithheldCents > 0n ||
       settlementItems.some((item) => BigInt(item.retentionWithheldCents ?? "0") > 0n);
     const payableUnpaidCents = cumulativePayableCents - cumulativePaidCents;
-    const remainingContractAmountCents = effectiveContractAmountCents - cumulativePaidCents;
+    const remainingContractAmountCents = isUncappedContract
+      ? 0n
+      : effectiveContractAmountCents - cumulativePaidCents;
 
     const contractCode = contract.code?.trim() || contract.temporaryCode?.trim() || contract.id.slice(0, 8);
     const statementNo = `DZD-${contractCode}-${asOfDate.replaceAll("-", "")}`;
@@ -1117,13 +1150,17 @@ export class CounterpartyStatementService {
       summary: {
         baseContractAmountCents: baseContractAmountCents.toString(),
         baseContractAmountYuan: formatMoneyCentsAsPlainYuan(baseContractAmountCents),
-        baseContractAmountDisplay: formatDisplayMoney(baseContractAmountCents),
+        baseContractAmountDisplay: isUncappedContract
+          ? "无固定总价"
+          : formatDisplayMoney(baseContractAmountCents),
         supplementalTotalDeltaCents: supplementalTotalDeltaCents.toString(),
         supplementalTotalDeltaYuan: formatMoneyCentsAsPlainYuan(supplementalTotalDeltaCents),
         supplementalTotalDeltaDisplay: formatSignedDisplayMoney(supplementalTotalDeltaCents),
         effectiveContractAmountCents: effectiveContractAmountCents.toString(),
         effectiveContractAmountYuan: formatMoneyCentsAsPlainYuan(effectiveContractAmountCents),
-        effectiveContractAmountDisplay: formatDisplayMoney(effectiveContractAmountCents),
+        effectiveContractAmountDisplay: isUncappedContract
+          ? "无固定总价"
+          : formatDisplayMoney(effectiveContractAmountCents),
         cumulativeEffectiveSettlementCents: cumulativeEffectiveSettlementCents.toString(),
         cumulativeEffectiveSettlementYuan: formatMoneyCentsAsPlainYuan(cumulativeEffectiveSettlementCents),
         cumulativeEffectiveSettlementDisplay: formatDisplayMoney(cumulativeEffectiveSettlementCents),
@@ -1155,7 +1192,9 @@ export class CounterpartyStatementService {
         isOverpaid: payableUnpaidCents < 0n,
         remainingContractAmountCents: remainingContractAmountCents.toString(),
         remainingContractAmountYuan: formatMoneyCentsAsPlainYuan(remainingContractAmountCents),
-        remainingContractAmountDisplay: formatDisplayMoney(remainingContractAmountCents)
+        remainingContractAmountDisplay: isUncappedContract
+          ? "—"
+          : formatDisplayMoney(remainingContractAmountCents)
       },
       supplementalAgreements,
       settlements: settlementItems,

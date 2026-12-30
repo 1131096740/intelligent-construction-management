@@ -265,10 +265,11 @@ function workItemsFixture(): WorkItemsReadModel {
         {
           ...base,
           id: "approval:overdue",
-          title: "付款审批已超时",
+          title: "付款审批",
           businessCode: "FK-002",
           amountText: "¥500,000.00",
           stayedText: "已停留 3 天",
+          overdue: true,
           tone: "danger"
         }
       ],
@@ -1436,5 +1437,70 @@ describe("Scheme A signed-scan upload labeling, supplement group navigation, and
       handlingCtaLabel: "去上传双签件 ›",
       handlingTargetPath: "/合同管理/CHYB-2026-其-004"
     });
+  });
+
+  it("uses backend structured item.overdue for red badge and overdue-first sorting instead of title regex guessing", () => {
+    const model: WorkItemsReadModel = {
+      generatedAt: "2026-12-30T08:00:00.000Z",
+      visibleProjectCount: 1,
+      queues: {
+        pending: [
+          {
+            id: "approval:title-says-overdue-but-not",
+            type: "approval",
+            title: "施工超时逾期补偿协议审批",
+            businessType: "contract_version",
+            businessCode: "HT-2026-010",
+            projectId: "proj-1",
+            projectName: "项目甲",
+            amountText: "¥100,000.00",
+            currentNode: "合同部主管审批",
+            stayedText: "已停留 10 天",
+            nextAction: "审核合同",
+            targetPath: "/合同管理/c-10",
+            overdue: false,
+            tone: "warning"
+          },
+          {
+            id: "approval:real-overdue",
+            type: "approval",
+            title: "付款审批",
+            businessType: "payment_request",
+            businessCode: "FK-2026-099",
+            projectId: "proj-1",
+            projectName: "项目甲",
+            amountText: "¥50,000.00",
+            currentNode: "财务主管审批",
+            stayedText: "已停留 2 天",
+            nextAction: "处理付款审批",
+            targetPath: "/付款管理/p-99",
+            overdue: true,
+            tone: "warning"
+          }
+        ],
+        blocked: [],
+        started: [],
+        drafts: []
+      },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [] }
+    };
+
+    const rows = toHomeWorkItemRows(toWorkItemQueues(model));
+    const fakeOverdue = rows.find((r) => r.id === "approval:title-says-overdue-but-not")!;
+    const realOverdue = rows.find((r) => r.id === "approval:real-overdue")!;
+
+    expect(realOverdue.statusLabel).toBe("超时");
+    expect(realOverdue.statusTone).toBe("danger");
+    expect(fakeOverdue.statusLabel).toBe("待处理");
+    expect(fakeOverdue.statusTone).toBe("warning");
+
+    const sorted = filterAndSortHomeWorkItemRows(rows, {
+      ...emptyHomeWorkItemFilters(),
+      sort: "overdue"
+    });
+    expect(sorted.map((r) => r.id)).toEqual([
+      "approval:real-overdue",
+      "approval:title-says-overdue-but-not"
+    ]);
   });
 });

@@ -425,4 +425,86 @@ describe("ApprovalDocumentsPage P1-1 & P2-4 regressions", () => {
 
     scope.stop();
   });
+
+  it("sends real server-side filter params to fetchRelatedApprovals in ended views instead of filtering only the first 30 rows locally", async () => {
+    runtime.listApprovalDocuments.mockResolvedValue({
+      items: [makePdfDoc()],
+      nextCursor: null
+    });
+    runtime.fetchRelatedApprovals
+      .mockResolvedValueOnce({
+        items: [makeEndedProgress({ id: "end-page1", businessCode: "JS-001" })],
+        nextCursor: "progress-cursor:p1"
+      })
+      .mockResolvedValueOnce({
+        items: [makeEndedProgress({ id: "end-hit-beyond-30", businessCode: "HT-099", summary: "第35条历史合同" })],
+        nextCursor: "progress-cursor:filtered-p2"
+      })
+      .mockResolvedValueOnce({
+        items: [makeEndedProgress({ id: "end-hit-p2", businessCode: "HT-100", summary: "第45条历史合同" })],
+        nextCursor: null
+      })
+      .mockResolvedValueOnce({
+        items: [makeEndedProgress({ id: "end-reset", businessCode: "JS-001" })],
+        nextCursor: null
+      });
+
+    const { bindings, scope } = setupArchivePage();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+    await flush();
+
+    // Switch to all_ended
+    bindings.switchApprovedScope("all_ended");
+    await flush();
+    expect(runtime.fetchRelatedApprovals).toHaveBeenLastCalledWith(
+      { view: "ended", outcome: "approved" },
+      expect.any(AbortSignal)
+    );
+
+    // Apply filters -> triggers server fetch with all active filter params
+    bindings.search.value = "HT-099";
+    bindings.selectedDocType.value = "contract_version";
+    bindings.selectedProjectId.value = "p-1";
+    bindings.applyServerFilters();
+    await flush();
+    expect(runtime.fetchRelatedApprovals).toHaveBeenLastCalledWith(
+      {
+        view: "ended",
+        outcome: "approved",
+        keyword: "HT-099",
+        docType: "contract_version",
+        projectId: "p-1"
+      },
+      expect.any(AbortSignal)
+    );
+
+    // Load more in ended view preserves all server filter params alongside cursor
+    await (
+      bindings as unknown as { loadEndedOutcome: (outcome: "approved" | "rejected_or_withdrawn", more: boolean) => Promise<void> }
+    ).loadEndedOutcome("approved", true);
+    await flush();
+    expect(runtime.fetchRelatedApprovals).toHaveBeenLastCalledWith(
+      {
+        view: "ended",
+        outcome: "approved",
+        cursor: "progress-cursor:filtered-p2",
+        keyword: "HT-099",
+        docType: "contract_version",
+        projectId: "p-1"
+      },
+      expect.any(AbortSignal)
+    );
+
+    // Reset filters triggers fresh unfiltered server fetch
+    bindings.resetFilters();
+    await flush();
+    expect(runtime.fetchRelatedApprovals).toHaveBeenLastCalledWith(
+      { view: "ended", outcome: "approved" },
+      expect.any(AbortSignal)
+    );
+
+    scope.stop();
+  });
 });

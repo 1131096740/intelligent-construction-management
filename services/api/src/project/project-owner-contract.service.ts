@@ -1036,12 +1036,36 @@ export class ProjectOwnerContractService {
       if (updated.count !== 1) {
         throw new BadRequestException("只有已生效的业主主合同可以受控作废");
       }
+      let cascadedNonTerminalSupplementCount = 0;
+      if (typeof tx.projectOwnerContractSupplement?.updateMany === "function") {
+        const cascaded = await tx.projectOwnerContractSupplement.updateMany({
+          where: {
+            ownerContractId,
+            projectId,
+            voidedAt: null,
+            status: { in: ["draft", "pending_confirm", "returned", "withdrawn"] }
+          },
+          data: {
+            status: "voided",
+            voidedAt: now,
+            voidedByUserId: actorUserId,
+            voidReason: "所属业主主合同已作废，关联未终态补充协议同步作废"
+          }
+        });
+        cascadedNonTerminalSupplementCount = cascaded.count;
+      }
       await this.audit.record(tx, {
         actorUserId,
         action: "project.owner_contract.void",
         businessType: "project_owner_contract",
         businessId: ownerContractId,
-        metadata: { projectId, ownerContractId, reason, voidedAt: now.toISOString() }
+        metadata: {
+          projectId,
+          ownerContractId,
+          reason,
+          voidedAt: now.toISOString(),
+          cascadedNonTerminalSupplementCount
+        }
       });
       return tx.projectOwnerContract.findUniqueOrThrow({ where: { id: ownerContractId } });
     });
@@ -1749,10 +1773,19 @@ export class ProjectOwnerContractService {
       await lockMasterDataRow(tx, "Project", projectId);
       const target = await tx.projectOwnerContractSupplement.findFirst?.({
         where: { id: supplementId, ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
-        select: { id: true }
+        select: { id: true, changeDirection: true, amountDeltaCents: true }
       });
       if (target === null) {
         throw new BadRequestException("只有已生效的补充协议可以受控作废");
+      }
+      if (target?.changeDirection === "increase") {
+        const ownerContract = await tx.projectOwnerContract.findFirst?.({
+          where: { id: ownerContractId, projectId },
+          select: { id: true, amountNature: true, amountCents: true, estimatedAmountCents: true }
+        });
+        if (ownerContract) {
+          await assertVoidIncreaseNotBelowZero(tx, ownerContract, supplementId);
+        }
       }
       await assertPasswordInTx(tx);
       const now = new Date();
@@ -1802,6 +1835,37 @@ async function assertDecreaseNotBelowZero(
   }
   if (current - decreaseCents < 0n) {
     throw new BadRequestException("本次减项金额超过业主主合同当前有效金额，请核对后再提交");
+  }
+}
+
+async function assertVoidIncreaseNotBelowZero(
+  tx: Prisma.TransactionClient,
+  ownerContract: { id: string; amountNature: string; amountCents: bigint | null; estimatedAmountCents: bigint | null },
+  voidingSupplementId: string
+) {
+  const base =
+    ownerContract.amountNature === "fixed"
+      ? ownerContract.amountCents
+      : ownerContract.estimatedAmountCents;
+  if (base === null) return;
+  const remainingSupplements = await tx.projectOwnerContractSupplement.findMany({
+    where: {
+      ownerContractId: ownerContract.id,
+      id: { not: voidingSupplementId },
+      status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] },
+      voidedAt: null
+    },
+    select: { changeDirection: true, amountDeltaCents: true }
+  });
+  let netAfterVoid = base;
+  for (const item of remainingSupplements) {
+    if (item.changeDirection === "increase") netAfterVoid += item.amountDeltaCents;
+    else if (item.changeDirection === "decrease") netAfterVoid -= item.amountDeltaCents;
+  }
+  if (netAfterVoid < 0n) {
+    throw new BadRequestException(
+      "作废该增项补充协议后业主主合同有效金额将为负数，请先处理对应减项补充协议"
+    );
   }
 }
 
@@ -2064,7 +2128,8 @@ function formatOwnerContractItem(
     availableActions,
     supplements: supplements.map((s) => {
       const sActions: string[] = [];
-      if (!summaryOnly) {
+      const parentVoided = Boolean(contract.voidedAt || contract.status === "voided");
+      if (!summaryOnly && !parentVoided) {
         if (s.status === "pending_confirm" && !s.voidedAt) {
           if (canConfirm) sActions.push("confirm", "return");
           if (canRecord && s.recordedByUserId === actorUserId) sActions.push("withdraw");

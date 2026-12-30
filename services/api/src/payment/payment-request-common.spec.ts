@@ -634,4 +634,94 @@ describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)",
       )
     ).rejects.toThrow(new ConflictException("当前结算尚未归档生效，不能发起付款申请"));
   });
+
+  it("P1-E: rejects payment submission for voided contracts across both settlement and contract_due entry points", async () => {
+    const voidedAt = new Date("2026-12-20T00:00:00.000Z");
+    const makeDeps = (tx: Record<string, unknown>) =>
+      ({
+        prisma: { $transaction: jest.fn((cb: (client: unknown) => unknown) => cb(tx)) },
+        audit: { record: jest.fn() },
+        amount: { assertCanRequest: jest.fn() },
+        assertSettlementEffective: jest.fn(),
+        businessEntry: undefined,
+        approvalNotifications: undefined,
+        takeoverBalances: undefined
+      }) as never;
+
+    // 1. sourceType='settlement' on voided contract => MUST reject
+    await expect(
+      createPaymentRequest(
+        makeDeps({
+          $queryRaw: jest.fn().mockResolvedValue([{ id: "c-void" }]),
+          settlement: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "set-void-1",
+              projectId: "proj-1",
+              contractId: "c-void",
+              contractVersionId: "cv-void",
+              paymentTermsVersionId: "ptv-void",
+              status: "effective",
+              payableAmountCents: 100_000n,
+              paidAmountCents: 0n
+            })
+          },
+          contract: {
+            findUnique: jest.fn().mockResolvedValue({
+              contractTypeKey: "labor_subcontract",
+              voidedAt
+            })
+          }
+        }),
+        {
+          sourceType: "settlement",
+          settlementId: "set-void-1",
+          code: "FK-VOID-SET",
+          requestedAmountCents: "5000"
+        },
+        "user-1"
+      )
+    ).rejects.toThrow("关联合同已作废，不能发起付款申请");
+
+    // 2. sourceType='contract_due' on voided contract => MUST reject
+    await expect(
+      createPaymentRequest(
+        makeDeps({
+          $queryRaw: jest.fn().mockResolvedValue([{ id: "c-void" }]),
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "cv-void-2",
+              contractId: "c-void",
+              status: "effective",
+              amountCents: 100_000n,
+              amountYuan: null,
+              amountLimitType: "capped",
+              effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+              settlementMode: "direct_payment",
+              settlementModeConfirmedAt: new Date("2026-12-01T00:00:00.000Z"),
+              settlementModeConfirmedByUserId: "director-1",
+              numericProtocolVersion: 1,
+              signingSubjectType: "our_company",
+              draftData: {}
+            })
+          },
+          contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+          contract: {
+            findUnique: jest.fn().mockResolvedValue({
+              projectId: "proj-1",
+              contractTypeKey: "generic_contract",
+              voidedAt
+            })
+          }
+        }),
+        {
+          sourceType: "contract_due",
+          contractVersionId: "cv-void-2",
+          paymentTermsStageId: "stage-1",
+          code: "FK-VOID-DUE",
+          requestedAmountCents: "5000"
+        },
+        "user-1"
+      )
+    ).rejects.toThrow("关联合同已作废，不能发起付款申请");
+  });
 });

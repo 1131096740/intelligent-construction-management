@@ -344,6 +344,9 @@ export class ProjectOperatingProfileService {
     input: UpdateProjectOperatingProfileInput
   ) {
     await this.assertProjectFinanceManager(tx, actorUserId, projectId);
+    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+      await lockMasterDataRow(tx, "Project", projectId);
+    }
     const current = await tx.project.findUnique({
       where: { id: projectId, isActive: true },
       select: PROFILE_SELECT

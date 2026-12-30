@@ -45,6 +45,7 @@ import {
   HISTORY_EXPENSE_SCENE_KEY,
   HISTORY_EXPENSE_SOURCE_TYPE,
   historyExpenseHasBlockingIssue,
+  historyExpenseUnpostedFingerprint,
   isHistoryExpenseReviewOutcome,
   normalizeHistoryExpenseRow,
   summarizeHistoryExpenseRows,
@@ -63,7 +64,6 @@ import {
 } from "./dto/history-expense.dto";
 import {
   canonicalize,
-  fingerprint,
   parseAmountCents,
   textValue
 } from "../common/takeover-record.utils";
@@ -434,6 +434,10 @@ export class HistoryExpenseService {
     const latestConfirmationMatches =
       confirmation !== null &&
       snapshotFingerprint(confirmation.snapshot) === this.unpostedFingerprint(unpostedRows);
+    const canProceedUnposted =
+      unpostedRows.some((row) => row.reviewStatus === "verified") ||
+      (unpostedRows.length > 0 && unpostedRows.every((row) => row.reviewStatus === "not_occurred"));
+    const isTerminalBatch = batch.status === "activated" || batch.status === "abandoned";
     return {
       id: batch.id,
       projectId: batch.projectId,
@@ -461,13 +465,13 @@ export class HistoryExpenseService {
       canVerify: canPerform("history_expense.verify", roles),
       canConfirm:
         canPerform("history_expense.confirm", roles) &&
-        batch.status !== "activated" &&
-        batch.rows.some((row) => row.reviewStatus === "verified" && !row.generatedFactId),
+        !isTerminalBatch &&
+        canProceedUnposted,
       canActivate:
         canPerform("history_expense.activate", roles) &&
-        batch.status !== "activated" &&
+        !isTerminalBatch &&
         latestConfirmationMatches &&
-        batch.rows.some((row) => row.reviewStatus === "verified" && !row.generatedFactId),
+        canProceedUnposted,
       canCorrect: canPerform("history_expense.correct", roles),
       rows
     };
@@ -833,10 +837,14 @@ export class HistoryExpenseService {
         const remaining = await tx.operatingTakeoverRow.count({
           where: { batchId, generatedFactId: null, reviewStatus: { in: ["pending", "verified"] } }
         });
-        if (remaining === 0) {
+        if (batch.status === "activated" && remaining === 0) {
           await tx.operatingTakeoverBatch.update({
             where: { id: batchId },
-            data: { status: "activated", activatedAt: now, activatedByUserId: actorUserId }
+            data: {
+              status: "activated",
+              activatedAt: batch.activatedAt ?? now,
+              activatedByUserId: batch.activatedByUserId ?? actorUserId
+            }
           });
         }
         await this.audit.record(tx, {
@@ -894,12 +902,15 @@ export class HistoryExpenseService {
         if (batch.revision !== input.expectedRevision) {
           throw new ConflictException("历史费用批次版本已变化，请刷新后再复核");
         }
-        if (batch.status === "activated") {
-          throw new ConflictException("批次已全部入账，不能重复复核");
+        if (batch.status === "activated" || batch.status === "abandoned") {
+          throw new ConflictException("批次已全部入账或已放弃，不能重复复核");
         }
         const unposted = batch.rows.filter((row) => !row.generatedFactId);
-        if (!unposted.some((row) => row.reviewStatus === "verified")) {
-          throw new BadRequestException("请先逐行核实，至少一行标记为已核实后才能提交主管复核");
+        const canProceedUnposted =
+          unposted.some((row) => row.reviewStatus === "verified") ||
+          (unposted.length > 0 && unposted.every((row) => row.reviewStatus === "not_occurred"));
+        if (!canProceedUnposted) {
+          throw new BadRequestException("请先逐行核实，至少一行标记为已核实（或剩余行全部标记为未发生）后才能提交主管复核");
         }
         const sameRevision = await tx.operatingTakeoverConfirmation.findUnique({
           where: {
@@ -926,9 +937,13 @@ export class HistoryExpenseService {
             }
           }
         });
+        const nextConfirmStatus =
+          batch.status === "partially_activated" || batch.rows.some((row) => row.generatedFactId !== null)
+            ? "partially_activated"
+            : "under_review";
         await tx.operatingTakeoverBatch.update({
           where: { id: batchId },
-          data: { revision: { increment: 1 }, status: "under_review" }
+          data: { revision: { increment: 1 }, status: nextConfirmStatus }
         });
         await this.audit.record(tx, {
           actorUserId,
@@ -973,21 +988,26 @@ export class HistoryExpenseService {
             activation: true
           }
         });
+        if (batch.status === "activated" || batch.status === "abandoned") {
+          throw new ConflictException("批次已全部入账或已放弃，不能重复入账");
+        }
         if (batch.revision !== input.expectedRevision) {
           throw new ConflictException("历史费用批次版本已变化，请刷新后再入账");
         }
         const unposted = batch.rows.filter((row) => !row.generatedFactId);
         const verified = unposted.filter((row) => row.reviewStatus === "verified");
         const pending = unposted.filter((row) => row.reviewStatus === "pending");
+        if (!unposted.length) {
+          throw new ConflictException("没有待入账的历史费用行");
+        }
         if (!verified.length && pending.length) {
           if (batch.activation) return;
           throw new BadRequestException("没有已核实待入账的行");
         }
         const confirmation = batch.confirmations[0];
         if (
-          verified.length &&
-          (!confirmation ||
-            snapshotFingerprint(confirmation.snapshot) !== this.unpostedFingerprint(unposted))
+          !confirmation ||
+          snapshotFingerprint(confirmation.snapshot) !== this.unpostedFingerprint(unposted)
         ) {
           throw new BadRequestException("主管复核后行内容已变化，请主管重新复核再入账");
         }
@@ -1071,6 +1091,7 @@ export class HistoryExpenseService {
         await tx.operatingTakeoverBatch.update({
           where: { id: batchId },
           data: {
+            revision: { increment: 1 },
             status: activationStatus,
             activatedAt: new Date(),
             activatedByUserId: actorUserId,
@@ -1360,7 +1381,13 @@ export class HistoryExpenseService {
 
   private async existingRows(projectId: string) {
     return this.prisma.operatingTakeoverRow.findMany({
-      where: { batch: { projectId, sceneKeys: { array_contains: [HISTORY_EXPENSE_SCENE_KEY] } } },
+      where: {
+        batch: {
+          projectId,
+          status: { not: "abandoned" },
+          sceneKeys: { array_contains: [HISTORY_EXPENSE_SCENE_KEY] }
+        }
+      },
       select: {
         sceneKey: true,
         businessRef: true,
@@ -1426,19 +1453,10 @@ export class HistoryExpenseService {
       reviewStatus: string;
       valuesSnapshot: Prisma.JsonValue;
       amountCents: bigint | null;
+      generatedFactId?: string | null;
     }>
   ): string {
-    return fingerprint(
-      rows
-        .map((row) => ({
-          id: row.id,
-          revision: row.revision,
-          reviewStatus: row.reviewStatus,
-          amountCents: row.amountCents?.toString() ?? null,
-          values: row.valuesSnapshot
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id))
-    );
+    return historyExpenseUnpostedFingerprint(rows);
   }
 
   private serializeRow(row: {

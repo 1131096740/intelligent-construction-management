@@ -6055,4 +6055,107 @@ describe("MeService takeover handover continuation", () => {
     );
     expect(fundsPending.contractPaymentIds).toEqual([]);
   });
+
+  it("P1-C: deducts PaymentExecutionRefund for reimbursement and incidental_expense in /me work items and funds workbench pending set", async () => {
+    const now = new Date("2026-12-30T08:00:00.000Z");
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "cashier-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-cashier", projectId: null }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cashier", key: "finance_staff" }]) },
+      registeredFundAccount: { findUnique: jest.fn().mockResolvedValue(null) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ec-full-refund",
+            projectId: "proj-1",
+            code: "BX-REFUND-FULL",
+            claimType: "reimbursement",
+            status: "approved_pending_payment",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            paymentSubjectNameSnapshot: "甲公司",
+            companyEntityNameSnapshot: "甲公司",
+            reason: "全额退款重开待付",
+            applicantNameSnapshot: "张三",
+            handledByNameSnapshot: "张三",
+            payeeNameSnapshot: "张三",
+            submittedAt: now,
+            createdAt: now,
+            requestedAmountCents: 100000n,
+            companyPayableAmountCents: 100000n,
+            fundedAmountCents: 100000n,
+            approvedAt: now,
+            updatedAt: now
+          },
+          {
+            id: "ec-partial-refund",
+            projectId: null,
+            code: "LXFY-REFUND-PART",
+            claimType: "incidental_expense",
+            status: "partially_paid",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            paymentSubjectNameSnapshot: "甲公司",
+            companyEntityNameSnapshot: "甲公司",
+            reason: "部分退款剩余待付",
+            applicantNameSnapshot: "李四",
+            handledByNameSnapshot: "李四",
+            payeeNameSnapshot: "供应商乙",
+            submittedAt: now,
+            createdAt: now,
+            requestedAmountCents: 80000n,
+            companyPayableAmountCents: 80000n,
+            fundedAmountCents: 60000n,
+            approvedAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      expenseClaimPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-full", expenseClaimId: "ec-full-refund" },
+          { id: "exec-part", expenseClaimId: "ec-partial-refund" }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { expenseClaimPaymentExecutionId: "exec-full", amountCents: 100000n },
+          { expenseClaimPaymentExecutionId: "exec-part", amountCents: 15000n }
+        ])
+      }
+    };
+
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      getFundsPendingBusinessIdsInTransaction: MeService["getFundsPendingBusinessIdsInTransaction"];
+      expenseFundingWorkItems(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        names: ReadonlyMap<string, string>,
+        userId: string
+      ): Promise<Array<{ businessId: string; amountText: string }>>;
+    };
+
+    const budget = { remaining: () => 200, consume: jest.fn() };
+    const fundsPending = await service.getFundsPendingBusinessIdsInTransaction(
+      prisma as never,
+      "cashier-1",
+      ["proj-1"],
+      now,
+      budget
+    );
+    expect(fundsPending.expenseClaimIds).toEqual(["ec-full-refund", "ec-partial-refund"]);
+
+    const items = await service.expenseFundingWorkItems(
+      [{ projectId: "proj-1", roleKeys: ["finance_staff"] }],
+      new Map([["proj-1", "示范项目"]]),
+      "cashier-1"
+    );
+    expect(items).toEqual([
+      expect.objectContaining({ businessId: "ec-full-refund", amountText: "¥1,000.00" }),
+      expect.objectContaining({ businessId: "ec-partial-refund", amountText: "¥350.00" })
+    ]);
+  });
 });

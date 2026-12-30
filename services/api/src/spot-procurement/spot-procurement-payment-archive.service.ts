@@ -296,7 +296,7 @@ export class SpotProcurementPaymentArchiveService {
         }) => Promise<{ name: string } | null>;
       };
     };
-    const [materials, vouchers, refund, handlerUser] = await Promise.all([
+    const [materials, vouchers, paymentRefunds, handlerUser] = await Promise.all([
       materialIds.length
         ? tx.spotProcurementLine.findMany({ where: { id: { in: materialIds } } })
         : Promise.resolve([]),
@@ -306,9 +306,17 @@ export class SpotProcurementPaymentArchiveService {
             orderBy: [{ sortOrder: "asc" }, { id: "asc" }]
           })
         : Promise.resolve([]),
-      discrepancy
-        ? tx.spotProcurementRefund.findUnique({ where: { discrepancyId: discrepancy.id } })
-        : Promise.resolve(null),
+      typeof tx.spotProcurementRefund?.findMany === "function"
+        ? tx.spotProcurementRefund.findMany({
+            where: { paymentId: payment.id },
+            orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
+            select: { amountCents: true, voucherFileId: true, receivedAt: true, refundMethod: true }
+          })
+        : discrepancy
+          ? tx.spotProcurementRefund
+              .findUnique({ where: { discrepancyId: discrepancy.id } })
+              .then((row) => (row ? [row] : []))
+          : Promise.resolve([]),
       handlerUserId && typeof userClient.user?.findUnique === "function"
         ? userClient.user.findUnique({ where: { id: handlerUserId }, select: { name: true } })
         : Promise.resolve(null)
@@ -320,8 +328,17 @@ export class SpotProcurementPaymentArchiveService {
         (total, execution) => total + dbMoneyToBigInt(execution.amountCents, "实际付款"),
         0n
       );
-    const refundAmountCents = refund?.amountCents ?? 0n;
+    const refundAmountCents = paymentRefunds.reduce(
+      (total, item) => total + (item.amountCents ?? 0n),
+      0n
+    );
     const approvalAmountCents = dbMoneyToBigInt(payment.approvalAmountCents, "审批金额");
+    const canceledCompanyPaymentAmountCents =
+      (payment as { canceledCompanyPaymentAmountCents?: bigint | null })
+        .canceledCompanyPaymentAmountCents ?? 0n;
+    const rawRemainingCents =
+      approvalAmountCents - canceledCompanyPaymentAmountCents - paidAmountCents;
+    const remainingAmountCents = rawRemainingCents > 0n ? rawRemainingCents : 0n;
     const resolvedPayerCompanyName =
       payment.payerCompanyNameSnapshot?.trim() ||
       (payment.payerAccountKind === "public_cash"
@@ -343,7 +360,7 @@ export class SpotProcurementPaymentArchiveService {
       paidAmountCents: paidAmountCents.toString(),
       refundAmountCents: refundAmountCents.toString(),
       netPaidAmountCents: (paidAmountCents - refundAmountCents).toString(),
-      remainingAmountCents: (approvalAmountCents - paidAmountCents).toString(),
+      remainingAmountCents: remainingAmountCents.toString(),
       paymentStatus: payment.status,
       generatedAt: new Date().toISOString()
     };
@@ -383,7 +400,13 @@ export class SpotProcurementPaymentArchiveService {
             : "invalidated_payment_invoice",
         sortOrder: index + 1
       })),
-      ...(refund ? [{ fileId: refund.voucherFileId, fileRole: "refund_voucher", sortOrder: 1 }] : [])
+      ...paymentRefunds
+        .filter((item): item is typeof item & { voucherFileId: string } => Boolean(item.voucherFileId))
+        .map((item, index) => ({
+          fileId: item.voucherFileId,
+          fileRole: "refund_voucher",
+          sortOrder: index + 1
+        }))
     ];
     return {
       payment,
@@ -421,11 +444,11 @@ export class SpotProcurementPaymentArchiveService {
           method: execution.paymentMethod,
           voidedAt: execution.voidedAt
         })),
-        refund: refund
+        refund: paymentRefunds.length
           ? {
-              amountCents: dbMoneyToBigInt(refund.amountCents, "退款金额"),
-              receivedAt: refund.receivedAt,
-              method: refund.refundMethod
+              amountCents: refundAmountCents,
+              receivedAt: paymentRefunds[paymentRefunds.length - 1]!.receivedAt,
+              method: paymentRefunds[paymentRefunds.length - 1]!.refundMethod
             }
           : null
       }

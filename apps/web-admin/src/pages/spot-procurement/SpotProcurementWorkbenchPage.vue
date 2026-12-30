@@ -4,8 +4,8 @@ import type { TableSort } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import {
-  formatCentsBigIntYuan,
-  sumDisplayAmounts
+  formatTenThousandthsBigIntYuan,
+  sumDisplayAmountsScaled
 } from "../../lib/ledger-totals";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
@@ -366,14 +366,14 @@ const spotPageFootData = computed(() => {
         : String(row.estimatedTotalAmount)
       : safeCentsToYuanText(row.approvedAmountCents)
   );
-  const { totalCents, count } = sumDisplayAmounts(amounts);
+  const { totalTenThousandths, count } = sumDisplayAmountsScaled(amounts);
   const firstColKey = String(
     columns.value.find((col) => col.colKey !== "selection")?.colKey ?? "code"
   );
   return [
     {
       [firstColKey]: `本页合计（${rows.value.length} 笔）`,
-      estimatedAmount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+      estimatedAmount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
     }
   ];
 });

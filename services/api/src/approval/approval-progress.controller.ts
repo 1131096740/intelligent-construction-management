@@ -55,7 +55,13 @@ export class ApprovalProgressController {
     @Query("businessId") businessId?: string,
     @Query("view") view?: string,
     @Query("stage") stage?: string,
-    @Query("outcome") outcome?: string
+    @Query("outcome") outcome?: string,
+    @Query("keyword") keyword?: string,
+    @Query("docType") docType?: string,
+    @Query("projectId") projectId?: string,
+    @Query("applicant") applicant?: string,
+    @Query("dateFrom") dateFrom?: string,
+    @Query("dateTo") dateTo?: string
   ) {
     // 保留既有 view=participant（默认）与 view=viewable 完全兼容；新增 view=all_active 与 view=ended。
     const normalizedView: ApprovalProgressListView =
@@ -75,13 +81,27 @@ export class ApprovalProgressController {
       outcome === "approved" || outcome === "rejected_or_withdrawn" || outcome === "all"
         ? outcome
         : undefined;
-    if (normalizedStage !== undefined || normalizedOutcome !== undefined) {
-      return this.progress.list(user.id, cursor, businessType, businessId, normalizedView, {
+    const effectiveBusinessType = businessType?.trim() || docType?.trim() || undefined;
+    const hasFilterOptions =
+      normalizedStage !== undefined ||
+      normalizedOutcome !== undefined ||
+      keyword !== undefined ||
+      projectId !== undefined ||
+      applicant !== undefined ||
+      dateFrom !== undefined ||
+      dateTo !== undefined;
+    if (hasFilterOptions) {
+      return this.progress.list(user.id, cursor, effectiveBusinessType, businessId, normalizedView, {
         ...(normalizedStage ? { stage: normalizedStage } : {}),
-        ...(normalizedOutcome ? { outcome: normalizedOutcome } : {})
+        ...(normalizedOutcome ? { outcome: normalizedOutcome } : {}),
+        ...(keyword !== undefined ? { keyword } : {}),
+        ...(projectId !== undefined ? { projectId } : {}),
+        ...(applicant !== undefined ? { applicant } : {}),
+        ...(dateFrom !== undefined ? { dateFrom } : {}),
+        ...(dateTo !== undefined ? { dateTo } : {})
       });
     }
-    return this.progress.list(user.id, cursor, businessType, businessId, normalizedView);
+    return this.progress.list(user.id, cursor, effectiveBusinessType, businessId, normalizedView);
   }
 
   @Get(":instanceId")

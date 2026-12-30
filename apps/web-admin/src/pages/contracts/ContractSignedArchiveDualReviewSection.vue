@@ -189,6 +189,22 @@
         class="dual-review-dialog-form"
         @submit.prevent="confirmSubmitForDirector"
       >
+        <div
+          v-if="contractCategoryLabel || settlementBadge"
+          class="archive-contract-mode-strip"
+          data-testid="dual-archive-submit-mode-strip"
+        >
+          <span class="archive-contract-mode-strip__label">合同归档口径核对</span>
+          <div class="archive-contract-mode-strip__badges">
+            <strong v-if="contractCategoryLabel">{{ contractCategoryLabel }}</strong>
+            <JgStatusTag
+              v-if="settlementBadge"
+              :label="settlementBadge.label"
+              :tone="settlementBadge.tone"
+              size="small"
+            />
+          </div>
+        </div>
         <t-alert
           v-if="lastReturnedArchiveReview && lifecycle?.state === 'pending_archive'"
           theme="warning"
@@ -258,6 +274,22 @@
         class="dual-review-dialog-form"
         @submit.prevent="submitDirectorConfirm"
       >
+        <div
+          v-if="contractCategoryLabel || settlementBadge"
+          class="archive-contract-mode-strip"
+          data-testid="dual-archive-confirm-mode-strip"
+        >
+          <span class="archive-contract-mode-strip__label">合同归档口径核对</span>
+          <div class="archive-contract-mode-strip__badges">
+            <strong v-if="contractCategoryLabel">{{ contractCategoryLabel }}</strong>
+            <JgStatusTag
+              v-if="settlementBadge"
+              :label="settlementBadge.label"
+              :tone="settlementBadge.tone"
+              size="small"
+            />
+          </div>
+        </div>
         <t-alert
           v-if="directorConfirmError"
           theme="error"
@@ -373,6 +405,8 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import type { ContractSettlementBadgeView } from "../../components/contract-type-picker.config";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
@@ -413,6 +447,8 @@ const props = defineProps<{
   contractId: string;
   externalBusy: boolean;
   downloadingFileId?: string | null;
+  contractCategoryLabel?: string;
+  settlementBadge?: Pick<ContractSettlementBadgeView, "label" | "tone"> | null;
 }>();
 
 const emit = defineEmits<{
@@ -917,5 +953,28 @@ defineExpose({
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.archive-contract-mode-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.archive-contract-mode-strip__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.archive-contract-mode-strip__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 </style>

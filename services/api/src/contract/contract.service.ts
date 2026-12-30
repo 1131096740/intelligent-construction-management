@@ -3411,7 +3411,8 @@ export class ContractService {
         : null;
       if (
         confirmOwnerRisk && ownerContractRisk &&
-        ownerContractRisk.status !== "clear" &&
+        (ownerContractRisk.status === "missing_owner_contract" ||
+          ownerContractRisk.status === "exceeds_owner_contract") &&
         input.ownerContractRiskConfirmed !== true
       ) {
         const message = ownerContractRisk.status === "missing_owner_contract"

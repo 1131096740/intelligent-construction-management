@@ -175,14 +175,24 @@ function parseAmountBigInt(value: string | null | undefined): bigint {
   }
 }
 
+function resolveApprovalAmountCents(
+  row: SpotProcurementPaymentListItemReadModel
+): string | null | undefined {
+  return (
+    row.approvalAmountCents ??
+    row.effectiveCompanyPaymentAmountCents ??
+    row.settlementAmountCents
+  );
+}
+
 const sortedRows = computed(() => {
   const activeSort = tableSort.value;
   if (!activeSort) return rows.value;
   const direction = activeSort.direction === "asc" ? 1 : -1;
   return [...rows.value].sort((a, b) => {
     if (activeSort.key === "approvalAmount") {
-      const left = parseAmountBigInt(a.approvalAmountCents);
-      const right = parseAmountBigInt(b.approvalAmountCents);
+      const left = parseAmountBigInt(resolveApprovalAmountCents(a));
+      const right = parseAmountBigInt(resolveApprovalAmountCents(b));
       if (left !== right) return left < right ? -direction : direction;
     } else if (activeSort.key === "createdAt") {
       const diff = parseTimestamp(a.createdAt) - parseTimestamp(b.createdAt);
@@ -398,7 +408,7 @@ const mobileRows = computed(() =>
       meta: `${row.project.code} · ${row.project.name}`,
       status: row.statusLabel,
       tone: statusSemanticToTone(spotPaymentStatusSemantic(row.status)),
-      amount: `审批金额 ${money(row.approvalAmountCents)}`,
+      amount: `审批金额 ${money(resolveApprovalAmountCents(row))}`,
       facts: [
         ...(paymentMatterSummary(row) ? [{ label: "采购材料 / 事由", value: paymentMatterSummary(row) }] : []),
         ...(merchantPayee.merchantSubtext ? [{ label: "关联商户", value: merchantPayee.merchantSubtext }] : []),
@@ -615,7 +625,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             {{ row.handler?.name || "待确定" }}
           </template>
           <template #approvalAmount="{ row }">
-            <span class="payment-amount payment-amount--strong">{{ money(row.approvalAmountCents) }}</span>
+            <span class="payment-amount payment-amount--strong">{{ money(resolveApprovalAmountCents(row)) }}</span>
           </template>
           <template #paymentProgress="{ row }">
             <div

@@ -16,18 +16,6 @@
             @change="onProjectSelectChange"
           />
         </label>
-        <label><span class="field-label">合同类型<span class="required-mark" aria-hidden="true">*</span></span>
-          <t-select
-            :model-value="form.contractTypeKey"
-            :options="visibleContractTypeOptions"
-            :disabled="disabled || Boolean(contractTypeLocked)"
-            @change="onContractTypeChange"
-          />
-          <span
-            v-if="isDirectPayment"
-            class="supporting"
-          >直接付款合同不办理结算，生效后按合同付款约定直接申请付款</span>
-        </label>
         <label><span class="field-label">合同关系<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
             :model-value="form.contractRelationship"
@@ -40,6 +28,18 @@
             class="supporting"
           >自营总包项目仅办理表内合同，无表外/对上合同</span>
         </label>
+        <div class="field-group field-group--full">
+          <span class="field-label">合同类型<span class="required-mark" aria-hidden="true">*</span></span>
+          <JgContractTypeSettlementPicker
+            :model-value="form.contractTypeKey"
+            :relationship="pickerRelationship"
+            :disabled="disabled || Boolean(contractTypeLocked)"
+            :allow-change-supplement="mode !== 'takeover' && form.contractTypeKey === 'change_supplement'"
+            :reset-key="contractTypeResetKey"
+            test-id-prefix="simple-contract-type-picker"
+            @update:model-value="onContractTypeChange"
+          />
+        </div>
         <label><span class="field-label">合同名称<span class="required-mark" aria-hidden="true">*</span></span>
           <t-input
             v-model="form.contractName"
@@ -357,14 +357,17 @@
       class="full"
     >
       <div class="fields">
-        <label>结算方式
+        <label
+          v-if="!isDirectPayment"
+          data-testid="simple-contract-settlement-clause-field"
+        >合同约定结算条款（文本）
           <t-input
             v-model="form.settlementMethod"
             :disabled="disabled"
-            :placeholder="isDirectPayment ? '直接付款合同不办理结算，可留空' : '例如按验收数量据实结算'"
+            placeholder="例如按验收数量据实结算"
           />
         </label>
-        <label>付款约定说明 <t-textarea
+        <label :class="{ full: isDirectPayment }">付款约定说明 <t-textarea
           v-model="form.paymentTermsText"
           :disabled="disabled"
           :placeholder="isDirectPayment ? '请填写按合同直接付款的触发条件、比例或金额约定' : ''"
@@ -471,10 +474,11 @@ import {
   fetchCounterpartyBankInfo,
   isPayeeAccountNameMismatch
 } from "../../../lib/counterparty-bank-autofill";
+import JgContractTypeSettlementPicker from "../../../components/JgContractTypeSettlementPicker.vue";
+import type { ContractPickerRelationship } from "../../../components/contract-type-picker.config";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
-import { contractTypeOptions } from "./use-simple-contract-workbench";
 
 const props = defineProps<{
   projectId: string;
@@ -485,6 +489,7 @@ const props = defineProps<{
   disabled?: boolean;
   projectLocked?: boolean;
   contractTypeLocked?: boolean;
+  contractTypeResetKey?: string | number;
   billExportDisabled?: boolean;
   partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
   originalContract?: SimpleOriginalContractSummary | null;
@@ -548,15 +553,10 @@ const relationships = computed(() => {
     { label: "对上合同（施工企业 ↔ 我方）", value: "upward" }
   ];
 });
-const visibleContractTypeOptions = computed(() => {
-  const baseOptions =
-    props.mode !== "takeover" && form.value.contractTypeKey === "change_supplement"
-      ? contractTypeOptions
-      : contractTypeOptions.filter(option => option.value !== "change_supplement");
-  if (isUpward.value) {
-    return baseOptions.filter(option => !isDirectPaymentContract(option.value));
-  }
-  return baseOptions;
+const pickerRelationship = computed<ContractPickerRelationship>(() => {
+  if (form.value.contractRelationship === "upward") return "upward";
+  if (form.value.contractRelationship === "affiliate") return "outside";
+  return "inside";
 });
 const isDirectPayment = computed(() => isDirectPaymentContract(form.value.contractTypeKey));
 function onContractTypeChange(value: unknown) {
@@ -934,8 +934,10 @@ function editParty(key: "partyA" | "partyB", name: string) {
 .bank-autofill-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
 .party h3 { margin: 0; padding-bottom: var(--jg-space-xs); border-bottom: 1px solid var(--jg-color-border);
   color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
-label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
+label,
+.field-group { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.field-group--full { grid-column: 1 / -1; }
 label :deep(.t-date-picker) { width: 100%; }
 .supporting { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }

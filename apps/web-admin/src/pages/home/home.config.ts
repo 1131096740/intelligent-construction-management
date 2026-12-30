@@ -1128,10 +1128,25 @@ export function workItemBusinessTypeLabel(
   return labels[item.businessType ?? ""] ?? labels[item.type] ?? "其他业务";
 }
 
+function isReturnedOrRejectedWorkItem(item: WorkItemReadModel): boolean {
+  const businessStatus = (item.businessStatus ?? "").trim().toLowerCase();
+  if (
+    businessStatus === "returned" ||
+    businessStatus === "rejected" ||
+    businessStatus === "approval_rejected" ||
+    businessStatus === "returned_to_applicant" ||
+    businessStatus === "returned_for_revision" ||
+    businessStatus === "needs_supplement"
+  ) {
+    return true;
+  }
+  const nodeAndAction = `${item.currentNode ?? ""} ${item.nextAction ?? ""}`;
+  return /已驳回|驳回待修改|退回修改|修改退回的申请/.test(nodeAndAction);
+}
+
 function workItemStatusLabel(queueId: WorkItemQueueViewModel["id"], item: WorkItemReadModel) {
-  const text = `${item.title} ${item.currentNode} ${item.nextAction}`;
-  if (/已驳回|驳回待修改|退回修改|修改退回的申请/.test(text)) return "已驳回";
-  if (/超时|逾期/.test(text)) return "超时";
+  if (isReturnedOrRejectedWorkItem(item)) return "已驳回";
+  if (item.overdue === true) return "超时";
   if (queueId === "blocked" || item.type === "blocker") return "阻塞";
   if (queueId === "drafts" && item.agingStatus === "stale") return "90天以上草稿";
   if (queueId === "drafts" && item.agingStatus === "long_running") return "长期未处理";
@@ -1146,7 +1161,9 @@ function workItemStatusTone(
   item: WorkItemReadModel
 ): HomeWorkItemRow["statusTone"] {
   const status = workItemStatusLabel(queueId, item);
-  if (status === "超时" || status === "阻塞" || status === "已驳回") return "danger";
+  if (item.overdue === true || status === "超时" || status === "阻塞" || status === "已驳回") {
+    return "danger";
+  }
   if (status === "待上传双签件") return "warning";
   if (status === "90天以上草稿" || status === "长期未处理") return "warning";
   if (status === "草稿") return "default";
@@ -1210,7 +1227,7 @@ function undatedUrgencyRank(row: HomeWorkItemRow): number {
   return (
     (row.queueId === "blocked" ? 4 : 0) +
     (row.statusLabel === "已驳回" ? 3 : 0) +
-    (row.statusLabel === "超时" ? 2 : 0) +
+    (row.overdue === true || row.statusLabel === "超时" ? 2 : 0) +
     (row.tone === "danger" ? 1 : 0)
   );
 }
@@ -1269,12 +1286,13 @@ function compareHomeWorkItemRows(
 }
 
 function legacySortScore(row: HomeWorkItemRow, sort: "blocker" | "overdue" | "stayed"): number {
-  if (sort === "overdue") return (row.statusLabel === "超时" ? 10 ** 12 : 0) + row.stayMinutes;
+  const isOverdue = row.overdue === true || row.statusLabel === "超时";
+  if (sort === "overdue") return (isOverdue ? 10 ** 12 : 0) + row.stayMinutes;
   if (sort === "stayed") return row.stayMinutes;
   return (
     (row.queueId === "blocked" ? 10 ** 12 : 0) +
     (row.statusLabel === "已驳回" ? 5 * 10 ** 11 : 0) +
-    (row.statusLabel === "超时" ? 10 ** 9 : 0) +
+    (isOverdue ? 10 ** 9 : 0) +
     (row.tone === "danger" ? 10 ** 6 : 0) +
     row.stayMinutes
   );

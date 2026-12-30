@@ -1,4 +1,7 @@
-import type { ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
+import {
+  isDirectPaymentContract,
+  type ContractBusinessOptionReadModel
+} from "@jiangkong/shared-domain";
 import type {
   CreatePaymentRequestPayload
 } from "../../api/core-flow-read.api";
@@ -103,7 +106,12 @@ export function toSettlementSelectOptions(
 }
 
 export function contractOptionLabel(contract: ContractBusinessOptionReadModel): string {
-  const base = `${contract.contractNo} · ${contract.contractName} · ${contract.counterparty}`;
+  const modeSuffix =
+    contract.canApplyContractDirectPayment === true ||
+    isDirectPaymentContract(contract.contractTypeKey)
+      ? "[免结算直付]"
+      : "[需结算]";
+  const base = `${contract.contractNo} · ${contract.contractName} · ${contract.counterparty} ${modeSuffix}`;
   if (contract.contractSourceKind === "affiliate_contract_fact") {
     return `[表外 · 施工企业签约] ${base}`;
   }

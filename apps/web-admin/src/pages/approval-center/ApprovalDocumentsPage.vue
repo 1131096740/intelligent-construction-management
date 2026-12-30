@@ -707,7 +707,6 @@ import {
   APPROVAL_ARCHIVE_ENDED_COLUMNS,
   approvalProgressToArchiveRow,
   buildVisibleApprovalDocTypeOptions,
-  filterApprovalArchiveEndedRows,
   type ApprovalArchiveApprovedScope,
   type ApprovalArchiveEndedRow,
   type ApprovalArchiveTabKey
@@ -726,6 +725,7 @@ interface EndedProgressFeedState {
   loaded: boolean;
   error: string;
   lastFailedLoadMore: boolean;
+  lastLoadedFilterKey: string | null;
 }
 
 const archiveTabs: JgLedgerCardTab[] = [
@@ -756,8 +756,24 @@ const approvedScope = ref<ApprovalArchiveApprovedScope>(resolveApprovedScopeQuer
 const endedProgressRow = ref<ApprovalArchiveEndedRow | null>(null);
 
 const endedFeeds = ref<Record<EndedOutcomeKey, EndedProgressFeedState>>({
-  approved: { items: [], nextCursor: null, loading: false, loaded: false, error: "", lastFailedLoadMore: false },
-  rejected_or_withdrawn: { items: [], nextCursor: null, loading: false, loaded: false, error: "", lastFailedLoadMore: false }
+  approved: {
+    items: [],
+    nextCursor: null,
+    loading: false,
+    loaded: false,
+    error: "",
+    lastFailedLoadMore: false,
+    lastLoadedFilterKey: null
+  },
+  rejected_or_withdrawn: {
+    items: [],
+    nextCursor: null,
+    loading: false,
+    loaded: false,
+    error: "",
+    lastFailedLoadMore: false,
+    lastLoadedFilterKey: null
+  }
 });
 const endedGenerations: Record<EndedOutcomeKey, number> = {
   approved: 0,
@@ -894,6 +910,30 @@ function buildPdfFilterFingerprint(): string {
   return JSON.stringify(buildServerQuery());
 }
 
+function buildEndedServerQuery(cursor?: string): {
+  cursor?: string;
+  keyword?: string;
+  docType?: string;
+  projectId?: string;
+  applicant?: string;
+  dateFrom?: string;
+  dateTo?: string;
+} {
+  return buildServerQuery(cursor);
+}
+
+function buildEndedFilterFingerprint(): string {
+  return JSON.stringify(buildEndedServerQuery());
+}
+
+function ensureEndedFeedLoaded(outcome: EndedOutcomeKey) {
+  const feed = endedFeeds.value[outcome];
+  const fingerprint = buildEndedFilterFingerprint();
+  if (!feed.loaded || feed.lastLoadedFilterKey !== fingerprint) {
+    void loadEndedOutcome(outcome, false);
+  }
+}
+
 function syncPdfFormsOnReturn() {
   let docTypeCleared = false;
   if (selectedDocType.value && !isSupportedPdfDocType(selectedDocType.value)) {
@@ -928,15 +968,9 @@ watch(
     activeArchiveTab.value = nextTab;
     approvedScope.value = nextScope;
     if (nextTab === "rejected_or_withdrawn") {
-      const feed = endedFeeds.value.rejected_or_withdrawn;
-      if (!feed.loaded && !feed.loading) {
-        void loadEndedOutcome("rejected_or_withdrawn", false);
-      }
+      ensureEndedFeedLoaded("rejected_or_withdrawn");
     } else if (nextScope === "all_ended") {
-      const feed = endedFeeds.value.approved;
-      if (!feed.loaded && !feed.loading) {
-        void loadEndedOutcome("approved", false);
-      }
+      ensureEndedFeedLoaded("approved");
     } else if (!wasPdfForms) {
       syncPdfFormsOnReturn();
     }
@@ -951,9 +985,7 @@ function applyServerFilters() {
     void load(false);
   } else {
     pdfFiltersDirty.value = true;
-    if (!activeEndedFeed.value.loaded) {
-      void loadEndedOutcome(activeEndedOutcome.value, false);
-    }
+    void loadEndedOutcome(activeEndedOutcome.value, false);
   }
 }
 
@@ -967,6 +999,7 @@ function removeFilterChip(key: string) {
     void load(false);
   } else {
     pdfFiltersDirty.value = true;
+    void loadEndedOutcome(activeEndedOutcome.value, false);
   }
 }
 
@@ -980,6 +1013,7 @@ function resetFilters() {
     void load(false);
   } else {
     pdfFiltersDirty.value = true;
+    void loadEndedOutcome(activeEndedOutcome.value, false);
   }
 }
 
@@ -989,15 +1023,9 @@ function handleArchiveTabChange(value: string) {
     value === "rejected_or_withdrawn" ? "rejected_or_withdrawn" : "approved";
   activeArchiveTab.value = next;
   if (next === "rejected_or_withdrawn") {
-    const feed = endedFeeds.value.rejected_or_withdrawn;
-    if (!feed.loaded && !feed.loading) {
-      void loadEndedOutcome("rejected_or_withdrawn", false);
-    }
+    ensureEndedFeedLoaded("rejected_or_withdrawn");
   } else if (approvedScope.value === "all_ended") {
-    const feed = endedFeeds.value.approved;
-    if (!feed.loaded && !feed.loading) {
-      void loadEndedOutcome("approved", false);
-    }
+    ensureEndedFeedLoaded("approved");
   } else if (!wasPdfForms) {
     syncPdfFormsOnReturn();
   }
@@ -1007,10 +1035,7 @@ function switchApprovedScope(scope: ApprovalArchiveApprovedScope) {
   const wasPdfForms = isPdfFormsMode.value;
   approvedScope.value = scope;
   if (scope === "all_ended") {
-    const feed = endedFeeds.value.approved;
-    if (!feed.loaded && !feed.loading) {
-      void loadEndedOutcome("approved", false);
-    }
+    ensureEndedFeedLoaded("approved");
   } else if (!wasPdfForms && isPdfFormsMode.value) {
     syncPdfFormsOnReturn();
   }
@@ -1159,17 +1184,9 @@ const endedTablePreferences: JgLedgerTablePreferencesBinding<ApprovalArchiveEnde
 
 const visibleEndedRows = computed<ApprovalArchiveEndedRow[]>(() => {
   const mapped = activeEndedFeed.value.items.map(approvalProgressToArchiveRow);
-  const filtered = filterApprovalArchiveEndedRows(mapped, {
-    keyword: search.value,
-    docType: selectedDocType.value,
-    projectId: selectedProjectId.value,
-    applicant: selectedApplicant.value,
-    dateFrom: activeDateRange.value.dateFrom,
-    dateTo: activeDateRange.value.dateTo
-  });
   const activeSort = endedTablePrefs.sort.value;
-  if (!activeSort) return filtered;
-  return filtered
+  if (!activeSort) return mapped;
+  return mapped
     .map((item, index) => ({ item, index }))
     .sort((left, right) => {
       let diff = 0;
@@ -1287,10 +1304,11 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
     ...endedFeeds.value,
     [outcome]: { ...current, loading: true, error: "", lastFailedLoadMore: false }
   };
+  const filterFingerprint = buildEndedFilterFingerprint();
   try {
-    const cursor = more ? current.nextCursor ?? undefined : undefined;
+    const query = buildEndedServerQuery(more ? current.nextCursor ?? undefined : undefined);
     const result = await fetchRelatedApprovals(
-      { view: "ended", outcome, ...(cursor ? { cursor } : {}) },
+      { view: "ended", outcome, ...query },
       controller.signal
     );
     if (own !== endedGenerations[outcome]) return;
@@ -1305,7 +1323,8 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
         loading: false,
         loaded: true,
         error: "",
-        lastFailedLoadMore: false
+        lastFailedLoadMore: false,
+        lastLoadedFilterKey: more ? endedFeeds.value[outcome].lastLoadedFilterKey ?? filterFingerprint : filterFingerprint
       }
     };
   } catch (cause) {

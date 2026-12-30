@@ -22,6 +22,11 @@ import {
   resolveRetainedApprovalTargetPath
 } from './retained-approval-summary';
 import type { PendingHandlerMode } from './pending-handler-display';
+import {
+  hasApprovalProgressSearchFilters,
+  matchesApprovalProgressSearchFilters,
+  type NormalizedApprovalProgressSearchFilters
+} from './approval-progress-list-filters';
 
 type Db = Prisma.TransactionClient;
 const ID_PREFIX = 'independent:';
@@ -192,6 +197,7 @@ export class IndependentApprovalProgressService {
       statusScope?: 'active' | 'ended';
       outcome?: 'approved' | 'rejected_or_withdrawn' | 'all';
       stage?: 'pending_me' | 'upcoming_me' | 'approved_by_me' | 'initiated_by_me' | 'viewer' | 'viewer_only';
+      filters?: NormalizedApprovalProgressSearchFilters;
     } = {}
   ) {
     const directory = await this.directory(this.prisma);
@@ -207,6 +213,9 @@ export class IndependentApprovalProgressService {
     const statusScope = options.statusScope;
     const outcome = options.outcome ?? 'all';
     const stage = options.stage;
+    const searchFilters = options.filters;
+    const hasSearchFilters = hasApprovalProgressSearchFilters(searchFilters);
+    const scanLimit = hasSearchFilters ? 1000 : SCAN_LIMIT;
     const pageSize = Math.max(1, Math.min(60, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 30));
     const need = pageSize + 1;
     const after = options.after;
@@ -231,6 +240,9 @@ export class IndependentApprovalProgressService {
         if (projected.status === 'in_progress') return false;
         if (outcome === 'approved' && projected.status !== 'approved') return false;
         if (outcome === 'rejected_or_withdrawn' && !['rejected', 'cancelled'].includes(projected.status)) return false;
+      }
+      if (hasSearchFilters && !matchesApprovalProgressSearchFilters(projected, searchFilters)) {
+        return false;
       }
       if (after && !isStrictlyAfter(projected, after)) return false;
       return true;
@@ -260,8 +272,8 @@ export class IndependentApprovalProgressService {
         let activeCursor: string | undefined;
         const seenActiveIds = new Set<string>();
         let activeExhausted = false;
-        while (scanned < SCAN_LIMIT) {
-          const take = Math.min(100, SCAN_LIMIT - scanned);
+        while (scanned < scanLimit) {
+          const take = Math.min(100, scanLimit - scanned);
           const ids = await source.listActiveIds(this.prisma, activeCursor, take);
           if (!ids.length || ids.every(id => seenActiveIds.has(id))) {
             activeExhausted = true;
@@ -302,8 +314,8 @@ export class IndependentApprovalProgressService {
       const seenSourceIds = new Set<string>();
       const strictlyOrderedByUpdatedAt = typeof source.listRecentIds === 'function' && source.supportsUpdatedAtPushdown === true;
 
-      while ((!strictlyOrderedByUpdatedAt || matched.length < need) && scanned < SCAN_LIMIT) {
-        const take = Math.min(perSourceTake, SCAN_LIMIT - scanned);
+      while ((!strictlyOrderedByUpdatedAt || matched.length < need) && scanned < scanLimit) {
+        const take = Math.min(perSourceTake, scanLimit - scanned);
         const ids = typeof source.listRecentIds === 'function'
           ? await source.listRecentIds(this.prisma, take, before)
           : await source.listIds(this.prisma, legacyCursor, take);

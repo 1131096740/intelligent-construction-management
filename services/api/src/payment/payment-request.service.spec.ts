@@ -1636,7 +1636,7 @@ describe("PaymentRequestService", () => {
       expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
       expect(tx.contract.findUnique).toHaveBeenCalledWith({
         where: { id: "contract-1" },
-        select: { contractTypeKey: true }
+        select: { contractTypeKey: true, voidedAt: true }
       });
       expect(tx.paymentRequest.findMany).not.toHaveBeenCalled();
       expect(tx.paymentRequest.create).not.toHaveBeenCalled();
@@ -4161,8 +4161,8 @@ describe("PaymentRequestService", () => {
           findMany: jest.fn().mockResolvedValue([])
         },
         paymentRequest: {
-          findMany: jest.fn((args: { where?: { settlementId?: string; contractId?: string; projectId?: string } }) => {
-            if (args.where?.contractId === "contract-1") {
+          findMany: jest.fn((args: { where?: { settlementId?: string; contractId?: string; projectId?: string; sourceType?: unknown } }) => {
+            if (args.where?.contractId === "contract-1" && args.where?.sourceType !== "contract_advance") {
               return Promise.resolve([
                 {
                   settlementId: "settlement-2",
@@ -4348,8 +4348,15 @@ describe("PaymentRequestService", () => {
           where: expect.objectContaining({
             contractId: "contract-1",
             sourceType: "contract_advance",
-            paymentTermsVersionId: { in: ["terms-version-1"] },
-            paidAmountCents: { gt: 0 }
+            status: {
+              in: [
+                "approval_pending",
+                "in_approval",
+                "approved_pending_payment",
+                "partially_paid",
+                "paid"
+              ]
+            }
           }),
           select: expect.objectContaining({
             paidAmountCents: true

@@ -867,5 +867,48 @@ describe("ProjectOperatingProfileService", () => {
       ).rejects.toThrow("只有财务主管可以维护项目经营档案");
       expect(accountantTx.project.update).not.toHaveBeenCalled();
     });
+
+    it("P1-G: acquires Project FOR UPDATE row lock before reading current profile state", async () => {
+      const order: string[] = [];
+      const tx = {
+        $queryRaw: jest.fn(async () => {
+          order.push("lock");
+          return [{ id: "project-1" }];
+        }),
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([]) },
+        project: {
+          findUnique: jest.fn(async () => {
+            order.push("read");
+            return {
+              id: "project-1",
+              operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+              takeoverCompletedDate: null,
+              takeoverStatus: "preparing"
+            };
+          }),
+          update: jest.fn(async () => {
+            order.push("update");
+            return {
+              id: "project-1",
+              operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+              takeoverCompletedDate: null,
+              takeoverStatus: "operating_with_takeover"
+            };
+          })
+        },
+        auditLog: { create: jest.fn() }
+      };
+      const service = new ProjectOperatingProfileService(transactionPrisma(tx) as never);
+
+      await service.updateProfile("project-1", "finance-1", {
+        takeoverStatus: "operating_with_takeover"
+      });
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(["lock", "read", "update"]);
+    });
   });
 });

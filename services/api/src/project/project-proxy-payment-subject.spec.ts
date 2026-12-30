@@ -62,18 +62,23 @@ describe("ProjectService affiliate payment subject", () => {
   });
 
   it("P1-A & P1-B: selects remainingWithdrawnCents when checking proxy payment capacity and advances Settlement.status to paid when proxy payment settles remaining balance", async () => {
-    const paymentRequestFindMany = jest.fn().mockResolvedValue([
-      // Short-closed payment request (approved 100k, paid 40k, withdrawn 60k): MUST NOT consume the 60k remaining capacity!
-      {
-        settlementId: "settlement-1",
-        sourceType: "settlement",
-        status: "partially_paid",
-        requestedAmountCents: 100_000n,
-        approvedAmountCents: 100_000n,
-        paidAmountCents: 40_000n,
-        remainingWithdrawnCents: 60_000n
+    const paymentRequestFindMany = jest.fn((args?: { where?: { sourceType?: unknown } }) => {
+      if (args?.where?.sourceType === "contract_advance") {
+        return Promise.resolve([]);
       }
-    ]);
+      return Promise.resolve([
+        // Short-closed payment request (approved 100k, paid 40k, withdrawn 60k): MUST NOT consume the 60k remaining capacity!
+        {
+          settlementId: "settlement-1",
+          sourceType: "settlement",
+          status: "partially_paid",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 40_000n,
+          remainingWithdrawnCents: 60_000n
+        }
+      ]);
+    });
     const settlementUpdate = jest.fn().mockResolvedValue({ id: "settlement-1", status: "paid" });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),

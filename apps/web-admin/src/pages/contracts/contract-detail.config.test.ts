@@ -17,6 +17,7 @@ import {
   formatContractDetailYuan,
   matchesContractIdentity,
   normalizeAndFilterContractChainLinks,
+  resolveContractDetailTypeBadges,
   resolveContractHeaderNextStep,
   richContractTypeLabels,
   simpleContractSummary,
@@ -426,5 +427,120 @@ describe("contract detail page configuration", () => {
     expect(simpleAttachments).not.toContain("<t-popconfirm");
     expect(simpleAttachments).toContain("registerPasteUploader");
     expect(simpleAttachments).toContain(':z-index="2550"');
+  });
+
+  it("Handfeel B: renames free-text settlement field to 合同约定结算条款, adds 系统结算口径, and echoes dual badges in detail & archive dialogs", () => {
+    const makeForm = (
+      contractTypeKey: "other" | "general_direct_payment" | "material_purchase",
+      contractRelationship: "in_ledger" | "upward" | "affiliate" = "in_ledger"
+    ) =>
+      ({
+        contractTypeKey,
+        contractRelationship,
+        contractName: "测试合同",
+        contractNo: "HT-2026-HB",
+        amountNature: "fixed",
+        amountYuan: 50000,
+        advanceLimitYuan: null,
+        taxRatePercent: "6",
+        invoiceType: "增值税专用发票",
+        pricingMode: "tax_inclusive",
+        signDate: "2026-12-30",
+        startDate: "2026-12-30",
+        endDate: "2027-06-30",
+        deliveryLocation: "昆明项目现场",
+        qualityRequirement: "合格",
+        settlementMethod: "验收合格后一次性结算",
+        paymentTermsText: "结算后 15 日内付款",
+        extraClausesText: "",
+        partyA: { name: "甲方公司" },
+        partyB: { name: "乙方公司" }
+      }) as never;
+
+    const otherSummary = simpleContractSummary(makeForm("other", "in_ledger"));
+    const sysIdx = otherSummary.terms.findIndex((t) => t.label === "系统结算口径");
+    const clauseIdx = otherSummary.terms.findIndex((t) => t.label === "合同约定结算条款");
+    expect(sysIdx).toBeGreaterThan(-1);
+    expect(clauseIdx).toBe(sysIdx + 1);
+    expect(otherSummary.terms[sysIdx]).toEqual({
+      label: "系统结算口径",
+      value: "需先结算后付款",
+      badgeTone: "primary"
+    });
+    expect(otherSummary.terms[clauseIdx]).toEqual({
+      label: "合同约定结算条款",
+      value: "验收合格后一次性结算"
+    });
+    expect(otherSummary.terms.some((t) => t.label === "结算方式")).toBe(false);
+
+    const directSummary = simpleContractSummary(makeForm("general_direct_payment", "in_ledger"));
+    expect(directSummary.terms.find((t) => t.label === "系统结算口径")).toEqual({
+      label: "系统结算口径",
+      value: "免结算·按合同直付",
+      badgeTone: "warning"
+    });
+
+    const upwardSummary = simpleContractSummary(makeForm("other", "upward"));
+    expect(upwardSummary.terms.find((t) => t.label === "系统结算口径")).toEqual({
+      label: "系统结算口径",
+      value: "对上结算",
+      badgeTone: "default"
+    });
+
+    expect(
+      resolveContractDetailTypeBadges({
+        simpleForm: { contractTypeKey: "general_direct_payment", contractRelationship: "in_ledger" }
+      })
+    ).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
+    });
+    expect(
+      resolveContractDetailTypeBadges({
+        simpleForm: { contractTypeKey: "other", contractRelationship: "in_ledger" }
+      })
+    ).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "需先结算后付款", tone: "primary" }
+    });
+    expect(
+      resolveContractDetailTypeBadges({
+        baseInfo: [{ label: "合同类型", value: "直接付款合同" }],
+        meta: [{ label: "合同分类", value: "表内（我方签约）" }]
+      })
+    ).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
+    });
+    expect(resolveContractDetailTypeBadges({ baseInfo: [], meta: [] })).toBeNull();
+
+    const overviewSource = readFileSync(
+      new URL("./components/ContractDetailOverviewSection.vue", import.meta.url),
+      "utf8"
+    );
+    expect(overviewSource).toContain('return ["质量要求", "合同约定结算条款", "付款条款"].includes(label);');
+    expect(overviewSource).toContain("<JgStatusTag");
+
+    const detailPage = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPage).toContain("contractTypeBadges?.categoryLabel");
+    expect(detailPage).toContain("contractTypeBadges?.settlementBadge");
+    expect(detailPage).toContain(':contract-category-label="contractTypeBadges?.categoryLabel"');
+    expect(detailPage).toContain(':settlement-badge="contractTypeBadges?.settlementBadge ?? null"');
+
+    const archiveSection = readFileSync(new URL("./ContractSignedArchiveSection.vue", import.meta.url), "utf8");
+    expect(archiveSection).toContain("contractCategoryLabel?: string;");
+    expect(archiveSection).toContain('data-testid="archive-contract-mode-strip"');
+    expect(archiveSection).toContain("<JgStatusTag");
+
+    const dualReview = readFileSync(new URL("./ContractSignedArchiveDualReviewSection.vue", import.meta.url), "utf8");
+    expect(dualReview).toContain('data-testid="dual-archive-submit-mode-strip"');
+    expect(dualReview).toContain('data-testid="dual-archive-confirm-mode-strip"');
+    expect(dualReview).toContain("<JgStatusTag");
+
+    const extDetail = readFileSync(new URL("./ExternalContractDetailPage.vue", import.meta.url), "utf8");
+    expect(extDetail).toContain("resolveContractTypeDisplayBadges");
+    expect(extDetail).toContain('data-testid="ext-detail-contract-type-badges"');
+    expect(extDetail).toContain('data-testid="ext-archive-upload-mode-strip"');
+    expect(extDetail).toContain('data-testid="ext-archive-confirm-mode-strip"');
   });
 });

@@ -1,6 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { businessAmountFromLegacyCents, businessAmountToLegacyCents, normalizeBusinessAmount, sumBusinessAmounts, tryBuildEmployeeLoanBorrowerKey, type PrimaryCostCategoryCode } from "@jiangkong/shared-domain";
+import { businessAmountFromLegacyCents, businessAmountToLegacyCents, chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts, tryBuildEmployeeLoanBorrowerKey, type PrimaryCostCategoryCode } from "@jiangkong/shared-domain";
 import type { OperatingMoneyInput } from "../operating-ledger/operating-money-protocol";
 import { observeRegisteredOperationalPaymentSource } from "../fund-account/registered-operational-payment";
 import { OTHER_PROJECT_PAYMENT_CATEGORIES } from "./other-project-payment";
@@ -49,6 +49,338 @@ export function resolveExpenseClaimDebtorCompanyId(claim: {
     return claim.costBearingCompanyEntityId?.trim() || null;
   }
   return claim.companyEntityId?.trim() || null;
+}
+
+const INCIDENTAL_EXPENSE_COST_CATEGORIES: Readonly<Record<string, PrimaryCostCategoryCode>> = {
+  temporary_service: "site_construction_and_measures",
+  temporary_machinery_shift: "machinery_and_rental",
+  sporadic_labor: "crew_and_labor",
+  other_incidental: "other_project_cost",
+  procurement_office_supplies: "project_daily_expense",
+  procurement_construction_tools: "site_construction_and_measures",
+  procurement_equipment: "machinery_and_rental",
+  procurement_software: "project_daily_expense",
+  procurement_services: "site_construction_and_measures",
+  procurement_gifts: "project_daily_expense",
+  procurement_logistics: "project_daily_expense",
+  procurement_meals: "project_daily_expense",
+  procurement_utilities: "project_daily_expense",
+  procurement_other: "other_project_cost"
+};
+
+export function resolveIncidentalExpenseCostCategoryCode(
+  category: string | null | undefined,
+  options?: { strict?: boolean }
+): PrimaryCostCategoryCode {
+  if (category && category in INCIDENTAL_EXPENSE_COST_CATEGORIES) {
+    return INCIDENTAL_EXPENSE_COST_CATEGORIES[category]!;
+  }
+  if (options?.strict) {
+    throw new BadRequestException("该零星费用分类不支持计入经营账");
+  }
+  return (
+    OTHER_PROJECT_PAYMENT_CATEGORIES.find((item) => item.key === category)
+      ?.costCategoryCode ?? "other_project_cost"
+  );
+}
+
+export async function isActiveProjectParticipatingCompanyAt(
+  tx: {
+    projectParticipatingCompany?: {
+      findFirst?: (args: unknown) => Promise<{ id: string } | null>;
+    };
+  },
+  projectId: string,
+  companyEntityId: string,
+  occurredAt: Date
+): Promise<boolean> {
+  if (typeof tx.projectParticipatingCompany?.findFirst !== "function") {
+    return true;
+  }
+  const day = new Date(`${chinaDateOnly(occurredAt)}T00:00:00.000Z`);
+  const row = await tx.projectParticipatingCompany.findFirst({
+    where: {
+      projectId,
+      companyEntityId,
+      effectiveFrom: { lte: day },
+      OR: [{ endedAt: null }, { endedAt: { gt: day } }]
+    },
+    select: { id: true }
+  });
+  return Boolean(row);
+}
+
+export interface EmployeeLoanAccountOperatingState {
+  operatingCompanyByEntryId: Map<string, string | null>;
+  operatingOpenByCompany: Map<string, bigint>;
+  nonOperatingOpenCents: bigint;
+}
+
+export async function analyzeEmployeeLoanAccountOperatingState(
+  tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+  account: {
+    id: string;
+    projectId: string | null;
+    companyEntityId: string | null;
+  },
+  entries: ReadonlyArray<
+    Pick<
+      EmployeeProjectLoanEntryRow,
+      | "id"
+      | "loanAccountId"
+      | "entryType"
+      | "amountCents"
+      | "sourceOfflineBackfillId"
+      | "sourceReservationId"
+      | "reversalOfEntryId"
+      | "fundingChannel"
+      | "fundAccountId"
+      | "occurredAt"
+    > & { sequenceNo?: bigint | number }
+  >
+): Promise<EmployeeLoanAccountOperatingState> {
+  const operatingCompanyByEntryId = new Map<string, string | null>();
+  const operatingOpenByCompany = new Map<string, bigint>();
+  let nonOperatingOpenCents = 0n;
+  if (!account.projectId || !entries.length) {
+    return {
+      operatingCompanyByEntryId,
+      operatingOpenByCompany,
+      nonOperatingOpenCents
+    };
+  }
+  const projectId = account.projectId;
+  const fundAccountIds = [
+    ...new Set(
+      entries
+        .map((entry) => entry.fundAccountId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  ];
+  const fundAccountById = new Map<
+    string,
+    { kind: string; companyEntityId: string | null }
+  >();
+  if (
+    fundAccountIds.length > 0 &&
+    typeof tx.registeredFundAccount?.findMany === "function"
+  ) {
+    const accounts = await tx.registeredFundAccount.findMany({
+      where: { id: { in: fundAccountIds } },
+      select: { id: true, kind: true, companyEntityId: true }
+    });
+    for (const acc of accounts) {
+      fundAccountById.set(acc.id, {
+        kind: acc.kind,
+        companyEntityId: acc.companyEntityId
+      });
+    }
+  } else if (
+    fundAccountIds.length > 0 &&
+    typeof tx.registeredFundAccount?.findUnique === "function"
+  ) {
+    for (const fundAccountId of fundAccountIds) {
+      const acc = await tx.registeredFundAccount.findUnique({
+        where: { id: fundAccountId },
+        select: { kind: true, companyEntityId: true }
+      });
+      if (acc) fundAccountById.set(fundAccountId, acc);
+    }
+  }
+
+  const reservationIds = [
+    ...new Set(
+      entries
+        .filter((entry) => entry.entryType === "offset" && entry.sourceReservationId)
+        .map((entry) => entry.sourceReservationId!)
+    )
+  ];
+  const loanEntryIdByReservationId = new Map<string, string | null>();
+  if (
+    reservationIds.length > 0 &&
+    typeof tx.expenseLoanOffsetReservation?.findMany === "function"
+  ) {
+    const reservations = await tx.expenseLoanOffsetReservation.findMany({
+      where: { id: { in: reservationIds } },
+      select: { id: true, loanEntryId: true }
+    });
+    for (const res of reservations) {
+      loanEntryIdByReservationId.set(res.id, res.loanEntryId ?? null);
+    }
+  } else if (
+    reservationIds.length > 0 &&
+    typeof tx.expenseLoanOffsetReservation?.findUnique === "function"
+  ) {
+    for (const resId of reservationIds) {
+      const res = await tx.expenseLoanOffsetReservation.findUnique({
+        where: { id: resId },
+        select: { loanEntryId: true }
+      });
+      loanEntryIdByReservationId.set(resId, res?.loanEntryId ?? null);
+    }
+  }
+
+  const participationCache = new Map<string, boolean>();
+  const isParticipating = async (
+    companyId: string,
+    occurredAt: Date
+  ): Promise<boolean> => {
+    const key = `${companyId}:${chinaDateOnly(occurredAt)}`;
+    const cached = participationCache.get(key);
+    if (cached !== undefined) return cached;
+    const active = await isActiveProjectParticipatingCompanyAt(
+      tx as unknown as {
+        projectParticipatingCompany?: {
+          findFirst?: (args: unknown) => Promise<{ id: string } | null>;
+        };
+      },
+      projectId,
+      companyId,
+      occurredAt
+    );
+    participationCache.set(key, active);
+    return active;
+  };
+
+  const resolveEntryRawCompanyId = (
+    entry: (typeof entries)[number]
+  ): string | null => {
+    if (entry.fundingChannel === "public_cash") return null;
+    if (entry.fundAccountId) {
+      const fundAcc = fundAccountById.get(entry.fundAccountId);
+      if (!fundAcc || fundAcc.kind !== "company" || !fundAcc.companyEntityId) {
+        return null;
+      }
+      return fundAcc.companyEntityId;
+    }
+    return account.companyEntityId ?? null;
+  };
+
+  const ordered = [...entries].sort((left, right) => {
+    const leftSeq = left.sequenceNo !== undefined ? BigInt(left.sequenceNo) : null;
+    const rightSeq = right.sequenceNo !== undefined ? BigInt(right.sequenceNo) : null;
+    if (leftSeq !== null && rightSeq !== null && leftSeq !== rightSeq) {
+      return leftSeq < rightSeq ? -1 : 1;
+    }
+    const timeDiff = left.occurredAt.getTime() - right.occurredAt.getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return left.id.localeCompare(right.id);
+  });
+
+  const disbOperatingCompanyById = new Map<string, string | null>();
+  for (const entry of ordered) {
+    if (entry.entryType === "disbursement") {
+      if (entry.sourceOfflineBackfillId || entry.fundingChannel === "public_cash") {
+        disbOperatingCompanyById.set(entry.id, null);
+        operatingCompanyByEntryId.set(entry.id, null);
+        nonOperatingOpenCents += entry.amountCents;
+        continue;
+      }
+      const companyId = resolveEntryRawCompanyId(entry);
+      if (companyId && (await isParticipating(companyId, entry.occurredAt))) {
+        disbOperatingCompanyById.set(entry.id, companyId);
+        operatingCompanyByEntryId.set(entry.id, companyId);
+        operatingOpenByCompany.set(
+          companyId,
+          (operatingOpenByCompany.get(companyId) ?? 0n) + entry.amountCents
+        );
+      } else {
+        disbOperatingCompanyById.set(entry.id, null);
+        operatingCompanyByEntryId.set(entry.id, null);
+        nonOperatingOpenCents += entry.amountCents;
+      }
+      continue;
+    }
+
+    if (entry.entryType === "offset") {
+      let resolvedCompanyId: string | null = null;
+      if (entry.sourceReservationId) {
+        const loanEntryId =
+          loanEntryIdByReservationId.get(entry.sourceReservationId) ?? null;
+        if (loanEntryId) {
+          const sourceCompanyId = disbOperatingCompanyById.get(loanEntryId) ?? null;
+          if (
+            sourceCompanyId &&
+            (await isParticipating(sourceCompanyId, entry.occurredAt))
+          ) {
+            resolvedCompanyId = sourceCompanyId;
+          }
+        }
+      } else if (
+        account.companyEntityId &&
+        (await isParticipating(account.companyEntityId, entry.occurredAt))
+      ) {
+        const hasDisbursements = disbOperatingCompanyById.size > 0;
+        if (
+          !hasDisbursements ||
+          (operatingOpenByCompany.get(account.companyEntityId) ?? 0n) >=
+            entry.amountCents
+        ) {
+          resolvedCompanyId = account.companyEntityId;
+        }
+      }
+
+      if (resolvedCompanyId) {
+        const currentOpen = operatingOpenByCompany.get(resolvedCompanyId) ?? 0n;
+        operatingOpenByCompany.set(
+          resolvedCompanyId,
+          currentOpen > entry.amountCents ? currentOpen - entry.amountCents : 0n
+        );
+        operatingCompanyByEntryId.set(entry.id, resolvedCompanyId);
+      } else {
+        nonOperatingOpenCents =
+          nonOperatingOpenCents > entry.amountCents
+            ? nonOperatingOpenCents - entry.amountCents
+            : 0n;
+        operatingCompanyByEntryId.set(entry.id, null);
+      }
+      continue;
+    }
+
+    if (entry.entryType === "repayment") {
+      const repCompanyId = resolveEntryRawCompanyId(entry);
+      const companyOpen = repCompanyId
+        ? operatingOpenByCompany.get(repCompanyId) ?? 0n
+        : 0n;
+      if (
+        repCompanyId &&
+        companyOpen >= entry.amountCents &&
+        (await isParticipating(repCompanyId, entry.occurredAt))
+      ) {
+        operatingOpenByCompany.set(repCompanyId, companyOpen - entry.amountCents);
+        operatingCompanyByEntryId.set(entry.id, repCompanyId);
+      } else {
+        nonOperatingOpenCents =
+          nonOperatingOpenCents > entry.amountCents
+            ? nonOperatingOpenCents - entry.amountCents
+            : 0n;
+        operatingCompanyByEntryId.set(entry.id, null);
+      }
+      continue;
+    }
+
+    if (entry.entryType === "reversal") {
+      const origCompanyId = entry.reversalOfEntryId
+        ? operatingCompanyByEntryId.get(entry.reversalOfEntryId) ?? null
+        : null;
+      if (origCompanyId) {
+        operatingOpenByCompany.set(
+          origCompanyId,
+          (operatingOpenByCompany.get(origCompanyId) ?? 0n) + entry.amountCents
+        );
+        operatingCompanyByEntryId.set(entry.id, origCompanyId);
+      } else {
+        nonOperatingOpenCents += entry.amountCents;
+        operatingCompanyByEntryId.set(entry.id, null);
+      }
+    }
+  }
+
+  return {
+    operatingCompanyByEntryId,
+    operatingOpenByCompany,
+    nonOperatingOpenCents
+  };
 }
 
 const APPROVED_EXPENSE_CLAIM_STATUSES = [
@@ -118,18 +450,22 @@ export interface ExpenseClaimVoidRemainingOperatingSnapshotParams {
   actorUserId: string;
   reason: string;
   confirmedAt: Date;
+  sourceBusinessId?: string;
 }
 
 export function buildExpenseClaimVoidRemainingOperatingSnapshot(
   params: ExpenseClaimVoidRemainingOperatingSnapshotParams
 ): OperatingSourceSnapshot {
   const { claim, originalFact, voidedCents, actorUserId, reason, confirmedAt } = params;
-  const correctionBusinessId = `${claim.id}:void_remaining`;
+  const correctionBusinessId = params.sourceBusinessId ?? `${claim.id}:void_remaining`;
   return {
     projectId: claim.projectId,
     sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
     sourceBusinessId: correctionBusinessId,
-    sourceBusinessCode: `${claim.code}/作废余款`,
+    sourceBusinessCode:
+      correctionBusinessId === `${claim.id}:void_remaining`
+        ? `${claim.code}/作废余款`
+        : `${claim.code}/作废余款/${correctionBusinessId.slice(`${claim.id}:void_remaining:`.length)}`,
     sourceVersion: 2,
     status: "confirmed",
     sourceSnapshot: sourceJson({
@@ -239,9 +575,42 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
       orderBy: [{ approvedAt: "asc" }, { id: "asc" }]
     });
     const snapshots: OperatingSourceSnapshot[] = [];
+    const claimById = new Map<string, ExpenseClaimApprovalRow>();
     for (const rawRow of rows) {
       const row = rawRow as ExpenseClaimApprovalRow;
+      claimById.set(row.id, row);
       snapshots.push(await this.snapshot(tx, row));
+    }
+
+    const persistedCorrectionFacts =
+      rows.length > 0 && typeof tx.operatingFact?.findMany === "function"
+        ? await tx.operatingFact.findMany({
+            where: {
+              projectId,
+              sourceType: this.sourceType,
+              entryKind: "correction",
+              status: "confirmed"
+            },
+            orderBy: [{ confirmedAt: "asc" }, { id: "asc" }]
+          })
+        : [];
+    const claimsWithPersistedVoidRemaining = new Set<string>();
+    for (const fact of persistedCorrectionFacts) {
+      const claimId = extractClaimIdFromCorrectionBusinessId(fact.sourceBusinessId);
+      if (!claimId) continue;
+      const row = claimById.get(claimId);
+      if (!row) continue;
+      const reconstructed = this.reconstructPersistedCorrectionSnapshot(fact, row);
+      if (!reconstructed) continue;
+      if (isVoidRemainingBusinessId(fact.sourceBusinessId)) {
+        claimsWithPersistedVoidRemaining.add(claimId);
+      }
+      snapshots.push(reconstructed);
+    }
+
+    for (const rawRow of rows) {
+      const row = rawRow as ExpenseClaimApprovalRow;
+      if (claimsWithPersistedVoidRemaining.has(row.id)) continue;
       const correction = await this.voidRemainingSnapshot(tx, row);
       if (correction) snapshots.push(correction);
     }
@@ -252,10 +621,11 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     locator: OperatingSourceLocator
   ): Promise<OperatingSourceSnapshot | null> {
-    const isVoidRemaining = locator.sourceBusinessId.endsWith(":void_remaining");
-    const claimId = isVoidRemaining
-      ? locator.sourceBusinessId.slice(0, -":void_remaining".length)
-      : locator.sourceBusinessId;
+    const isVoidRemaining = isVoidRemainingBusinessId(locator.sourceBusinessId);
+    const isAmountCorrection = locator.sourceBusinessId.includes(":correction:");
+    const claimId =
+      extractClaimIdFromCorrectionBusinessId(locator.sourceBusinessId) ??
+      locator.sourceBusinessId;
     const row = await tx.expenseClaim.findUnique({
       where: { id: claimId },
       select: expenseClaimApprovalSelect()
@@ -277,7 +647,44 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
     ) {
       return null;
     }
+    if (isAmountCorrection) {
+      if (typeof tx.operatingFact?.findUnique !== "function") return null;
+      const persisted = await tx.operatingFact.findUnique({
+        where: {
+          sourceType_sourceBusinessId: {
+            sourceType: this.sourceType,
+            sourceBusinessId: locator.sourceBusinessId
+          }
+        }
+      });
+      if (!persisted || persisted.projectId !== locator.projectId) return null;
+      return this.reconstructPersistedCorrectionSnapshot(persisted, typedRow);
+    }
     if (isVoidRemaining) {
+      if (typeof tx.operatingFact?.findUnique === "function") {
+        const persisted = await tx.operatingFact.findUnique({
+          where: {
+            sourceType_sourceBusinessId: {
+              sourceType: this.sourceType,
+              sourceBusinessId: locator.sourceBusinessId
+            }
+          }
+        });
+        if (
+          persisted &&
+          persisted.projectId === locator.projectId &&
+          persisted.entryKind === "correction"
+        ) {
+          const reconstructed = this.reconstructPersistedCorrectionSnapshot(
+            persisted,
+            typedRow
+          );
+          if (reconstructed) return reconstructed;
+        }
+      }
+      if (locator.sourceBusinessId !== `${claimId}:void_remaining`) {
+        return null;
+      }
       return this.voidRemainingSnapshot(tx, typedRow);
     }
     return this.snapshot(tx, typedRow);
@@ -289,6 +696,12 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
     const source = requiredJsonRecord(snapshot.sourceSnapshot, "费用确认正式来源");
     if (source.correctionKind === "void_remaining") {
       return this.toVoidRemainingCorrectionFactInput(snapshot, source);
+    }
+    if (
+      source.correctionKind === "amount_correction" ||
+      snapshot.sourceBusinessId.includes(":correction:")
+    ) {
+      return this.toAmountCorrectionFactInput(snapshot, source);
     }
     const affiliate = frozenAffiliateFromJson(source, "费用确认");
     const occurredAt = requiredJsonDate(source, "approvedAt", "费用确认");
@@ -594,9 +1007,7 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         : null;
     const costCategoryCode: PrimaryCostCategoryCode =
       claimType === "incidental_expense"
-        ? (OTHER_PROJECT_PAYMENT_CATEGORIES.find(
-            (item) => item.key === incidentalCategory
-          )?.costCategoryCode ?? "other_project_cost")
+        ? resolveIncidentalExpenseCostCategoryCode(incidentalCategory)
         : "project_daily_expense";
 
     const impacts: OperatingImpactInput[] = [];
@@ -645,6 +1056,208 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
           voidedRemainingAmountCents: voidedCents.toString()
         })
       })
+    };
+  }
+
+  private toAmountCorrectionFactInput(
+    snapshot: OperatingSourceSnapshot,
+    source: Record<string, Prisma.InputJsonValue>
+  ): OperatingSourceFactInput {
+    const affiliate = frozenAffiliateFromJson(source, "费用金额更正");
+    const confirmedAt = requiredJsonDate(source, "confirmedAt", "费用金额更正");
+    const effectiveDate = requiredJsonDate(
+      source,
+      "operatingLedgerEffectiveDate",
+      "费用金额更正"
+    );
+    const originalAmountCents = requiredJsonMoney(
+      source,
+      "originalAmountCents",
+      "费用金额更正"
+    );
+    const correctedAmountCents = requiredJsonMoney(
+      source,
+      "correctedAmountCents",
+      "费用金额更正"
+    );
+    const deltaCents = correctedAmountCents - originalAmountCents;
+    if (deltaCents === 0n) {
+      throw new BadRequestException("费用金额更正差额不能为 0");
+    }
+    const absoluteDeltaCents = deltaCents < 0n ? -deltaCents : deltaCents;
+    const direction = deltaCents < 0n ? ("inflow" as const) : ("outflow" as const);
+    const impactDirection =
+      deltaCents < 0n ? ("decrease" as const) : ("increase" as const);
+    const claimId = requiredJsonText(source, "claimId", "费用金额更正");
+    const claimType =
+      typeof source.claimType === "string" && source.claimType.trim()
+        ? source.claimType.trim()
+        : "incidental_expense";
+    const originalOperatingFactId = requiredJsonText(
+      source,
+      "originalOperatingFactId",
+      "费用金额更正"
+    );
+    const companyId =
+      source.costBearingCompanyEntityId === null
+        ? null
+        : source.costBearingCompanyEntityId !== undefined
+          ? requiredJsonText(source, "costBearingCompanyEntityId", "费用金额更正")
+          : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+            ? source.companyEntityId.trim()
+            : null;
+    const company: OperatingSubjectReference | null = companyId
+      ? { kind: "participating_company", id: companyId }
+      : null;
+    const payee = claimPayee(source, claimType, "费用金额更正");
+    const incidentalCategory =
+      typeof source.incidentalExpenseCategory === "string"
+        ? source.incidentalExpenseCategory
+        : null;
+    const costCategoryCode = resolveIncidentalExpenseCostCategoryCode(incidentalCategory);
+    return {
+      entryKind: "correction",
+      input: formalInput({
+        snapshot,
+        source,
+        affiliate,
+        occurredAt: confirmedAt,
+        confirmedAt,
+        effectiveDate,
+        amountCents: absoluteDeltaCents,
+        confirmedByUserId: requiredJsonText(source, "confirmedByUserId", "费用金额更正"),
+        factKind: "expense",
+        direction,
+        adjustsFactId: originalOperatingFactId,
+        subjects: {
+          ...(company ? { costBearingCompany: company, debtor: company } : {}),
+          payee
+        },
+        impacts: [
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+            sourceImpactKey: "confirmed_cost",
+            impactKind: "confirmed_cost",
+            amountCents: absoluteDeltaCents,
+            direction: impactDirection,
+            ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
+            costCategoryCode,
+            description:
+              deltaCents < 0n
+                ? "其他项目付款更正调减项目成本"
+                : "其他项目付款更正调增项目成本"
+          },
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
+            sourceImpactKey: "payable",
+            impactKind: deltaCents < 0n ? "payable_decrease" : "payable_increase",
+            amountCents: absoluteDeltaCents,
+            direction: impactDirection,
+            subjectRole: "payee",
+            subject: payee,
+            description:
+              deltaCents < 0n
+                ? "其他项目付款更正减少下游应付"
+                : "其他项目付款更正增加下游应付"
+          }
+        ],
+        basisSnapshot: sourceJson({
+          authority: "other_project_payment_correction",
+          claimId,
+          originalAmountCents: originalAmountCents.toString(),
+          correctedAmountCents: correctedAmountCents.toString()
+        })
+      })
+    };
+  }
+
+  private reconstructPersistedCorrectionSnapshot(
+    fact: {
+      projectId: string;
+      sourceType: string;
+      sourceBusinessId: string;
+      sourceBusinessCode: string;
+      sourceVersion: number;
+      adjustsFactId: string | null;
+      confirmedAt: Date;
+      confirmedByUserId: string;
+      operatingLedgerEffectiveDateSnapshot: Date;
+      affiliateAssignmentId: string | null;
+      affiliateBusinessPartyVersionId: string | null;
+      affiliateNameSnapshot: string | null;
+      affiliateCreditCodeSnapshot: string | null;
+      sourceSnapshot: Prisma.JsonValue;
+    },
+    row: ExpenseClaimApprovalRow
+  ): OperatingSourceSnapshot | null {
+    if (
+      !fact.adjustsFactId ||
+      !fact.affiliateAssignmentId ||
+      !fact.affiliateBusinessPartyVersionId ||
+      !fact.affiliateNameSnapshot
+    ) {
+      return null;
+    }
+    const rawSource =
+      fact.sourceSnapshot &&
+      typeof fact.sourceSnapshot === "object" &&
+      !Array.isArray(fact.sourceSnapshot)
+        ? (fact.sourceSnapshot as Record<string, Prisma.InputJsonValue>)
+        : {};
+    const affiliate = rawSource.affiliate ?? {
+      assignmentId: fact.affiliateAssignmentId,
+      businessPartyVersionId: fact.affiliateBusinessPartyVersionId,
+      name: fact.affiliateNameSnapshot,
+      ...(fact.affiliateCreditCodeSnapshot
+        ? { creditCode: fact.affiliateCreditCodeSnapshot }
+        : {})
+    };
+    const isVoid = isVoidRemainingBusinessId(fact.sourceBusinessId);
+    const enrichedSource: Record<string, Prisma.InputJsonValue | null> = {
+      ...rawSource,
+      formalStatus: "confirmed",
+      correctionKind: isVoid ? "void_remaining" : "amount_correction",
+      claimId: row.id,
+      claimType: (rawSource.claimType as string | undefined) ?? row.claimType,
+      incidentalExpenseCategory:
+        rawSource.incidentalExpenseCategory !== undefined
+          ? rawSource.incidentalExpenseCategory
+          : (row.incidentalExpenseCategory ?? null),
+      companyEntityId:
+        rawSource.companyEntityId !== undefined
+          ? rawSource.companyEntityId
+          : (row.companyEntityId ?? null),
+      ...(rawSource.costBearingCompanyEntityId !== undefined
+        ? {}
+        : row.costBearingCompanySpecified
+          ? { costBearingCompanyEntityId: row.costBearingCompanyEntityId ?? null }
+          : {}),
+      payeeNameSnapshot:
+        (rawSource.payeeNameSnapshot as string | undefined) ??
+        row.payeeNameSnapshot?.trim() ??
+        row.applicantNameSnapshot,
+      originalOperatingFactId:
+        (rawSource.originalOperatingFactId as string | undefined) ??
+        fact.adjustsFactId,
+      confirmedAt:
+        (rawSource.confirmedAt as string | undefined) ??
+        fact.confirmedAt.toISOString(),
+      confirmedByUserId:
+        (rawSource.confirmedByUserId as string | undefined) ??
+        fact.confirmedByUserId,
+      operatingLedgerEffectiveDate:
+        (rawSource.operatingLedgerEffectiveDate as string | undefined) ??
+        fact.operatingLedgerEffectiveDateSnapshot.toISOString(),
+      affiliate
+    };
+    return {
+      projectId: fact.projectId,
+      sourceType: this.sourceType,
+      sourceBusinessId: fact.sourceBusinessId,
+      sourceBusinessCode: fact.sourceBusinessCode,
+      sourceVersion: fact.sourceVersion,
+      status: "confirmed",
+      sourceSnapshot: sourceJson(enrichedSource)
     };
   }
 }
@@ -936,13 +1549,34 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       },
       orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
     });
+    const rowsByAccountId = new Map<string, EmployeeProjectLoanEntryRow[]>();
+    for (const raw of rows) {
+      const entryRow = raw as EmployeeProjectLoanEntryRow;
+      if (entryRow.sourceOfflineBackfillId) continue;
+      const list = rowsByAccountId.get(entryRow.loanAccountId) ?? [];
+      list.push(entryRow);
+      rowsByAccountId.set(entryRow.loanAccountId, list);
+    }
+    const operatingCompanyByEntryId = new Map<string, string | null>();
+    for (const [accountId, accountRows] of rowsByAccountId) {
+      const account = accountById.get(accountId);
+      if (!account) throw new BadRequestException("员工借款分录缺少借款账户");
+      const analysis = await analyzeEmployeeLoanAccountOperatingState(
+        tx,
+        account,
+        accountRows
+      );
+      for (const [entryId, companyId] of analysis.operatingCompanyByEntryId) {
+        operatingCompanyByEntryId.set(entryId, companyId);
+      }
+    }
     const snapshots = await Promise.all(
       rows.map(async (row) => {
         const entryRow = row as EmployeeProjectLoanEntryRow;
         if (entryRow.sourceOfflineBackfillId) return null;
         const account = accountById.get(entryRow.loanAccountId);
         if (!account) throw new BadRequestException("员工借款分录缺少借款账户");
-        const companyId = await this.resolveOperatingCompanyId(tx, entryRow, account);
+        const companyId = operatingCompanyByEntryId.get(entryRow.id) ?? null;
         if (!companyId) return null;
         return this.snapshot(tx, entryRow, account, companyId);
       })
@@ -998,13 +1632,37 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
   ): Promise<string | null> {
     if (!account.projectId) return null;
     if (row.fundingChannel === "public_cash") return null;
+    if (typeof tx.employeeProjectLoanEntry?.findMany === "function") {
+      const accountEntries = await tx.employeeProjectLoanEntry.findMany({
+        where: {
+          loanAccountId: account.id,
+          entryType: { in: [...LOAN_ENTRY_TYPES] }
+        },
+        orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
+      });
+      if (accountEntries.some((item) => item.id === row.id)) {
+        const analysis = await analyzeEmployeeLoanAccountOperatingState(
+          tx,
+          account,
+          accountEntries as EmployeeProjectLoanEntryRow[]
+        );
+        return analysis.operatingCompanyByEntryId.get(row.id) ?? null;
+      }
+    }
+    // Lightweight unit-test fallback when employeeProjectLoanEntry.findMany is not mocked
     if (row.fundAccountId) {
       const fundAccount = await tx.registeredFundAccount.findUnique({
         where: { id: row.fundAccountId },
         select: { kind: true, companyEntityId: true }
       });
       if (!fundAccount || fundAccount.kind !== "company" || !fundAccount.companyEntityId) return null;
-      return fundAccount.companyEntityId;
+      const participating = await isActiveProjectParticipatingCompanyAt(
+        tx as never,
+        account.projectId,
+        fundAccount.companyEntityId,
+        row.occurredAt
+      );
+      return participating ? fundAccount.companyEntityId : null;
     }
     if (row.entryType === "offset" && row.sourceReservationId) {
       const reservation = await tx.expenseLoanOffsetReservation.findUnique({
@@ -1014,19 +1672,45 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       if (reservation?.loanEntryId) {
         const sourceEntry = await tx.employeeProjectLoanEntry.findUnique({
           where: { id: reservation.loanEntryId },
-          select: { fundingChannel: true, fundAccountId: true }
+          select: { fundingChannel: true, fundAccountId: true, occurredAt: true, sourceOfflineBackfillId: true }
         });
-        if (sourceEntry?.fundingChannel === "public_cash") return null;
-        if (sourceEntry?.fundAccountId) {
+        if (!sourceEntry || sourceEntry.sourceOfflineBackfillId || sourceEntry.fundingChannel === "public_cash") {
+          return null;
+        }
+        let sourceCompanyId: string | null = account.companyEntityId ?? null;
+        if (sourceEntry.fundAccountId) {
           const fundAccount = await tx.registeredFundAccount.findUnique({
             where: { id: sourceEntry.fundAccountId },
             select: { kind: true, companyEntityId: true }
           });
-          return fundAccount?.kind === "company" ? fundAccount.companyEntityId : null;
+          sourceCompanyId = fundAccount?.kind === "company" ? fundAccount.companyEntityId : null;
         }
+        if (!sourceCompanyId) return null;
+        const [sourceActive, offsetActive] = await Promise.all([
+          isActiveProjectParticipatingCompanyAt(
+            tx as never,
+            account.projectId,
+            sourceCompanyId,
+            sourceEntry.occurredAt ?? row.occurredAt
+          ),
+          isActiveProjectParticipatingCompanyAt(
+            tx as never,
+            account.projectId,
+            sourceCompanyId,
+            row.occurredAt
+          )
+        ]);
+        return sourceActive && offsetActive ? sourceCompanyId : null;
       }
     }
-    return account.companyEntityId ?? null;
+    if (!account.companyEntityId) return null;
+    const participating = await isActiveProjectParticipatingCompanyAt(
+      tx as never,
+      account.projectId,
+      account.companyEntityId,
+      row.occurredAt
+    );
+    return participating ? account.companyEntityId : null;
   }
 
   toOperatingFactInput(
@@ -1507,24 +2191,9 @@ function incidentalCostImpacts(
   amountCents: bigint
 ): AppendOperatingFactInput["impacts"] {
   const category = requiredJsonText(source, "incidentalExpenseCategory", "零星费用确认");
-  const costCategories: Readonly<Record<string, PrimaryCostCategoryCode>> = {
-    temporary_service: "site_construction_and_measures",
-    temporary_machinery_shift: "machinery_and_rental",
-    sporadic_labor: "crew_and_labor",
-    other_incidental: "other_project_cost",
-    procurement_office_supplies: "project_daily_expense",
-    procurement_construction_tools: "site_construction_and_measures",
-    procurement_equipment: "machinery_and_rental",
-    procurement_software: "project_daily_expense",
-    procurement_services: "site_construction_and_measures",
-    procurement_gifts: "project_daily_expense",
-    procurement_logistics: "project_daily_expense",
-    procurement_meals: "project_daily_expense",
-    procurement_utilities: "project_daily_expense",
-    procurement_other: "other_project_cost"
-  };
-  const costCategoryCode = costCategories[category];
-  if (!costCategoryCode) throw new BadRequestException("该零星费用分类不支持计入经营账");
+  const costCategoryCode = resolveIncidentalExpenseCostCategoryCode(category, {
+    strict: true
+  });
   return [
     {
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
@@ -1537,6 +2206,30 @@ function incidentalCostImpacts(
       description: "零星费用确认项目成本"
     }
   ];
+}
+
+function isVoidRemainingBusinessId(sourceBusinessId: string): boolean {
+  return (
+    sourceBusinessId.endsWith(":void_remaining") ||
+    sourceBusinessId.includes(":void_remaining:")
+  );
+}
+
+function extractClaimIdFromCorrectionBusinessId(
+  sourceBusinessId: string
+): string | null {
+  if (sourceBusinessId.endsWith(":void_remaining")) {
+    return sourceBusinessId.slice(0, -":void_remaining".length) || null;
+  }
+  const voidIndex = sourceBusinessId.indexOf(":void_remaining:");
+  if (voidIndex > 0) {
+    return sourceBusinessId.slice(0, voidIndex);
+  }
+  const corrIndex = sourceBusinessId.indexOf(":correction:");
+  if (corrIndex > 0) {
+    return sourceBusinessId.slice(0, corrIndex);
+  }
+  return null;
 }
 
 function receivableImpact(

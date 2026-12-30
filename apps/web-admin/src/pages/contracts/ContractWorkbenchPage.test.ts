@@ -568,4 +568,46 @@ describe("ContractWorkbenchPage state", () => {
     expect(takeoverSrc).not.toContain(':project-locked="Boolean(takeoverId)"');
     expect(takeoverSrc).toContain("projectId: projectId.value");
   });
+
+  it("Handfeel B: does not silently default new draft contractTypeKey to 'other' and blocks saving empty contractTypeKey", async () => {
+    route.query = { projectId: "p1" };
+    mocks.create.mockResolvedValue(workbench({
+      richBody: null,
+      form: { ...form, contractName: "显式选择结算方式合同", contractTypeKey: "general_direct_payment" }
+    }));
+
+    const page = await mount();
+    expect(page.form.value.contractTypeKey).toBe("");
+    page.form.value.contractName = "显式选择结算方式合同";
+    page.form.value.partyB.name = "合作方";
+    page.form.value.amountYuan = 5000;
+    expect(page.canSave.value).toBe(false);
+    expect(page.hasCore.value).toBe(false);
+
+    expect(await page.saveDraft()).toBe(false);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(page.error.value).toContain("请先选择合同类型");
+
+    page.form.value.contractTypeKey = "general_direct_payment";
+    expect(page.canSave.value).toBe(true);
+    expect(page.hasCore.value).toBe(true);
+    expect(await page.saveDraft()).toBe(true);
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        form: expect.objectContaining({ contractTypeKey: "general_direct_payment" })
+      })
+    );
+  });
+
+  it("Handfeel B: Step 3 submit checklist echoes contract type & settlement dual badges with one-click jump back to step 1", () => {
+    const workbenchSrc = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
+    const step3Src = readFileSync(new URL("./workbench/SimpleContractStep3Submit.vue", import.meta.url), "utf8");
+
+    expect(workbenchSrc).toContain(':contract-type-key="form.contractTypeKey"');
+    expect(workbenchSrc).toContain(':contract-relationship="form.contractRelationship"');
+    expect(step3Src).toContain("resolveContractTypeDisplayBadges");
+    expect(step3Src).toContain("<JgStatusTag");
+    expect(step3Src).toContain("合同类型与结算口径");
+    expect(step3Src).toContain("@click=\"$emit('go-step', 1)\"");
+  });
 });

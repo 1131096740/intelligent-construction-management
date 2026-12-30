@@ -31,6 +31,8 @@ interface WorkItemsBucket {
   localVersion: number;
   entries: Map<string, CachedWorkItemsEntry>;
   inFlight: Map<string, InFlightWorkItemsEntry>;
+  latestRequestSeqByKey: Map<string, number>;
+  appliedRequestSeqByKey: Map<string, number>;
 }
 
 const bucketsByStore = new WeakMap<object, WorkItemsBucket>();
@@ -44,7 +46,9 @@ function getBucket(store: object, userId: string): WorkItemsBucket {
     userId,
     localVersion: 0,
     entries: new Map(),
-    inFlight: new Map()
+    inFlight: new Map(),
+    latestRequestSeqByKey: new Map(),
+    appliedRequestSeqByKey: new Map()
   };
   bucketsByStore.set(store, fresh);
   return fresh;
@@ -131,6 +135,9 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
         }
       }
 
+      const requestSeq = (bucket.latestRequestSeqByKey.get(key) ?? 0) + 1;
+      bucket.latestRequestSeqByKey.set(key, requestSeq);
+
       const loaderArg: number | FetchWorkItemsOptions | undefined = shouldBypassCache
         ? {
             fresh: true,
@@ -140,11 +147,14 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
 
       const promise = loader(loaderArg)
         .then((result) => {
+          const appliedSeq = bucket.appliedRequestSeqByKey.get(key) ?? 0;
           if (
             bucketsByStore.get(this) === bucket &&
             this.ownerUserId === userId &&
-            combinedVersion(bucket) === versionAtStart
+            combinedVersion(bucket) === versionAtStart &&
+            requestSeq >= appliedSeq
           ) {
+            bucket.appliedRequestSeqByKey.set(key, requestSeq);
             const fetchedAt = now();
             const seq = ++storeWriteSeq;
             bucket.entries.set(key, { data: result, fetchedAt, seq, version: versionAtStart });

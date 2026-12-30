@@ -93,20 +93,31 @@ function createHarness(overrides: {
       findMany: jest.fn(async () => (effectiveVersion ? [effectiveVersion] : []))
     },
     contractSignedChange: {
-      findMany: jest.fn(async ({ where }: { where?: { contractId?: string; status?: string } } = {}) => {
-        const rows = (overrides.signedChanges ?? []).filter((row) => {
-          if (where?.contractId && row.contractId !== undefined && row.contractId !== where.contractId) {
-            return false;
-          }
-          if (where?.status && row.status !== undefined && row.status !== where.status) {
-            return false;
-          }
-          return true;
-        });
-        return [...rows].sort(
-          (a, b) => Number(a.sequenceNo ?? 0) - Number(b.sequenceNo ?? 0)
-        );
-      })
+      findMany: jest.fn(
+        async ({
+          where
+        }: { where?: { contractId?: string; baseVersionId?: string; status?: string } } = {}) => {
+          const rows = (overrides.signedChanges ?? []).filter((row) => {
+            if (where?.contractId && row.contractId !== undefined && row.contractId !== where.contractId) {
+              return false;
+            }
+            if (
+              where?.baseVersionId &&
+              row.baseVersionId !== undefined &&
+              row.baseVersionId !== where.baseVersionId
+            ) {
+              return false;
+            }
+            if (where?.status && row.status !== undefined && row.status !== where.status) {
+              return false;
+            }
+            return true;
+          });
+          return [...rows].sort(
+            (a, b) => Number(a.sequenceNo ?? 0) - Number(b.sequenceNo ?? 0)
+          );
+        }
+      )
     },
     contractTakeover: {
       findMany: jest.fn(async () => overrides.takeovers ?? [])
@@ -756,7 +767,7 @@ describe("ContractInvoiceReceiptService", () => {
     const ledger = await service.listByContract(CONTRACT_ID, USER_DIRECTOR);
     const findManyMock = (tx.contractSignedChange as { findMany: jest.Mock }).findMany;
     expect(findManyMock).toHaveBeenCalledWith({
-      where: { contractId: CONTRACT_ID, status: "approved" },
+      where: { contractId: CONTRACT_ID, baseVersionId: VERSION_ID, status: "approved" },
       orderBy: [{ sequenceNo: "asc" }],
       select: { effectiveAmountYuan: true, amountDeltaYuan: true }
     });
@@ -814,5 +825,66 @@ describe("ContractInvoiceReceiptService", () => {
 
     const byCompany = await summarizeCompanyEntityInvoiceReceipts(client as never);
     expect(byCompany.size).toBe(0);
+  });
+
+  it("P1-E: computes V2 effective contract amount from amountYuan and isolates signed changes by baseVersionId", async () => {
+    const VERSION_V2_ID = "33333333-3333-4333-8333-333333333399";
+    const { service, tx } = createHarness({
+      effectiveVersion: {
+        id: VERSION_V2_ID,
+        contractId: CONTRACT_ID,
+        versionNo: 2,
+        status: "effective",
+        numericProtocolVersion: 2,
+        amountCents: 0n,
+        amountYuan: new Prisma.Decimal("2000.0000"),
+        amountLimitType: "capped",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: COMPANY_ID,
+        draftData: {}
+      },
+      signedChanges: [
+        {
+          // Stale V1 signed change with smaller effectiveAmountYuan — MUST be excluded for V2!
+          contractId: CONTRACT_ID,
+          baseVersionId: VERSION_ID,
+          sequenceNo: 1,
+          status: "approved",
+          effectiveAmountYuan: new Prisma.Decimal("500.0000"),
+          amountDeltaYuan: new Prisma.Decimal("-500.0000")
+        },
+        {
+          // Current V2 signed change (+¥500 -> ¥2,500)
+          contractId: CONTRACT_ID,
+          baseVersionId: VERSION_V2_ID,
+          sequenceNo: 1,
+          status: "approved",
+          effectiveAmountYuan: new Prisma.Decimal("2500.0000"),
+          amountDeltaYuan: new Prisma.Decimal("500.0000")
+        }
+      ]
+    });
+
+    const ledger = await service.listByContract(CONTRACT_ID, USER_DIRECTOR);
+    expect(ledger.effectiveContractAmountCents).toBe("250000");
+    expect((tx.contractSignedChange as { findMany: jest.Mock }).findMany).toHaveBeenCalledWith({
+      where: { contractId: CONTRACT_ID, baseVersionId: VERSION_V2_ID, status: "approved" },
+      orderBy: [{ sequenceNo: "asc" }],
+      select: { effectiveAmountYuan: true, amountDeltaYuan: true }
+    });
+
+    // Receipt of ¥1,800 (<= ¥2,500) MUST NOT raise false EXCEEDS_EFFECTIVE_CONTRACT_AMOUNT
+    const okRes = await service.create(CONTRACT_ID, USER_ACCOUNTANT, {
+      invoiceDate: "2026-12-24",
+      amountCents: "180000"
+    });
+    expect(okRes.warnings.map((w) => w.code)).not.toContain("EXCEEDS_EFFECTIVE_CONTRACT_AMOUNT");
+
+    // Receipt of another ¥800 (total ¥2,600 > ¥2,500) DOES warn
+    const overRes = await service.create(CONTRACT_ID, USER_ACCOUNTANT, {
+      invoiceDate: "2026-12-25",
+      amountCents: "80000"
+    });
+    expect(overRes.warnings.map((w) => w.code)).toContain("EXCEEDS_EFFECTIVE_CONTRACT_AMOUNT");
   });
 });

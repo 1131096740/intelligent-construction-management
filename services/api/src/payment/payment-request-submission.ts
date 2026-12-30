@@ -1122,10 +1122,13 @@ async function submitPaymentRequest(
   await assertSettlementEffectiveOrRejectUpwardContract(deps, tx, settlement);
   const settlementContract = await tx.contract.findUnique({
     where: { id: settlement.contractId },
-    select: { contractTypeKey: true }
+    select: { contractTypeKey: true, voidedAt: true }
   });
   if (!settlementContract) {
     throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
+  }
+  if (settlementContract.voidedAt) {
+    throw new BadRequestException("关联合同已作废，不能发起付款申请");
   }
   const settlementContractVersion = await tx.contractVersion.findUnique({
     where: { id: settlement.contractVersionId },
@@ -1414,6 +1417,9 @@ async function createContractDuePaymentRequest(
   });
   if (!contract) {
     throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
+  }
+  if (contract.voidedAt) {
+    throw new BadRequestException("关联合同已作废，不能发起付款申请");
   }
   // `undefined` only exists in pre-migration test doubles. A persisted legacy
   // value is NULL and must be confirmed before ordinary contract-due payment.

@@ -610,15 +610,15 @@ async function assertContractDuePaymentCapacityForContract(
     where: {
       contractId,
       sourceType: "contract_advance",
-      paymentTermsVersionId: { in: paymentTermsVersionIds },
-      paidAmountCents: { gt: 0 }
+      status: { in: [...SETTLEMENT_CAPACITY_PAYMENT_STATUSES, "paid"] }
     },
     select: {
       paymentTermsVersionId: true,
       status: true,
       requestedAmountCents: true,
       approvedAmountCents: true,
-      paidAmountCents: true
+      paidAmountCents: true,
+      remainingWithdrawnCents: true
     }
   });
   const contractAmountCentsByPaymentTermsVersionId =

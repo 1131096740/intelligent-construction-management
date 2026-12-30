@@ -1,6 +1,12 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { recordValue } from "../contract-html-document/contract-html-document.types";
+import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import {
+  isBridgedChangeSupplementCarrier,
+  readSimpleOriginalContractConvergence
+} from "./contract-supplement-convergence";
 
 export const DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES = [
   "in_approval",
@@ -50,17 +56,31 @@ export interface AffiliateContractFactRiskSource {
   amountCents: bigint | null;
 }
 
+export interface ContractSignedChangeRiskSource {
+  contractId: string;
+  baseVersionId?: string | null;
+  sequenceNo?: number;
+  amountDeltaYuan?: Prisma.Decimal | string | number | null;
+  effectiveAmountYuan?: Prisma.Decimal | string | number | null;
+}
+
 interface ContractOwnerRiskInput {
   ownerContractAmounts?: bigint[];
   ownerContracts?: OwnerContractRiskSource[];
   ownerContractSupplements?: OwnerContractSupplementRiskSource[];
   downstreamVersions: Array<{
+    id?: string;
     contractId: string;
+    status?: string | null;
+    contractTypeKey?: string | null;
     amountCents: bigint;
+    amountYuan?: Prisma.Decimal | string | number | null;
+    numericProtocolVersion?: number | null;
     signingSubjectType: string;
     amountLimitType?: string | null;
     draftData?: Prisma.JsonValue;
   }>;
+  signedChanges?: ContractSignedChangeRiskSource[];
   affiliateContractFacts?: AffiliateContractFactRiskSource[];
   additionalDownstreamAmountCents?: bigint;
   additionalUncappedDownstreamCount?: number;
@@ -79,7 +99,49 @@ type ContractOwnerRiskClient = Pick<
   externalContractApplication?: {
     findMany?: Prisma.TransactionClient["externalContractApplication"]["findMany"];
   };
+  contractSignedChange?: {
+    findMany?: Prisma.TransactionClient["contractSignedChange"]["findMany"];
+  };
 };
+
+function decimalYuanToCents(value: Prisma.Decimal | string | number | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const dec = value instanceof Prisma.Decimal ? value : new Prisma.Decimal(String(value));
+  return BigInt(dec.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0));
+}
+
+function isDecreaseOrUnchangedSupplementCarrier(version: {
+  contractTypeKey?: string | null;
+  draftData?: Prisma.JsonValue;
+}): boolean {
+  const simpleForm = recordValue(recordValue(version.draftData)[SIMPLE_FORM_KEY]);
+  const isSupplement =
+    version.contractTypeKey === "change_supplement" ||
+    simpleForm.contractTypeKey === "change_supplement";
+  if (!isSupplement) return false;
+  if (simpleForm.changeDirection === "decrease" || simpleForm.changeDirection === "unchanged") {
+    return true;
+  }
+  const deltaRaw =
+    typeof simpleForm.changeAmountDeltaYuan === "string"
+      ? simpleForm.changeAmountDeltaYuan.trim()
+      : "";
+  if (deltaRaw.startsWith("-")) return true;
+  return false;
+}
+
+function resolveDownstreamVersionBaseAmountCents(version: {
+  amountCents: bigint;
+  amountYuan?: Prisma.Decimal | string | number | null;
+  numericProtocolVersion?: number | null;
+}): bigint {
+  if (version.numericProtocolVersion === 2) {
+    return version.amountYuan === null || version.amountYuan === undefined
+      ? 0n
+      : decimalYuanToCents(version.amountYuan);
+  }
+  return version.amountCents;
+}
 
 export function calculateContractOwnerRisk(
   input: ContractOwnerRiskInput
@@ -121,6 +183,16 @@ export function calculateContractOwnerRisk(
     );
   }
 
+  const signedChangesByKey = new Map<string, ContractSignedChangeRiskSource[]>();
+  for (const change of input.signedChanges ?? []) {
+    const key = change.baseVersionId
+      ? `${change.contractId}:${change.baseVersionId}`
+      : `${change.contractId}:*`;
+    const list = signedChangesByKey.get(key) ?? [];
+    list.push(change);
+    signedChangesByKey.set(key, list);
+  }
+
   const maximumDownstreamAmountByContract = new Map<string, bigint>();
   const uncappedDownstreamContractIds = new Set<string>();
   for (const version of input.downstreamVersions) {
@@ -132,12 +204,52 @@ export function calculateContractOwnerRisk(
     ) {
       continue;
     }
-    if (version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped") {
+    // 已收敛并入原合同的变更补充协议载体，其增减额已反映在原合同的 ContractSignedChange 中，严禁重复计入。
+    if (
+      isBridgedChangeSupplementCarrier(
+        { contractTypeKey: version.contractTypeKey ?? "change_supplement" },
+        { draftData: version.draftData, status: version.status }
+      ) &&
+      (version.contractTypeKey === undefined ||
+        version.contractTypeKey === "change_supplement" ||
+        Boolean(readSimpleOriginalContractConvergence(version.draftData)?.signedChangeId))
+    ) {
+      continue;
+    }
+    // 减项或金额不变的补充协议载体以正数存储变动绝对值，绝不可反被正加进下游合同敞口。
+    if (isDecreaseOrUnchangedSupplementCarrier(version)) {
+      continue;
+    }
+    const isVersionUncapped =
+      version.amountLimitType === "unlimited" ||
+      version.amountLimitType === "uncapped" ||
+      (version.numericProtocolVersion === 2 &&
+        (version.amountYuan === null || version.amountYuan === undefined));
+    if (isVersionUncapped) {
       uncappedDownstreamContractIds.add(version.contractId);
     }
+    let versionEffectiveAmountCents = isVersionUncapped
+      ? 0n
+      : resolveDownstreamVersionBaseAmountCents(version);
+    const matchingChanges = [
+      ...(version.id ? (signedChangesByKey.get(`${version.contractId}:${version.id}`) ?? []) : []),
+      ...(signedChangesByKey.get(`${version.contractId}:*`) ?? [])
+    ].sort((a, b) => (a.sequenceNo ?? 0) - (b.sequenceNo ?? 0));
+    if (!isVersionUncapped && matchingChanges.length > 0) {
+      for (const change of matchingChanges) {
+        if (change.effectiveAmountYuan !== null && change.effectiveAmountYuan !== undefined) {
+          versionEffectiveAmountCents = decimalYuanToCents(change.effectiveAmountYuan);
+        } else {
+          versionEffectiveAmountCents += decimalYuanToCents(change.amountDeltaYuan);
+        }
+      }
+      if (versionEffectiveAmountCents < 0n) {
+        versionEffectiveAmountCents = 0n;
+      }
+    }
     const current = maximumDownstreamAmountByContract.get(version.contractId) ?? 0n;
-    if (version.amountCents > current) {
-      maximumDownstreamAmountByContract.set(version.contractId, version.amountCents);
+    if (versionEffectiveAmountCents > current) {
+      maximumDownstreamAmountByContract.set(version.contractId, versionEffectiveAmountCents);
     }
   }
   for (const [contractId, amount] of maximumDownstreamAmountByContract.entries()) {
@@ -253,7 +365,7 @@ export async function loadContractOwnerRisk(
       }),
       tx.contract.findMany({
         where: { projectId, voidedAt: null },
-        select: { id: true }
+        select: { id: true, contractTypeKey: true }
       }),
       typeof tx.projectOwnerContractSupplement?.findMany === "function"
         ? tx.projectOwnerContractSupplement.findMany({
@@ -282,7 +394,14 @@ export async function loadContractOwnerRisk(
               projectId,
               applicationType: "outside",
               materializedAffiliateFactId: null,
-              status: { in: ["in_approval", "seal_approved_pending_archive", "pending_archive_confirm"] },
+              status: {
+                in: [
+                  "in_approval",
+                  "approved_pending_archive",
+                  "seal_approved_pending_archive",
+                  "pending_archive_confirm"
+                ]
+              },
               ...(options?.excludeExternalApplicationId
                 ? { id: { not: options.excludeExternalApplicationId } }
                 : {})
@@ -296,22 +415,50 @@ export async function loadContractOwnerRisk(
     ]);
 
   const contractIds = projectContracts.map((contract) => contract.id);
-  const downstreamVersions = contractIds.length
-    ? await tx.contractVersion.findMany({
-        where: {
-          contractId: { in: contractIds },
-          signingSubjectType: { in: [...DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES] },
-          status: { in: [...DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES] }
-        },
-        select: {
-          contractId: true,
-          amountCents: true,
-          signingSubjectType: true,
-          amountLimitType: true,
-          draftData: true
-        }
-      })
-    : [];
+  const contractTypeById = new Map(
+    projectContracts.map((contract) => [
+      contract.id,
+      (contract as { contractTypeKey?: string | null }).contractTypeKey ?? null
+    ])
+  );
+  const [downstreamVersions, signedChanges] = contractIds.length
+    ? await Promise.all([
+        tx.contractVersion.findMany({
+          where: {
+            contractId: { in: contractIds },
+            signingSubjectType: { in: [...DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES] },
+            status: { in: [...DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES] }
+          },
+          select: {
+            id: true,
+            contractId: true,
+            status: true,
+            amountCents: true,
+            amountYuan: true,
+            numericProtocolVersion: true,
+            signingSubjectType: true,
+            amountLimitType: true,
+            draftData: true
+          }
+        }),
+        typeof tx.contractSignedChange?.findMany === "function"
+          ? tx.contractSignedChange.findMany({
+              where: {
+                contractId: { in: contractIds },
+                status: "approved"
+              },
+              orderBy: [{ sequenceNo: "asc" }],
+              select: {
+                contractId: true,
+                baseVersionId: true,
+                sequenceNo: true,
+                amountDeltaYuan: true,
+                effectiveAmountYuan: true
+              }
+            })
+          : Promise.resolve([])
+      ])
+    : [[], []];
 
   const pendingOutsideTotal = pendingOutsideApps.reduce(
     (sum, item) =>
@@ -332,7 +479,11 @@ export async function loadContractOwnerRisk(
       estimatedAmountCents: contract.estimatedAmountCents ?? null
     })),
     ownerContractSupplements: ownerSupplements,
-    downstreamVersions,
+    downstreamVersions: downstreamVersions.map((version) => ({
+      ...version,
+      contractTypeKey: contractTypeById.get(version.contractId) ?? null
+    })),
+    signedChanges,
     affiliateContractFacts: affiliateFacts,
     additionalDownstreamAmountCents:
       pendingOutsideTotal + (options?.additionalDownstreamAmountCents ?? 0n),

@@ -201,9 +201,18 @@ function resolveSnapshotCompanyEntityId(
 }
 
 function isUncappedContractVersion(
-  version: Pick<ContractVersion, "amountLimitType" | "draftData">
+  version: Pick<ContractVersion, "amountLimitType" | "draftData"> & {
+    numericProtocolVersion?: number | null;
+    amountYuan?: Prisma.Decimal | string | number | null;
+  }
 ): boolean {
   if (version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped") {
+    return true;
+  }
+  if (
+    version.numericProtocolVersion === 2 &&
+    (version.amountYuan === null || version.amountYuan === undefined)
+  ) {
     return true;
   }
   const draft = recordValue(version.draftData);
@@ -317,10 +326,13 @@ export class ContractInvoiceReceiptService {
     if (!effectiveVersion || isUncappedContractVersion(effectiveVersion)) {
       return null;
     }
-    let total = BigInt(effectiveVersion.amountCents);
+    let total =
+      effectiveVersion.numericProtocolVersion === 2
+        ? decimalYuanToCents(effectiveVersion.amountYuan)
+        : BigInt(effectiveVersion.amountCents);
     if (typeof tx.contractSignedChange?.findMany === "function") {
       const signedChanges = await tx.contractSignedChange.findMany({
-        where: { contractId, status: "approved" },
+        where: { contractId, baseVersionId: effectiveVersion.id, status: "approved" },
         orderBy: [{ sequenceNo: "asc" }],
         select: { effectiveAmountYuan: true, amountDeltaYuan: true }
       });

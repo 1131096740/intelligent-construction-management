@@ -205,7 +205,10 @@ export class SpotProcurementClosureService {
       ? await tx.spotProcurementPayment.findMany({
           where: {
             procurementId,
-            invalidatedAt: null
+            invalidatedAt: null,
+            status: {
+              notIn: ["draft", "returned", "rejected", "withdrawn", "voided", "invalidated"]
+            }
           },
           select: {
             id: true,
@@ -223,7 +226,13 @@ export class SpotProcurementClosureService {
           }
         })
       : [];
-    const payments = allPayments.filter(
+    const activeAllPayments = allPayments.filter(
+      (payment) =>
+        !["draft", "returned", "rejected", "withdrawn", "voided", "invalidated"].includes(
+          payment.status
+        )
+    );
+    const payments = activeAllPayments.filter(
       (payment) => payment.procurementVersionId === version?.id
     );
     const isRealForm = payments.some(
@@ -231,8 +240,19 @@ export class SpotProcurementClosureService {
     );
     const realFormApprovedAmountCents = sum(
       payments
-        .filter((payment) => payment.paymentType !== null)
-        .map((payment) => payment.approvalAmountCents)
+        .filter(
+          (payment) =>
+            payment.paymentType !== null &&
+            ["approved_pending_payment", "partially_paid", "paid", "settled"].includes(
+              payment.status
+            )
+        )
+        .map((payment) =>
+          nonnegative(
+            payment.approvalAmountCents -
+              (payment.canceledCompanyPaymentAmountCents ?? 0n)
+          )
+        )
     );
     const paymentIds = payments.map((payment) => payment.id);
     const [
@@ -448,7 +468,7 @@ export class SpotProcurementClosureService {
         currentNoInvoices.filter((row) => row.status === "pending_review").length +
         currentExceptions.filter((row) => row.status === "pending_review").length,
       pendingVersionChangeCount:
-        pendingVersionChangeCount + (allPayments.length - payments.length)
+        pendingVersionChangeCount + (activeAllPayments.length - payments.length)
     };
     const evaluation = SpotProcurementClosureService.evaluate(snapshot);
     if (!evaluation.canClose || !receipt) {

@@ -360,4 +360,122 @@ describe("OperatingCostAttributionService Wave 3 withdraw/draft/resubmit/abandon
       ).toEqual(["comprehensive_director", "finance_director"]);
     }
   });
+
+  it("P1-G: rejects return or stale revision on already-confirmed non-linked rows and blocks duplicate sourceDedupKey confirmation under advisory lock", async () => {
+    const { service, tx, setRow } = createFixture({ linked: false });
+    const executeRaw = jest.fn(async () => 1);
+    (tx as Record<string, unknown>).$executeRaw = executeRaw;
+
+    // 1. Non-linked already-confirmed row MUST reject decision="return" and stale revision (never silently return 200)
+    setRow({
+      id: "confirm-nonlinked-1",
+      projectId,
+      operatingFactId: factId,
+      operatingFactProjectId: projectId,
+      sourceDedupKey: "dedup-key-1",
+      expenseCashCostLinkId: null,
+      attributedAmountCents: null,
+      status: "confirmed",
+      activeKey: "active",
+      companyEntityId: "company-a",
+      companyEntityVersionId: "company-a-v1",
+      companyNameSnapshot: "甲公司",
+      companyCreditCodeSnapshot: "91520000A",
+      reason: "归属确认",
+      requestedByUserId: requester,
+      requestedAt: occurredAt,
+      reviewedByUserId: reviewer,
+      reviewedAt: occurredAt,
+      reviewReason: null,
+      revision: 2
+    });
+
+    await expect(
+      service.review(
+        projectId,
+        "confirm-nonlinked-1",
+        { decision: "return", revision: 1, reason: "误退回已确认行" },
+        reviewer
+      )
+    ).rejects.toThrow("该成本归属已确认，不能退回");
+
+    await expect(
+      service.review(
+        projectId,
+        "confirm-nonlinked-1",
+        { decision: "confirm", revision: 99 },
+        reviewer
+      )
+    ).rejects.toThrow("已确认归属的复核凭据与本次提交不同");
+
+    // Exact idempotent replay still succeeds cleanly
+    await expect(
+      service.review(
+        projectId,
+        "confirm-nonlinked-1",
+        { decision: "confirm", revision: 1 },
+        reviewer
+      )
+    ).resolves.toMatchObject({ id: "confirm-nonlinked-1", status: "confirmed", revision: 2 });
+
+    // 2. Concurrent double confirmation on same sourceDedupKey for another operatingFactId -> acquires advisory lock & throws 409
+    setRow({
+      id: "confirm-dup-2",
+      projectId,
+      operatingFactId: "fact-2",
+      operatingFactProjectId: projectId,
+      sourceDedupKey: "dedup-key-1",
+      expenseCashCostLinkId: null,
+      attributedAmountCents: null,
+      status: "pending_review",
+      activeKey: "active",
+      companyEntityId: "company-a",
+      companyEntityVersionId: "company-a-v1",
+      companyNameSnapshot: "甲公司",
+      companyCreditCodeSnapshot: "91520000A",
+      reason: "并发双确认测试",
+      requestedByUserId: requester,
+      requestedAt: occurredAt,
+      reviewedByUserId: null,
+      reviewedAt: null,
+      reviewReason: null,
+      revision: 1
+    });
+    tx.operatingCostAttributionConfirmation.findFirst.mockImplementation(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.sourceDedupKey === "dedup-key-1" && where.status === "confirmed") {
+          return { id: "confirm-nonlinked-1" };
+        }
+        return where.id === "confirm-dup-2"
+          ? {
+              id: "confirm-dup-2",
+              projectId,
+              operatingFactId: "fact-2",
+              operatingFactProjectId: projectId,
+              sourceDedupKey: "dedup-key-1",
+              expenseCashCostLinkId: null,
+              attributedAmountCents: null,
+              status: "pending_review",
+              activeKey: "active",
+              companyEntityId: "company-a",
+              companyEntityVersionId: "company-a-v1",
+              companyNameSnapshot: "甲公司",
+              companyCreditCodeSnapshot: "91520000A",
+              reason: "并发双确认测试",
+              requestedByUserId: requester,
+              requestedAt: occurredAt,
+              reviewedByUserId: null,
+              reviewedAt: null,
+              reviewReason: null,
+              revision: 1
+            }
+          : null;
+      }
+    );
+
+    await expect(
+      service.review(projectId, "confirm-dup-2", { decision: "confirm", revision: 1 }, reviewer)
+    ).rejects.toThrow("同一合同版本的同一结算期次已确认归属到其他成本事实");
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+  });
 });

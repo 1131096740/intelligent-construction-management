@@ -641,7 +641,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
     expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "本人撤销误录付款草稿" }, harness.userId))).toMatchObject({
       status: 201,
-      body: { id: draftPaymentId, status: "rejected" }
+      body: { id: draftPaymentId, status: "voided" }
     });
 
     // While an approval_pending claim exists, canClose is false and close() is blocked with 409

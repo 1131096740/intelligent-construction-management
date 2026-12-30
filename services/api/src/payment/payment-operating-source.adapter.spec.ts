@@ -461,6 +461,48 @@ describe("PaymentExecutionOperatingSourceAdapter", () => {
       })
     ).rejects.toThrow("请先关联或完善客商档案");
   });
+
+  it.each([
+    { sourceType: "contract_advance", contractDueBasis: null, settlementId: null },
+    { sourceType: "settlement", contractDueBasis: null, settlementId: "settlement-1" },
+    { sourceType: "contract_due", contractDueBasis: null, settlementId: null }
+  ])(
+    "P1-E: deducts refunds and confirmed corrections in snapshot() for $sourceType so re-payment after refund/downward-correction never throws 400",
+    async ({ sourceType, contractDueBasis, settlementId }) => {
+      const adapter = new PaymentExecutionOperatingSourceAdapter();
+      const tx = paymentTx();
+      const baseReq = await tx.paymentRequest.findUnique();
+      tx.paymentRequest.findUnique.mockResolvedValue({
+        ...baseReq,
+        sourceType,
+        contractDueBasis,
+        settlementId,
+        approvedAmountCents: 1_000_00n
+      });
+      if (sourceType !== "contract_due") {
+        tx.paymentExecutionAllocation.findMany.mockResolvedValue([]);
+      }
+      // Gross executions = 1,400.00 (> approved 1,000.00), refund = 250.00, confirmed correction = -150.00 => net = 1,000.00 (valid!)
+      tx.paymentExecution.aggregate.mockResolvedValue({ _sum: { amountCents: 1_400_00n } });
+      const refundAggregate = jest.fn().mockResolvedValue({ _sum: { amountCents: 250_00n } });
+      const correctionAggregate = jest.fn().mockResolvedValue({ _sum: { amountDeltaCents: -150_00n } });
+      Object.assign(tx, {
+        paymentExecutionRefund: { aggregate: refundAggregate },
+        paymentExecutionCorrection: { aggregate: correctionAggregate }
+      });
+
+      const source = { projectId: "project-1", sourceType: adapter.sourceType, sourceBusinessId: "execution-1" };
+      await expect(adapter.readSourceSnapshot(tx as never, source)).resolves.toBeDefined();
+
+      // Exceeding net approved amount by 1 cent MUST still fail closed
+      refundAggregate.mockResolvedValue({ _sum: { amountCents: 249_99n } });
+      await expect(adapter.readSourceSnapshot(tx as never, source)).rejects.toThrow("超过付款申请批复金额");
+
+      // Net negative execution total MUST fail closed
+      refundAggregate.mockResolvedValue({ _sum: { amountCents: 1_500_00n } });
+      await expect(adapter.readSourceSnapshot(tx as never, source)).rejects.toThrow("超过付款申请批复金额");
+    }
+  );
 });
 
 function paymentTx(executionOverrides: Record<string, unknown> = {}) {

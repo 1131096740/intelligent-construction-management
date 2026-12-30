@@ -191,7 +191,8 @@ const OPERATING_SUBJECT_KINDS_BY_ROLE: Readonly<
     "construction_enterprise",
     "participating_company",
     "downstream_counterparty",
-    "employee"
+    "employee",
+    "public_cash"
   ]),
   cost_bearing_company: new Set([
     "construction_enterprise",
@@ -770,10 +771,15 @@ export class OperatingLedgerService {
     }
 
     if (entryKind === "correction") {
+      const isVoidRemaining =
+        input.sourceBusinessId.endsWith(":void_remaining") ||
+        input.sourceBusinessId.includes(":void_remaining:");
+      const isAmountCorrection = input.sourceBusinessId.includes(":correction:");
       if (
-        input.direction !== "inflow" ||
         !input.adjustsFactId ||
-        !input.sourceBusinessId.endsWith(":void_remaining") ||
+        (!isVoidRemaining && !isAmountCorrection) ||
+        (isVoidRemaining && input.direction !== "inflow") ||
+        (isAmountCorrection && input.direction !== "inflow" && input.direction !== "outflow") ||
         input.numericProtocolVersion === 2 ||
         input.amountCents === null ||
         input.amountCents <= 0n
@@ -794,17 +800,35 @@ export class OperatingLedgerService {
         select: { id: true, sourceBusinessId: true }
       });
       if (!originalFact) return false;
-      if (input.sourceBusinessId !== `${originalFact.sourceBusinessId}:void_remaining`) {
+      if (isVoidRemaining) {
+        if (
+          input.amountCents <= 0n ||
+          (input.sourceBusinessId !== `${originalFact.sourceBusinessId}:void_remaining` &&
+            !input.sourceBusinessId.startsWith(`${originalFact.sourceBusinessId}:void_remaining:`))
+        ) {
+          return false;
+        }
+        const claim = await tx.expenseClaim.findFirst({
+          where: {
+            id: originalFact.sourceBusinessId,
+            projectId: input.projectId,
+            claimType: { in: ["reimbursement", "incidental_expense"] },
+            costBearingCompanyEntityId: null,
+            voidedRemainingAmountCents: { gte: input.amountCents }
+          },
+          select: { id: true }
+        });
+        return Boolean(claim);
+      }
+      if (!input.sourceBusinessId.startsWith(`${originalFact.sourceBusinessId}:correction:`)) {
         return false;
       }
       const claim = await tx.expenseClaim.findFirst({
         where: {
           id: originalFact.sourceBusinessId,
           projectId: input.projectId,
-          claimType: { in: ["reimbursement", "incidental_expense"] },
-          costBearingCompanyEntityId: null,
-          voidedRemainingAmountCents: input.amountCents,
-          closedShortAt: { not: null }
+          claimType: "incidental_expense",
+          costBearingCompanyEntityId: null
         },
         select: { id: true }
       });
@@ -1173,6 +1197,14 @@ export class OperatingLedgerService {
           if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredExpenseCash(tx, input, entryKind)) continue;
         } else if (input.sourceType === "spot_procurement_payment_execution") {
           if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredSpotCash(tx, input)) continue;
+        } else if (input.sourceType === "spot_procurement_refund") {
+          if (role === "payee" && subject.id === "public_cash" && await this.hasRegisteredSpotCashRefund(tx, input)) continue;
+        } else if (input.sourceType === "temporary_contract_advance_event") {
+          if (
+            (role === "actualPayer" || role === "payee") &&
+            subject.id === "public_cash" &&
+            await this.hasRegisteredTemporaryAdvancePublicCash(tx, input, role)
+          ) continue;
         } else {
           const funding = input.sourceType === "payment_execution" && await registeredPaymentInstalled(tx)
             ? await tx.registeredPaymentFunding.findUnique({ where: { executionId: input.sourceBusinessId } })
@@ -1394,6 +1426,7 @@ export class OperatingLedgerService {
     const funding = await tx.registeredOperationalPayment.findUnique({
       where: { spotExecutionId: input.sourceBusinessId },
       select: {
+        openingTreatment: true,
         actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
         projectId: true, actorUserId: true, amountCents: true, paidAt: true,
         account: { select: { kind: true, scopeKey: true, companyEntityId: true } },
@@ -1408,11 +1441,176 @@ export class OperatingLedgerService {
         execution.id !== input.sourceBusinessId || execution.amountCents !== input.amountCents ||
         execution.paidAt.getTime() !== input.occurredAt.getTime() || execution.createdAt.getTime() !== input.confirmedAt.getTime() ||
         execution.executedByUserId !== input.confirmedByUserId) return false;
+    if (funding.openingTreatment === "included_in_opening") {
+      if (input.sourceSnapshot.openingTreatment !== "included_in_opening") return false;
+    } else if (input.sourceSnapshot.openingTreatment !== undefined) {
+      return false;
+    }
     const payment = await tx.spotProcurementPayment.findUnique({
       where: { id: execution.paymentId }, select: { projectId: true, originalDebtorCompanyId: true }
     });
     return payment?.projectId === input.projectId &&
       (payment.originalDebtorCompanyId ?? null) === (funding.originalDebtorCompanyId ?? null);
+  }
+
+  private async hasRegisteredSpotCashRefund(tx: OperatingLedgerTransaction, input: AppendOperatingFactInput) {
+    if (input.sourceVersion !== 1 || input.factKind !== "fund_movement" || input.direction !== "inflow") return false;
+    const spotRefundClient = (tx as unknown as {
+      spotProcurementRefund?: {
+        findUnique?: (args: unknown) => Promise<{
+          id: string;
+          procurementId: string;
+          paymentId: string | null;
+          amountCents: bigint;
+          receivedAt: Date;
+          recordedByUserId: string;
+          createdAt: Date;
+        } | null>;
+      };
+    }).spotProcurementRefund;
+    if (typeof spotRefundClient?.findUnique !== "function") return false;
+    const refund = await spotRefundClient.findUnique({
+      where: { id: input.sourceBusinessId },
+      select: {
+        id: true,
+        procurementId: true,
+        paymentId: true,
+        amountCents: true,
+        receivedAt: true,
+        recordedByUserId: true,
+        createdAt: true
+      }
+    });
+    if (
+      !refund ||
+      !refund.paymentId ||
+      refund.amountCents !== input.amountCents ||
+      refund.recordedByUserId !== input.confirmedByUserId ||
+      refund.receivedAt.getTime() !== input.occurredAt.getTime() ||
+      refund.createdAt.getTime() !== input.confirmedAt.getTime()
+    ) {
+      return false;
+    }
+    const payment = await tx.spotProcurementPayment.findUnique({
+      where: { id: refund.paymentId },
+      select: {
+        id: true,
+        projectId: true,
+        procurementId: true,
+        payerAccountKind: true,
+        payerCompanyEntityId: true
+      }
+    });
+    if (!payment || payment.projectId !== input.projectId || payment.procurementId !== refund.procurementId) {
+      return false;
+    }
+    if (payment.payerAccountKind === "public_cash") return true;
+    const execClient = (tx as unknown as {
+      spotProcurementPaymentExecution?: {
+        findFirst?: (args: unknown) => Promise<{ id: string } | null>;
+      };
+    }).spotProcurementPaymentExecution;
+    if (typeof execClient?.findFirst === "function") {
+      const publicCashExec = await execClient.findFirst({
+        where: {
+          paymentId: payment.id,
+          voidedAt: null,
+          registeredOperationalPayment: { is: { actualPayerCompanyId: null } }
+        },
+        select: { id: true }
+      });
+      if (publicCashExec) return true;
+    }
+    return false;
+  }
+
+  private async hasRegisteredTemporaryAdvancePublicCash(
+    tx: OperatingLedgerTransaction,
+    input: AppendOperatingFactInput,
+    role: string
+  ) {
+    if (input.sourceVersion !== 1) return false;
+    const client = tx as unknown as {
+      temporaryContractAdvanceExecution?: {
+        findUnique?: (args: unknown) => Promise<{
+          id: string;
+          amountCents: bigint;
+          paidAt: Date;
+          createdAt: Date;
+          executedByUserId: string;
+          advance: { projectId: string };
+          account: { kind: string; scopeKey: string; companyEntityId: string | null } | null;
+        } | null>;
+      };
+      temporaryContractAdvanceRefund?: {
+        findUnique?: (args: unknown) => Promise<{
+          id: string;
+          amountCents: bigint;
+          receivedAt: Date;
+          createdAt: Date;
+          recordedByUserId: string;
+          advance: { projectId: string };
+          account: { kind: string; scopeKey: string; companyEntityId: string | null } | null;
+        } | null>;
+      };
+    };
+    if (role === "actualPayer" && input.sourceBusinessId.startsWith("exec:")) {
+      if (input.factKind !== "downstream_payment" || input.direction !== "outflow") return false;
+      const execId = input.sourceBusinessId.slice(5);
+      if (typeof client.temporaryContractAdvanceExecution?.findUnique !== "function") return false;
+      const row = await client.temporaryContractAdvanceExecution.findUnique({
+        where: { id: execId },
+        select: {
+          id: true,
+          amountCents: true,
+          paidAt: true,
+          createdAt: true,
+          executedByUserId: true,
+          advance: { select: { projectId: true } },
+          account: { select: { kind: true, scopeKey: true, companyEntityId: true } }
+        }
+      });
+      return Boolean(
+        row &&
+          row.advance.projectId === input.projectId &&
+          row.amountCents === input.amountCents &&
+          row.executedByUserId === input.confirmedByUserId &&
+          row.paidAt.getTime() === input.occurredAt.getTime() &&
+          row.createdAt.getTime() === input.confirmedAt.getTime() &&
+          row.account?.kind === "public_cash" &&
+          row.account?.scopeKey === "public_cash" &&
+          row.account?.companyEntityId === null
+      );
+    }
+    if (role === "payee" && input.sourceBusinessId.startsWith("refund:")) {
+      if (input.factKind !== "fund_movement" || input.direction !== "inflow") return false;
+      const refundId = input.sourceBusinessId.slice(7);
+      if (typeof client.temporaryContractAdvanceRefund?.findUnique !== "function") return false;
+      const row = await client.temporaryContractAdvanceRefund.findUnique({
+        where: { id: refundId },
+        select: {
+          id: true,
+          amountCents: true,
+          receivedAt: true,
+          createdAt: true,
+          recordedByUserId: true,
+          advance: { select: { projectId: true } },
+          account: { select: { kind: true, scopeKey: true, companyEntityId: true } }
+        }
+      });
+      return Boolean(
+        row &&
+          row.advance.projectId === input.projectId &&
+          row.amountCents === input.amountCents &&
+          row.recordedByUserId === input.confirmedByUserId &&
+          row.receivedAt.getTime() === input.occurredAt.getTime() &&
+          row.createdAt.getTime() === input.confirmedAt.getTime() &&
+          row.account?.kind === "public_cash" &&
+          row.account?.scopeKey === "public_cash" &&
+          row.account?.companyEntityId === null
+      );
+    }
+    return false;
   }
 
   private async assertProjectFinanceManager(
@@ -1869,7 +2067,7 @@ function validateFactInput(input: AppendOperatingFactInput, explicitlyUnassigned
     if (subject && !OPERATING_SUPPORTED_SUBJECT_KIND_SET.has(subject.kind)) {
       throw new BadRequestException("当前经营账尚未接入该主体种类，不能登记正式事实");
     }
-    if (subject) validateSubjectRoleKind(FACT_SUBJECT_ROLE_BY_PROPERTY[property], subject);
+    if (subject) validateSubjectRoleKind(FACT_SUBJECT_ROLE_BY_PROPERTY[property], subject, input.sourceType);
   }
   for (const role of requiredFactSubjectRoles(input)) {
     if (role === "costBearingCompany" && explicitlyUnassignedExpense) continue;
@@ -1969,8 +2167,16 @@ function validateImpactInput(impact: OperatingImpactInput) {
 
 function validateSubjectRoleKind(
   role: OperatingSubjectRole,
-  subject: OperatingSubjectReference
+  subject: OperatingSubjectReference,
+  sourceType?: string
 ): void {
+  if (
+    role === "actual_payer" &&
+    subject.kind === "downstream_counterparty" &&
+    sourceType === "spot_procurement_refund"
+  ) {
+    return;
+  }
   if (!OPERATING_SUBJECT_KINDS_BY_ROLE[role].has(subject.kind)) {
     throw new BadRequestException(
       `${OPERATING_SUBJECT_ROLE_LABELS[role]}只能是${allowedSubjectKindsLabel(

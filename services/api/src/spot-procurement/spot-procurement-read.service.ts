@@ -1440,7 +1440,7 @@ export class SpotProcurementReadService {
       (item) => item.currentTask.enabled && item.currentTask.scope !== "none"
     );
     const closed = projected.filter((item) =>
-      ["settled", "voided", "invalidated"].includes(item.status)
+      ["paid", "settled", "voided", "invalidated"].includes(item.status)
     );
     const selected = view === "mine" ? mine : view === "closed" ? closed : projected;
     const normalizedSort = normalizeLedgerExportQuery(
@@ -3414,7 +3414,12 @@ export class SpotProcurementReadService {
               : null
           ),
           [PAYMENT_AMOUNT_FACTS]: {
-            approvalAmountCents: row.approvalAmountCents,
+            approvalAmountCents: nonNegative(
+              (row.approvalAmountCents > 0n
+                ? row.approvalAmountCents
+                : row.settlementAmountCents) -
+                (row.canceledCompanyPaymentAmountCents ?? 0n)
+            ),
             actualPaidAmountCents,
             refundAmountCents: rowRefunds.reduce(
               (total, refund) => total + refund.amountCents,
@@ -3529,6 +3534,14 @@ export class SpotProcurementReadService {
                 paymentPath: row.paymentPath,
                 paymentPathLabel: paymentPathLabel(row.paymentPath),
                 payeeName: row.payeeNameSnapshot,
+                approvalAmountCents: moneyText(
+                  nonNegative(
+                    (row.approvalAmountCents > 0n
+                      ? row.approvalAmountCents
+                      : row.settlementAmountCents) -
+                      (row.canceledCompanyPaymentAmountCents ?? 0n)
+                  )
+                ),
                 settlementAmountCents: moneyText(row.settlementAmountCents),
                 supplierBalanceAmountCents: moneyText(
                   row.supplierBalanceAmountCents
@@ -3706,13 +3719,23 @@ export class SpotProcurementReadService {
       input.hasActualPayment;
     const canRequestAbnormalTermination =
       abnormalTerminationBaseReady &&
-      input.abnormalTermination === null &&
+      (input.abnormalTermination === null ||
+        input.abnormalTermination.status === "rejected" ||
+        input.abnormalTermination.status === "withdrawn") &&
       (input.actorUserId === input.procurement.handlerUserId ||
         input.roleKeys.includes("material_director"));
     const canConfirmAbnormalTermination =
       abnormalTerminationBaseReady &&
       input.abnormalTermination?.status === "requested" &&
       input.roleKeys.includes("finance_director");
+    const canWithdrawAbnormalTermination =
+      abnormalTerminationBaseReady &&
+      input.abnormalTermination?.status === "requested" &&
+      (input.actorUserId === input.abnormalTermination.requestedByUserId ||
+        input.actorUserId === input.procurement.handlerUserId ||
+        input.roleKeys.includes("material_director") ||
+        input.roleKeys.includes("finance_director") ||
+        input.roleKeys.includes("finance_staff"));
 
     return [
       detailAction({
@@ -3888,6 +3911,32 @@ export class SpotProcurementReadService {
           input.abnormalTermination?.status === "requested"
             ? "只有本项目财务主管可以确认异常终止"
             : "当前采购不存在待确认的异常终止申请"
+      }),
+      detailAction({
+        key: "reject_abnormal_termination",
+        label: "驳回异常终止",
+        kind: "danger",
+        roleKeys: input.roleKeys,
+        requiredAction: "spot_procurement.abnormal_termination.confirm",
+        enabled: canConfirmAbnormalTermination,
+        disabledReason:
+          input.abnormalTermination?.status === "requested"
+            ? "只有本项目财务主管可以驳回异常终止"
+            : "当前采购不存在待确认的异常终止申请",
+        requiresComment: true
+      }),
+      detailAction({
+        key: "withdraw_abnormal_termination",
+        label: "撤回异常终止",
+        kind: "normal",
+        roleKeys: input.roleKeys,
+        skipRoleCheck: true,
+        enabled: canWithdrawAbnormalTermination,
+        disabledReason:
+          input.abnormalTermination?.status === "requested"
+            ? "只有异常终止发起人、采购经办人或物资主管可以撤回异常终止申请"
+            : "当前采购不存在待确认的异常终止申请",
+        requiresComment: false
       }),
       detailAction({
         key: "download_application_pdf",
@@ -4920,7 +4969,12 @@ function summarizeRealPaymentFacts(
     };
   }
   const approvalAmountCents = captured.reduce(
-    (total, payment) => total + payment.approvalAmountCents,
+    (total, payment) =>
+      total +
+      nonNegative(
+        payment.approvalAmountCents -
+          (payment.canceledCompanyPaymentAmountCents ?? 0n)
+      ),
     0n
   );
   const actualPaidAmountCents = captured.reduce(
@@ -4937,6 +4991,14 @@ function summarizeRealPaymentFacts(
     0n
   );
   const netPaidAmountCents = actualPaidAmountCents - refundAmountCents;
+  const remainingAmountCents = captured.reduce((total, payment) => {
+    const effectiveApproved = nonNegative(
+      payment.approvalAmountCents -
+        (payment.canceledCompanyPaymentAmountCents ?? 0n)
+    );
+    const paid = actualPaidByPaymentId.get(payment.id) ?? 0n;
+    return total + nonNegative(effectiveApproved - paid);
+  }, 0n);
   return {
     status: aggregateRealPaymentStatus(captured),
     statusLabel: aggregateRealPaymentStatusLabel(captured),
@@ -4944,9 +5006,7 @@ function summarizeRealPaymentFacts(
     actualPaidAmountCents: actualPaidAmountCents.toString(),
     refundAmountCents: refundAmountCents.toString(),
     netPaidAmountCents: netPaidAmountCents.toString(),
-    remainingAmountCents: nonNegative(
-      approvalAmountCents - netPaidAmountCents
-    ).toString()
+    remainingAmountCents: remainingAmountCents.toString()
   };
 }
 
@@ -4997,7 +5057,9 @@ function realPaymentFactReadModel(
     refundAmountCents: refundAmountCents.toString(),
     netPaidAmountCents: netPaidAmountCents.toString(),
     remainingAmountCents: nonNegative(
-      approvalAmountCents - canceledCompanyPaymentAmountCents - netPaidAmountCents
+      approvalAmountCents -
+        canceledCompanyPaymentAmountCents -
+        actualPaidAmountCents
     ).toString()
   };
 }
@@ -5820,13 +5882,17 @@ function summarizeProcurementSettlement(input: {
   linkedClaims: Array<{
     status: string;
     requestedAmountCents: bigint;
+    effectiveAmountCents?: bigint;
     fundedAmountCents?: bigint;
+    netPaidAmountCents?: bigint;
     linkedProcurementCount?: number;
   }>;
   draftLinkedClaims?: Array<{
     status: string;
     requestedAmountCents: bigint;
+    effectiveAmountCents?: bigint;
     fundedAmountCents?: bigint;
+    netPaidAmountCents?: bigint;
     linkedProcurementCount?: number;
   }>;
 }) {
@@ -5855,11 +5921,17 @@ function summarizeProcurementSettlement(input: {
       !isUntouchedSpotPlaceholderPayment(payment)
   );
   const directPaymentRequestedAmountCents = activeDirectPayments.reduce(
-    (sum, payment) =>
-      sum +
-      (payment.approvalAmountCents > 0n
-        ? payment.approvalAmountCents
-        : payment.settlementAmountCents),
+    (sum, payment) => {
+      const raw =
+        payment.approvalAmountCents > 0n
+          ? payment.approvalAmountCents
+          : payment.settlementAmountCents;
+      const canceled =
+        payment.canceledCompanyPaymentAmountCents ??
+        payment.canceledAmountCents ??
+        0n;
+      return sum + nonNegative(raw - canceled);
+    },
     0n
   );
   const refundByPaymentId = input.refundByPaymentId ?? new Map<string, bigint>();
@@ -5890,19 +5962,19 @@ function summarizeProcurementSettlement(input: {
     (claim) => (claim.linkedProcurementCount ?? 1) > 1
   );
   const reimbursementAmountCents = singleLinkedClaims.reduce(
-    (sum, claim) => sum + claim.requestedAmountCents,
+    (sum, claim) => sum + (claim.effectiveAmountCents ?? claim.requestedAmountCents),
     0n
   );
   const reimbursementPaidAmountCents = singleLinkedClaims.reduce(
-    (sum, claim) => sum + (claim.fundedAmountCents ?? 0n),
+    (sum, claim) => sum + (claim.netPaidAmountCents ?? claim.fundedAmountCents ?? 0n),
     0n
   );
   const mergedReimbursementTotalAmountCents = mergedLinkedClaims.reduce(
-    (sum, claim) => sum + claim.requestedAmountCents,
+    (sum, claim) => sum + (claim.effectiveAmountCents ?? claim.requestedAmountCents),
     0n
   );
   const mergedReimbursementPaidAmountCents = mergedLinkedClaims.reduce(
-    (sum, claim) => sum + (claim.fundedAmountCents ?? 0n),
+    (sum, claim) => sum + (claim.netPaidAmountCents ?? claim.fundedAmountCents ?? 0n),
     0n
   );
   const draftPaymentAmountCents = draftDirectPayments.reduce(

@@ -54,6 +54,7 @@ import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import { resolveContractTypeDisplayBadges } from "../../components/contract-type-picker.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
 import {
@@ -386,6 +387,14 @@ const typeBadgeText = computed(() =>
     : "对上合同（施工企业与我方公司签约）"
 );
 
+const contractTypeBadges = computed(() => {
+  const row = detail.value;
+  if (!row) return null;
+  return resolveContractTypeDisplayBadges(row.contractTypeKey, {
+    relationship: row.applicationType === "upward" ? "upward" : "outside"
+  });
+});
+
 const headerEyebrowItems = computed<string[]>(() => {
   const row = detail.value;
   if (!row) return [];
@@ -426,7 +435,9 @@ const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
       : { label: "合同金额", cents: row.amountCents, isHero: true },
     {
       label: "合同类型",
-      value: EXTERNAL_CONTRACT_TYPE_LABELS[row.contractTypeKey] ?? contractTypeLabel(row.contractTypeKey)
+      value:
+        contractTypeBadges.value?.combinedLabel ??
+        (EXTERNAL_CONTRACT_TYPE_LABELS[row.contractTypeKey] ?? contractTypeLabel(row.contractTypeKey))
     },
     {
       label: "实际签订日期",
@@ -824,6 +835,9 @@ const directArchiveFacts = computed<SensitiveActionFact[]>(() => {
   if (!detail.value) return [];
   return [
     ...baseContractFacts.value,
+    ...(contractTypeBadges.value
+      ? [{ label: "合同类型与口径", value: contractTypeBadges.value.combinedLabel }]
+      : []),
     { label: "实际签订日期", value: signedAt.value || "—" },
     { label: "纸面合同号", value: archivePaperNumber.value.trim() || detail.value.applicationCode },
     { label: "双方签章原件", value: `${signedUploadedFiles.value.length} 份` }
@@ -1205,7 +1219,29 @@ onBeforeUnmount(() => {
           {{ detail.counterpartyName }}
         </t-descriptions-item>
         <t-descriptions-item label="合同类型">
-          {{ EXTERNAL_CONTRACT_TYPE_LABELS[detail.contractTypeKey] ?? contractTypeLabel(detail.contractTypeKey) }}
+          <t-space
+            v-if="contractTypeBadges"
+            align="center"
+            size="small"
+            break-line
+            data-testid="ext-detail-contract-type-badges"
+          >
+            <JgStatusTag
+              :label="contractTypeBadges.categoryLabel"
+              tone="default"
+              :dot="false"
+              size="small"
+            />
+            <JgStatusTag
+              v-if="contractTypeBadges.settlementBadge"
+              :label="contractTypeBadges.settlementBadge.label"
+              :tone="contractTypeBadges.settlementBadge.tone"
+              size="small"
+            />
+          </t-space>
+          <template v-else>
+            {{ EXTERNAL_CONTRACT_TYPE_LABELS[detail.contractTypeKey] ?? contractTypeLabel(detail.contractTypeKey) }}
+          </template>
         </t-descriptions-item>
         <t-descriptions-item label="合同金额">
           {{
@@ -1472,6 +1508,27 @@ onBeforeUnmount(() => {
         v-if="detail?.availableActions.includes('upload_signed_archive')"
         label-align="top"
       >
+        <div
+          v-if="contractTypeBadges"
+          class="ext-mode-strip"
+          data-testid="ext-archive-upload-mode-strip"
+        >
+          <span>合同归档口径核对</span>
+          <t-space align="center" size="small" break-line>
+            <JgStatusTag
+              :label="contractTypeBadges.categoryLabel"
+              tone="default"
+              :dot="false"
+              size="small"
+            />
+            <JgStatusTag
+              v-if="contractTypeBadges.settlementBadge"
+              :label="contractTypeBadges.settlementBadge.label"
+              :tone="contractTypeBadges.settlementBadge.tone"
+              size="small"
+            />
+          </t-space>
+        </div>
         <div class="ext-grid-2">
           <t-form-item label="实际签订日期" required-mark>
             <t-date-picker v-model="signedAt" value-type="YYYY-MM-DD" />
@@ -1558,6 +1615,27 @@ onBeforeUnmount(() => {
       @close="closeArchiveConfirmDialog"
     >
       <t-form label-align="top">
+        <div
+          v-if="contractTypeBadges"
+          class="ext-mode-strip"
+          data-testid="ext-archive-confirm-mode-strip"
+        >
+          <span>合同归档口径核对</span>
+          <t-space align="center" size="small" break-line>
+            <JgStatusTag
+              :label="contractTypeBadges.categoryLabel"
+              tone="default"
+              :dot="false"
+              size="small"
+            />
+            <JgStatusTag
+              v-if="contractTypeBadges.settlementBadge"
+              :label="contractTypeBadges.settlementBadge.label"
+              :tone="contractTypeBadges.settlementBadge.tone"
+              size="small"
+            />
+          </t-space>
+        </div>
         <t-form-item label="最终纸面合同编号（选填）">
           <t-input v-model="confirmArchivePaperNumber" placeholder="留空则沿用原编号" />
         </t-form-item>
@@ -1592,8 +1670,8 @@ onBeforeUnmount(() => {
 .ext-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
 .ext-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--jg-space-md); }
 .ext-hint { margin: 0 0 var(--jg-space-sm); color: var(--jg-color-text-secondary); }
-.ext-mt { margin-top: var(--jg-space-sm); }
-.ext-mb { margin-bottom: var(--jg-space-sm); }
+.ext-mt { margin-top: var(--jg-space-sm); } .ext-mb { margin-bottom: var(--jg-space-sm); }
+.ext-mode-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-xs) var(--jg-space-md); padding: var(--jg-space-sm) var(--jg-space-md); margin-bottom: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 @media (max-width: 767px) {
   .ext-inline-approval-wrap { scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
   .ext-grid-2 { grid-template-columns: minmax(0, 1fr); }
