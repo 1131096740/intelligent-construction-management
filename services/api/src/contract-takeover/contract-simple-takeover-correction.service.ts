@@ -50,7 +50,8 @@ import {
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
   ContractTakeoverHistoricalPaymentOperatingSourceAdapter,
   SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
-  simpleTakeoverOpeningPaidCorrectionSourceBusinessId
+  simpleTakeoverOpeningPaidCorrectionSourceBusinessId,
+  simpleTakeoverOpeningPaidSourceBusinessId
 } from "./contract-takeover-operating-source.adapter";
 import { isHistoricalUpwardDraft } from "./historical-upward-authority";
 import type {
@@ -1010,7 +1011,9 @@ export class ContractSimpleTakeoverCorrectionService {
           await this.appendOperatingLedgerCorrection(
             tx,
             scope.takeover.projectId,
+            scope.takeover.id,
             lockedCorrection.id,
+            transition.beforeTotalCents,
             actorUserId
           );
         }
@@ -1057,7 +1060,9 @@ export class ContractSimpleTakeoverCorrectionService {
   private async appendOperatingLedgerCorrection(
     tx: Tx,
     projectId: string,
+    takeoverId: string,
     correctionId: string,
+    beforeTotalCents: bigint,
     actorUserId: string
   ) {
     const project = await tx.project.findUnique({
@@ -1067,6 +1072,39 @@ export class ContractSimpleTakeoverCorrectionService {
     if (!project?.operatingLedgerEffectiveDate) return;
     if (!this.operatingLedger) {
       throw new ServiceUnavailableException("经营账写入服务未就绪，已拒绝历史已付更正入账");
+    }
+    // Pre-Wave-3A zero-settlement pure-advance contracts (e.g. historicalSettledCents=0,
+    // historicalAdvancePaidCents>0, has_of=false) had no persisted `simple-opening-paid:<takeoverId>`
+    // OperatingFact when confirmed before Wave 3A. Idempotently materialize the missing original
+    // fact first via the same replay adapter so the correction links cleanly via adjustsFactId,
+    // the read-side fallback yields automatically without double-counting, and Layer 5 replay stays exact.
+    if (beforeTotalCents > 0n) {
+      const originalSourceBusinessId = simpleTakeoverOpeningPaidSourceBusinessId(takeoverId);
+      const existingOriginalFact = await tx.operatingFact.findUnique({
+        where: {
+          sourceType_sourceBusinessId: {
+            sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+            sourceBusinessId: originalSourceBusinessId
+          }
+        },
+        select: { id: true }
+      });
+      if (!existingOriginalFact) {
+        const originalSnapshot = await this.operatingAdapter.readSourceSnapshot(tx, {
+          projectId,
+          sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+          sourceBusinessId: originalSourceBusinessId
+        });
+        if (originalSnapshot) {
+          const mappedOriginal = this.operatingAdapter.toOperatingFactInput(originalSnapshot);
+          await this.operatingLedger.appendConfirmedSourceInTransaction(
+            tx,
+            mappedOriginal.input,
+            actorUserId,
+            mappedOriginal.entryKind
+          );
+        }
+      }
     }
     const sourceBusinessId =
       simpleTakeoverOpeningPaidCorrectionSourceBusinessId(correctionId);
