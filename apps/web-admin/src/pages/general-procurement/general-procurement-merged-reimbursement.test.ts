@@ -373,8 +373,8 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
 
     const statusValues = setupResult.statusOptions.map((item) => item.value);
     expect(statusValues).toContain("closed");
-    expect(statusValues).not.toContain("approved_pending_archive");
-    expect(statusValues).not.toContain("archived");
+    expect(statusValues).toContain("approved_pending_archive");
+    expect(statusValues).toContain("archived");
     scope.stop();
   });
 

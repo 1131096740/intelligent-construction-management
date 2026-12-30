@@ -109,8 +109,15 @@ describe("ProjectsOverviewComparisonTab KPI cards (R1 Audit Item 1)", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 
+    const ownerIncomeCard = bindings.summaryCards.value.find((c) => c.label === "业主已结收入合计");
     const costCard = bindings.summaryCards.value.find((c) => c.label === "已确认成本合计");
     const profitCard = bindings.summaryCards.value.find((c) => c.label === "经营毛利合计");
+
+    expect(ownerIncomeCard).toMatchObject({
+      value: "¥1,500,000.00",
+      meta: "已核定 2 个项目同口径收入 ¥1,000,000.00（全量含 1 个待核定项目）",
+      metaTone: "warning"
+    });
 
     expect(costCard).toMatchObject({
       value: "¥600,000.00",
@@ -156,8 +163,14 @@ describe("ProjectsOverviewComparisonTab KPI cards (R1 Audit Item 1)", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 
+    const ownerIncomeCard = bindings.summaryCards.value.find((c) => c.label === "业主已结收入合计");
     const costCard = bindings.summaryCards.value.find((c) => c.label === "已确认成本合计");
     const profitCard = bindings.summaryCards.value.find((c) => c.label === "经营毛利合计");
+
+    expect(ownerIncomeCard).toMatchObject({
+      value: "¥500,000.00",
+      meta: undefined
+    });
 
     expect(costCard).toMatchObject({
       value: "待核定",
@@ -200,8 +213,14 @@ describe("ProjectsOverviewComparisonTab KPI cards (R1 Audit Item 1)", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 
+    const ownerIncomeCard = bindings.summaryCards.value.find((c) => c.label === "业主已结收入合计");
     const costCard = bindings.summaryCards.value.find((c) => c.label === "已确认成本合计");
     const profitCard = bindings.summaryCards.value.find((c) => c.label === "经营毛利合计");
+
+    expect(ownerIncomeCard).toMatchObject({
+      value: "¥1,000,000.00",
+      meta: undefined
+    });
 
     expect(costCard).toMatchObject({
       value: "¥1,200,000.00",

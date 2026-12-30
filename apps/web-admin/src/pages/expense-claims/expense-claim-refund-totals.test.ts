@@ -109,6 +109,94 @@ describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径"
     scope.stop();
   });
 
+  it("PR-3B: 4位小数本页合计使用定点数无失真、formatLedgerMoney保留千分位¥币符、补齐部分放款与财务主管批量付款入口", () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimWorkbenchPage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: { value: Array<Record<string, unknown>> };
+      expensePageFootData: { value: Array<Record<string, unknown>> };
+      formatLedgerMoney: (amountYuan: string | null | undefined, amountCents: string) => string;
+      statusOptions: ReadonlyArray<{ label: string; value: string }>;
+      canOpenFundsBatchPayment: { value: boolean };
+    };
+
+    expect(setupResult.formatLedgerMoney(null, "100000")).toBe("¥1,000.00");
+    expect(setupResult.formatLedgerMoney("", "1234567")).toBe("¥12,345.67");
+    expect(setupResult.formatLedgerMoney("123.4567", "12346")).toBe("¥123.4567");
+    expect(setupResult.statusOptions.map((o) => o.value)).toContain("部分放款");
+    // Auth mock is finance_director — must be allowed to open funds batch payment
+    expect(setupResult.canOpenFundsBatchPayment.value).toBe(true);
+
+    setupResult.rows.value = [
+      {
+        id: "claim-4dec-1",
+        code: "BX-4DEC-001",
+        claimType: "reimbursement",
+        claimTypeLabel: "员工报销",
+        categoryLabel: "差旅费",
+        status: "approved_pending_payment",
+        statusLabel: "待公司付款",
+        latestRejection: null,
+        currentNodeName: "出纳付款",
+        pendingApproverNames: "出纳",
+        returnReason: "—",
+        projectId: "proj-1",
+        projectName: "测试项目",
+        companyName: "甲公司",
+        applicantUserId: "emp-1",
+        applicantName: "张三",
+        handledByName: "张三",
+        reason: "四位小数单1",
+        payeeName: "张三",
+        requestedAmountCents: "12346",
+        requestedAmountYuan: "123.4567",
+        loanOffsetAmountCents: "0",
+        companyPayableAmountCents: "12346",
+        fundedAmountCents: "0",
+        refundedAmountCents: "0",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        submittedAt: "2026-12-01T01:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z"
+      },
+      {
+        id: "claim-4dec-2",
+        code: "BX-4DEC-002",
+        claimType: "reimbursement",
+        claimTypeLabel: "员工报销",
+        categoryLabel: "差旅费",
+        status: "approved_pending_payment",
+        statusLabel: "待公司付款",
+        latestRejection: null,
+        currentNodeName: "出纳付款",
+        pendingApproverNames: "出纳",
+        returnReason: "—",
+        projectId: "proj-1",
+        projectName: "测试项目",
+        companyName: "甲公司",
+        applicantUserId: "emp-1",
+        applicantName: "张三",
+        handledByName: "张三",
+        reason: "四位小数单2",
+        payeeName: "张三",
+        requestedAmountCents: "10000",
+        requestedAmountYuan: "100.0001",
+        loanOffsetAmountCents: "0",
+        companyPayableAmountCents: "10000",
+        fundedAmountCents: "0",
+        refundedAmountCents: "0",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        submittedAt: "2026-12-01T01:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z"
+      }
+    ];
+    expect(setupResult.expensePageFootData.value[0]?.requestedAmount).toBe("¥223.4568");
+    scope.stop();
+  });
+
   it("computeExpenseClaimFundsSummary 对已作废余款的备用金暂支单扣减 voidedRemainingAmountCents", () => {
     const shortClosedLoan = computeExpenseClaimFundsSummary({
       claimType: "loan",

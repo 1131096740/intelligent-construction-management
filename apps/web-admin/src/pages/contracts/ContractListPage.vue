@@ -1342,36 +1342,51 @@ function showDeleteDraftAction(row: ContractWorkbenchUnifiedRow): boolean {
 const workbenchPageFootData = computed(() => {
   if (!unifiedRows.value.length) return [];
   const firstColKey = String(unifiedTablePrefs.resolvedColumns.value[0]?.colKey ?? "code");
+  const isEndedTab = activeTab.value === "ended";
   const groups = new Map<string, { label: string; amounts: string[]; count: number }>();
   for (const row of unifiedRows.value) {
     const key = row.relationship || "unclassified";
     const label = resolveUnifiedRelationshipLabel(row.relationship);
     const bucket = groups.get(key) ?? { label, amounts: [], count: 0 };
     bucket.count += 1;
-    bucket.amounts.push(formatContractRowAmount(row.amountDisplay));
+    if (!isEndedTab) {
+      bucket.amounts.push(formatContractRowAmount(row.amountDisplay));
+    }
     groups.set(key, bucket);
   }
+  const formatBucketFoot = (
+    bucket: { label: string; amounts: string[]; count: number },
+    multiGroup: boolean
+  ) => {
+    if (isEndedTab) {
+      return {
+        [firstColKey]: `本页已结束/作废·${bucket.label}（${bucket.count} 笔，驳回/作废原始金额不计入有效合计）`,
+        amountDisplay: "—"
+      };
+    }
+    const { totalTenThousandths, count } = sumDisplayAmountsScaled(bucket.amounts);
+    const unpricedCount = Math.max(0, bucket.count - count);
+    const prefix = multiGroup ? "本页小计" : "本页合计";
+    const countPart =
+      unpricedCount === 0
+        ? `${bucket.count} 笔`
+        : count > 0
+          ? `${count} 笔固定额，另 ${unpricedCount} 笔无固定总价`
+          : `共 ${bucket.count} 笔无固定总价`;
+    const suffix = multiGroup ? "，不同分类不混加" : "";
+    return {
+      [firstColKey]: `${prefix}·${bucket.label}（${countPart}${suffix}）`,
+      amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
+    };
+  };
   if (groups.size === 1) {
     const [only] = groups.values();
-    const { totalTenThousandths, count } = sumDisplayAmountsScaled(only.amounts);
-    return [
-      {
-        [firstColKey]: `本页合计·${only.label}（${only.count} 笔）`,
-        amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
-      }
-    ];
+    return [formatBucketFoot(only, false)];
   }
   const order: ContractWorkbenchUnifiedRelationship[] = ["inside", "outside", "upward", "owner", "unclassified"];
   return order
     .filter((key) => groups.has(key))
-    .map((key) => {
-      const bucket = groups.get(key)!;
-      const { totalTenThousandths, count } = sumDisplayAmountsScaled(bucket.amounts);
-      return {
-        [firstColKey]: `本页小计·${bucket.label}（${bucket.count} 笔，不同分类不混加）`,
-        amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
-      };
-    });
+    .map((key) => formatBucketFoot(groups.get(key)!, true));
 });
 
 const syncedKeyword = computed({

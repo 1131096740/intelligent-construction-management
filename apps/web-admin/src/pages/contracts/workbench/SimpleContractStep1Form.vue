@@ -246,15 +246,19 @@
             <JgMoneyInput
               :model-value="isUnchangedSupplement ? '0.00' : amountInputText"
               unit="yuan"
-              :max-decimals="4"
+              :max-decimals="isChangeSupplement ? 2 : 4"
               :disabled="disabled || isUnchangedSupplement"
               :readonly="billPriced && !isUnchangedSupplement"
               :required="!isUnchangedSupplement"
               :show-rmb-hint="!isUnchangedSupplement"
-              :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额（最多四位小数）'"
+              :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数，最多两位小数）' : '填写合同总金额（最多四位小数）'"
               @update:model-value="onAmountInput"
             />
           </label>
+          <span
+            v-if="isChangeSupplement && !isUnchangedSupplement"
+            class="supporting"
+          >补充协议增减金额按分（最多两位小数）保存与核算，预览与提交落库口径完全一致。</span>
           <t-tag
             v-if="billPriced && !isUnchangedSupplement"
             size="small"
@@ -469,6 +473,8 @@ import {
   resolvePricingModeValue
 } from "../../../lib/contract-pricing-mode";
 import { formatYuanDisplay } from "../../../lib/money";
+import { parseYuanToTenThousandthsBigInt } from "../../../lib/rmb-uppercase";
+import { roundYuanToCentsNumber } from "./use-simple-contract-workbench";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo,
@@ -636,44 +642,67 @@ const effectiveChangeDirection = computed<SimpleContractChangeDirection>(() => {
   if (form.value.changeDirection === "increase" || form.value.changeDirection === "decrease" || form.value.changeDirection === "unchanged") {
     return form.value.changeDirection;
   }
-  return form.value.amountYuan && Math.round(form.value.amountYuan * 100) > 0 ? "increase" : "unchanged";
+  const units =
+    form.value.amountYuan != null && Number.isFinite(form.value.amountYuan) && form.value.amountYuan >= 0
+      ? parseYuanToTenThousandthsBigInt(form.value.amountYuan.toFixed(4))
+      : null;
+  const roundedCents = units !== null ? (units + 50n) / 100n : 0n;
+  return roundedCents > 0n ? "increase" : "unchanged";
 });
 const isUnchangedSupplement = computed(() => isChangeSupplement.value && effectiveChangeDirection.value === "unchanged");
-const originalAmountNum = computed(() => {
+const originalAmountUnits = computed<bigint | null>(() => {
   const orig = props.originalContract;
   if (!orig || orig.isUnlimited || orig.currentEffectiveAmountYuan === null) return null;
-  const parsed = Number(orig.currentEffectiveAmountYuan);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseYuanToTenThousandthsBigInt(orig.currentEffectiveAmountYuan);
 });
-function formatStep1Currency(amount: number): string {
-  if (!Number.isFinite(amount)) return "—";
-  return formatYuanDisplay(amount.toFixed(4), { mode: "summary" });
+const supplementRawAmountUnits = computed<bigint | null>(() => {
+  const amount = form.value.amountYuan;
+  if (amount === null || !Number.isFinite(amount) || amount < 0) return null;
+  return parseYuanToTenThousandthsBigInt(amount.toFixed(4));
+});
+const supplementSavedAmountUnits = computed<bigint | null>(() => {
+  const raw = supplementRawAmountUnits.value;
+  if (raw === null) return null;
+  // 与后端 resolveSimpleChangeDeltaYuan / ContractVersion.amountYuan（2位小数分）保持完全一致
+  return ((raw + 50n) / 100n) * 100n;
+});
+function formatTenThousandthsCurrency(units: bigint): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const whole = abs / 10_000n;
+  const frac4 = String(abs % 10_000n).padStart(4, "0");
+  return formatYuanDisplay(`${negative ? "-" : ""}${whole}.${frac4}`, { mode: "summary" });
 }
 
 const originalAmountDisplay = computed(() => {
   if (!props.originalContract) return "—";
   if (props.originalContract.isUnlimited) return "无固定总价";
-  return originalAmountNum.value !== null ? formatStep1Currency(originalAmountNum.value) : "待核对";
+  return originalAmountUnits.value !== null ? formatTenThousandthsCurrency(originalAmountUnits.value) : "待核对";
 });
 const signedDeltaDisplay = computed(() => {
   if (isUnchangedSupplement.value) return "¥0.00（金额不变）";
-  if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "待填写";
+  const units = supplementSavedAmountUnits.value;
+  if (units === null) return "待填写";
   const sign = effectiveChangeDirection.value === "decrease" ? "-" : "+";
-  return `${sign}${formatStep1Currency(form.value.amountYuan)}`;
+  return `${sign}${formatTenThousandthsCurrency(units)}`;
 });
 const decreaseExceedsOriginal = computed(() => {
   if (!isChangeSupplement.value || effectiveChangeDirection.value !== "decrease") return false;
-  if (originalAmountNum.value === null || form.value.amountYuan === null) return false;
-  return Math.round((originalAmountNum.value - form.value.amountYuan) * 10000) < 0;
+  if (originalAmountUnits.value === null) return false;
+  const rawUnits = supplementRawAmountUnits.value;
+  const savedUnits = supplementSavedAmountUnits.value;
+  if (rawUnits === null || savedUnits === null) return false;
+  return originalAmountUnits.value - rawUnits < 0n || originalAmountUnits.value - savedUnits < 0n;
 });
 const postChangeAmountDisplay = computed(() => {
-  if (originalAmountNum.value === null) return "";
-  if (isUnchangedSupplement.value) return formatStep1Currency(originalAmountNum.value);
-  if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "";
-  const delta = effectiveChangeDirection.value === "decrease" ? -form.value.amountYuan : form.value.amountYuan;
-  const next = originalAmountNum.value + delta;
-  if (Math.round(next * 10000) < 0) return "低于 ¥0.00（超出上限）";
-  return formatStep1Currency(next);
+  if (originalAmountUnits.value === null) return "";
+  if (isUnchangedSupplement.value) return formatTenThousandthsCurrency(originalAmountUnits.value);
+  const deltaUnits = supplementSavedAmountUnits.value;
+  if (deltaUnits === null) return "";
+  const signedDelta = effectiveChangeDirection.value === "decrease" ? -deltaUnits : deltaUnits;
+  const nextUnits = originalAmountUnits.value + signedDelta;
+  if (nextUnits < 0n || decreaseExceedsOriginal.value) return "低于 ¥0.00（超出上限）";
+  return formatTenThousandthsCurrency(nextUnits);
 });
 
 function onChangeDirectionSelect(value: unknown) {
@@ -706,7 +735,9 @@ function onPricingModeChange(value: unknown) {
   } else {
     form.value.advanceLimitYuan = null;
     if (billPriced.value) {
-      form.value.amountYuan = bill.value.totalAmountInclTaxYuan;
+      form.value.amountYuan = isChangeSupplement.value
+        ? roundYuanToCentsNumber(bill.value.totalAmountInclTaxYuan)
+        : bill.value.totalAmountInclTaxYuan;
     }
   }
 }
@@ -723,6 +754,13 @@ function parsePositiveYuan2(raw: string): number | null {
   if (!trimmed || !/^\d+(?:\.\d{1,2})?$/u.test(trimmed)) return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseNonNegativeYuan2(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d{1,2})?$/u.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function parseNonNegativeYuan4(raw: string): number | null {
@@ -766,17 +804,21 @@ const advanceLimitInputText = computed(() => {
 
 const amountInputText = computed(() => {
   const current = form.value?.amountYuan;
-  const normalized = typeof current === "number" && Number.isFinite(current) && current >= 0 ? current : null;
+  const normalized =
+    typeof current === "number" && Number.isFinite(current) && current >= 0
+      ? (isChangeSupplement.value ? roundYuanToCentsNumber(current) : current)
+      : null;
   const draft = amountDraft.value;
+  const parser = isChangeSupplement.value ? parseNonNegativeYuan2 : parseNonNegativeYuan4;
   if (
     draft !== null &&
     draft.formRef === form.value &&
     draft.versionId === props.versionId &&
-    parseNonNegativeYuan4(draft.raw) === normalized
+    parser(draft.raw) === normalized
   ) {
     return draft.raw;
   }
-  return formatNumericYuanForInput(normalized, 4);
+  return formatNumericYuanForInput(normalized, isChangeSupplement.value ? 2 : 4);
 });
 
 function onAdvanceLimitInput(raw: string) {
@@ -788,7 +830,9 @@ function onAdvanceLimitInput(raw: string) {
 function onAmountInput(raw: string) {
   if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
   amountDraft.value = { raw, formRef: form.value, versionId: props.versionId };
-  form.value.amountYuan = parseNonNegativeYuan4(raw);
+  form.value.amountYuan = isChangeSupplement.value
+    ? parseNonNegativeYuan2(raw)
+    : parseNonNegativeYuan4(raw);
 }
 
 function onTaxRateChange(value: unknown) {

@@ -873,7 +873,8 @@ export interface SpotProcurementPaymentArchiveReadModel {
   versionNo: number;
   status: string;
   statusLabel?: string;
-  archiveTrigger: string;
+  trigger?: string;
+  archiveTrigger?: string;
   createdAt: string;
   files: Array<{
     id: string;

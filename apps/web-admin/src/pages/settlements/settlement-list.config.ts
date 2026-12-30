@@ -95,7 +95,7 @@ export const settlementStatusFilterOptions: Array<{
   { label: "草稿", value: "draft" },
   { label: "审批中", value: "in_approval" },
   { label: "待审批", value: "approval_pending" },
-  { label: "已退回", value: "approval_rejected" },
+  { label: "审批驳回", value: "approval_rejected" },
   { label: "已撤回", value: "withdrawn" },
   { label: "待生成签章版", value: "pending_generation" },
   { label: "待上传归档件", value: "approved_pending_archive" },

@@ -4229,7 +4229,7 @@ function canInvalidateInvoiceRow(row: {
             class="spot-payment-mobile-card"
           >
             <header class="spot-payment-mobile-card__head">
-              <strong>V{{ row.versionNo }} · {{ formatArchiveTriggerLabel(row.archiveTrigger) }}</strong>
+              <strong>V{{ row.versionNo }} · {{ formatArchiveTriggerLabel(row.trigger ?? row.archiveTrigger) }}</strong>
               <JgStatusTag
                 :label="formatArchiveStatusLabel(row.statusLabel, row.status)"
                 :tone="row.status === 'generated' ? 'success' : 'danger'"

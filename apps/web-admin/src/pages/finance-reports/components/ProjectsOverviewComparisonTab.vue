@@ -233,6 +233,22 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
   const operatingProfitPendingDisplay = allProfitIncomplete || effectiveOperatingProfitRaw === null;
   const costPendingCountForMeta = costIncomplete > 0 ? costIncomplete : pendingPnlCount;
   const profitPendingCountForMeta = profitIncomplete > 0 ? profitIncomplete : pendingPnlCount;
+  const hasPartialConfirmedPnlSubtotal =
+    partialConfirmedCostSubtotal !== null || partialConfirmedProfitSubtotal !== null;
+  const confirmedPnlCountForMeta =
+    s.confirmedPnlProjectCount !== undefined
+      ? s.confirmedPnlProjectCount
+      : Math.max(0, s.projectCount - pendingPnlCount);
+  const ownerIncomeConfirmedMeta =
+    hasPartialConfirmedPnlSubtotal && s.confirmedProjectsOwnerIncomeYuan !== undefined
+      ? `已核定 ${confirmedPnlCountForMeta} 个项目同口径收入 ${formatReportYuan(s.confirmedProjectsOwnerIncomeYuan)}（全量含 ${pendingPnlCount} 个待核定项目）`
+      : undefined;
+  const nonOperatingConfirmedMeta =
+    hasPartialConfirmedPnlSubtotal &&
+    s.confirmedProjectsNonOperatingIncomeYuan !== undefined &&
+    s.confirmedProjectsNonOperatingIncomeYuan !== s.totalNonOperatingIncomeYuan
+      ? `已核定 ${confirmedPnlCountForMeta} 个项目同口径 ${formatReportYuan(s.confirmedProjectsNonOperatingIncomeYuan)}`
+      : undefined;
 
   const rawCards: Array<{
     label: string;
@@ -258,6 +274,8 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     {
       label: "业主已结收入合计",
       value: formatReportYuan(s.totalOwnerIncomeYuan),
+      meta: ownerIncomeConfirmedMeta,
+      metaTone: ownerIncomeConfirmedMeta ? "warning" : undefined,
       tone: "fr-amount--neutral",
       hint: "查看业主结算",
       to: { path: "/业主结算与收款", query: projectQuery }
@@ -265,6 +283,8 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     {
       label: "营业外收入合计",
       value: formatReportYuan(s.totalNonOperatingIncomeYuan),
+      meta: nonOperatingConfirmedMeta,
+      metaTone: nonOperatingConfirmedMeta ? "warning" : undefined,
       tone: "fr-amount--neutral",
       hint: "查看营业外收入",
       to: { path: "/资金账户", query: { tab: "non-operating-income" } },

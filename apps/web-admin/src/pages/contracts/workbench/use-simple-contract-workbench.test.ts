@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveOriginalContractAmountSummary } from "./use-simple-contract-workbench";
+import {
+  computeSignedDeltaYuan,
+  isSupplementDecreaseExceeded,
+  resolveOriginalContractAmountSummary,
+  roundYuanToCentsNumber
+} from "./use-simple-contract-workbench";
 import type { SimpleContractWorkbench } from "../../../api/simple-contract-workbench.api";
 
 function parentWithAmount(
@@ -92,5 +97,37 @@ describe("resolveOriginalContractAmountSummary (P1-E)", () => {
       isUnlimited: true,
       currentEffectiveAmountYuan: null
     });
+  });
+
+  it("computes change_supplement signed delta using exact BigInt cent half-up rounding without float drift (PR-3B)", () => {
+    expect(roundYuanToCentsNumber(1.005)).toBe(1.01);
+    expect(roundYuanToCentsNumber(123.454)).toBe(123.45);
+    expect(
+      computeSignedDeltaYuan({
+        ...parentWithAmount(1.005).form,
+        contractTypeKey: "change_supplement",
+        changeDirection: "increase"
+      })
+    ).toBe("1.0100");
+    expect(
+      computeSignedDeltaYuan({
+        ...parentWithAmount(1200.55).form,
+        contractTypeKey: "change_supplement",
+        changeDirection: "decrease"
+      })
+    ).toBe("-1200.5500");
+    expect(
+      computeSignedDeltaYuan({
+        ...parentWithAmount(0).form,
+        contractTypeKey: "change_supplement",
+        changeDirection: "unchanged"
+      })
+    ).toBe("0.0000");
+
+    // 对齐 SimpleContractStep1Form：同时校验 rawUnits 与按分半入后的 savedUnits
+    expect(isSupplementDecreaseExceeded("100.0050", 100.005)).toBe(true);
+    expect(isSupplementDecreaseExceeded("100.0050", 100.0)).toBe(false);
+    expect(isSupplementDecreaseExceeded("1200.0000", 1200.0001)).toBe(true);
+    expect(isSupplementDecreaseExceeded("1200.0000", 1200.0)).toBe(false);
   });
 });

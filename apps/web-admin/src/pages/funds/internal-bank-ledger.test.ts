@@ -17,7 +17,8 @@ import {
   internalBankAmountClass,
   internalBankStatusTagTheme,
   resolveInternalBankComprehensiveBadge,
-  summarizeInternalBankPhysicalAccounts
+  summarizeInternalBankPhysicalAccounts,
+  summarizeInternalBankProjectPositions
 } from "./internal-bank-ledger.helpers";
 import InternalBankLedgerPage from "./InternalBankLedgerPage.vue";
 
@@ -39,6 +40,11 @@ vi.mock("../../api/internal-bank.api", () => ({
   fetchInternalBankLedger: mockFetchLedger,
   fetchInternalBankProjectFlows: mockFetchFlows,
   exportInternalBankLedgerExcel: mockExportExcel
+}));
+
+vi.mock("../../lib/feedback-toast", () => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn()
 }));
 
 const sampleLedger: InternalBankLedgerResponse = {
@@ -690,5 +696,68 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(source).toContain(':show-search-button="!isCompact"');
     expect(source).toContain("共 {{ surplusProjectCount }} 个项目当前在集团资金池有结余");
     expect(source).toContain("共 {{ deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）");
+  });
+
+  it("summarizes displayed project positions accurately and aligns KPI/export/banner when focused by projectId (PR-3B)", async () => {
+    const posSummary = summarizeInternalBankProjectPositions([
+      { comprehensivePositionYuan: "-200000.1234" },
+      { comprehensivePositionYuan: "400000.50" },
+      { comprehensivePositionYuan: "0.00" }
+    ]);
+    expect(posSummary).toEqual({
+      projectCount: 3,
+      surplusProjectCount: 1,
+      surplusTotalYuan: "400000.50",
+      deficitProjectCount: 1,
+      deficitTotalYuan: "200000.1234"
+    });
+
+    mockFetchLedger.mockResolvedValueOnce(sampleLedger);
+    mockFetchFlows.mockResolvedValueOnce(sampleFlows);
+    mockExportExcel.mockResolvedValueOnce({ fileName: "internal-bank-JGXM-A.xlsx" });
+
+    const component = InternalBankLedgerPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => SetupBindings & {
+        routeProjectId: Ref<string>;
+        isProjectFocused: Ref<boolean>;
+        focusedProjectBanner: Ref<{ title: string; message: string } | null>;
+        surplusProjectCount: Ref<number>;
+        surplusTotalYuan: Ref<string>;
+        deficitProjectCount: Ref<number>;
+        deficitTotalYuan: Ref<string>;
+        handleExportExcel: () => Promise<void>;
+        clearRouteProjectFilter: () => void;
+      };
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Focus single deficit project proj-a
+    bindings.routeProjectId.value = "proj-a";
+    await nextTick();
+
+    expect(bindings.isProjectFocused.value).toBe(true);
+    expect(bindings.focusedProjectBanner.value?.title).toContain("项目A（JGXM-A）");
+    expect(bindings.surplusProjectCount.value).toBe(0);
+    expect(bindings.surplusTotalYuan.value).toBe("0.00");
+    expect(bindings.deficitProjectCount.value).toBe(1);
+    expect(bindings.deficitTotalYuan.value).toBe("200000.00");
+
+    await bindings.handleExportExcel();
+    expect(mockExportExcel).toHaveBeenCalledWith({
+      asOfDate: undefined,
+      keyword: "JGXM-A",
+      onlyWithPosition: false
+    });
+
+    // Clear project filter restores full-pool project KPIs
+    bindings.clearRouteProjectFilter();
+    await nextTick();
+    expect(bindings.isProjectFocused.value).toBe(false);
+    expect(bindings.focusedProjectBanner.value).toBeNull();
+    expect(bindings.surplusProjectCount.value).toBe(1);
+    expect(bindings.surplusTotalYuan.value).toBe("400000.00");
+    expect(bindings.deficitProjectCount.value).toBe(1);
+    expect(bindings.deficitTotalYuan.value).toBe("200000.00");
   });
 });

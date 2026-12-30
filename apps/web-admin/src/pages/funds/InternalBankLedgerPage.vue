@@ -36,6 +36,7 @@ import {
   internalBankStatusTagTheme,
   resolveInternalBankComprehensiveBadge,
   summarizeInternalBankPhysicalAccounts,
+  summarizeInternalBankProjectPositions,
   type PoolComponentBreakdownRow
 } from "./internal-bank-ledger.helpers";
 
@@ -116,11 +117,42 @@ const flowsLoading = ref(false);
 const flowsError = ref("");
 const projectFlows = ref<InternalBankProjectFlowsResponse | null>(null);
 
+const isProjectFocused = computed(() => Boolean(routeProjectId.value.trim()));
+
+const focusedProject = computed<InternalBankProjectPositionItem | null>(() => {
+  const focusedId = routeProjectId.value.trim();
+  if (!focusedId) return null;
+  return (ledger.value?.projects ?? []).find((project) => project.projectId === focusedId) ?? null;
+});
+
 const displayedProjects = computed<InternalBankProjectPositionItem[]>(() => {
   const all = ledger.value?.projects ?? [];
   const focusedId = routeProjectId.value.trim();
   if (!focusedId) return all;
   return all.filter((project) => project.projectId === focusedId);
+});
+
+const focusedProjectBanner = computed<{ title: string; message: string } | null>(() => {
+  if (!isProjectFocused.value) return null;
+  const matched = focusedProject.value;
+  if (matched) {
+    const code = matched.projectCode?.trim();
+    const label = code ? `${matched.projectName}（${code}）` : matched.projectName;
+    return {
+      title: `当前已按项目筛选：${label}`,
+      message: "上方项目余缺指标、下方项目头寸表与 Excel 导出均已按该项目收窄（物理资金实盘总余额仍为集团全盘口径）；点击「查看全部项目」可一键清除项目筛选。"
+    };
+  }
+  if (loading.value) {
+    return {
+      title: "当前已按指定项目筛选",
+      message: "正在读取该项目内部银行头寸与资金流水，点击「查看全部项目」可立即切换回全部项目总表。"
+    };
+  }
+  return {
+    title: "当前已按指定项目筛选",
+    message: "当前筛选条件下暂无匹配的项目头寸记录，点击「查看全部项目」可清除项目筛选。"
+  };
 });
 
 const hasActiveFilters = computed(
@@ -159,8 +191,30 @@ function safeProjectCount(value: unknown): number {
   return 0;
 }
 
-const surplusProjectCount = computed(() => safeProjectCount(ledger.value?.surplusProjectCount ?? 0));
-const deficitProjectCount = computed(() => safeProjectCount(ledger.value?.deficitProjectCount ?? 0));
+const focusedProjectPositionSummary = computed(() =>
+  summarizeInternalBankProjectPositions(displayedProjects.value)
+);
+
+const surplusProjectCount = computed(() =>
+  isProjectFocused.value
+    ? focusedProjectPositionSummary.value.surplusProjectCount
+    : safeProjectCount(ledger.value?.surplusProjectCount ?? 0)
+);
+const surplusTotalYuan = computed(() =>
+  isProjectFocused.value
+    ? focusedProjectPositionSummary.value.surplusTotalYuan
+    : (ledger.value?.surplusTotalYuan ?? "0.00")
+);
+const deficitProjectCount = computed(() =>
+  isProjectFocused.value
+    ? focusedProjectPositionSummary.value.deficitProjectCount
+    : safeProjectCount(ledger.value?.deficitProjectCount ?? 0)
+);
+const deficitTotalYuan = computed(() =>
+  isProjectFocused.value
+    ? focusedProjectPositionSummary.value.deficitTotalYuan
+    : (ledger.value?.deficitTotalYuan ?? "0.00")
+);
 
 const physicalAccountColumns: PrimaryTableCol<InternalBankPhysicalAccountItem>[] = [
   { colKey: "accountName", title: "资金账户名称", minWidth: 200, ellipsis: true },
@@ -261,18 +315,29 @@ async function loadLedger() {
   }
 }
 
+function clearRouteProjectFilter() {
+  if (!routeProjectId.value) return;
+  routeProjectId.value = "";
+  closeProjectFlows();
+  if (router && route && typeof router.replace === "function") {
+    clearRouteQueryKeys(router, route, ["projectId"]);
+  }
+}
+
 function handleResetFilters() {
   filters.asOfDate = "";
   filters.keyword = "";
   filters.onlyWithPosition = false;
-  if (routeProjectId.value) {
-    routeProjectId.value = "";
-    closeProjectFlows();
-    if (router && route && typeof router.replace === "function") {
-      clearRouteQueryKeys(router, route, ["projectId"]);
-    }
-  }
+  clearRouteProjectFilter();
   void loadLedger();
+}
+
+function resolveExportKeyword(): string | undefined {
+  const manualKeyword = filters.keyword.trim();
+  if (manualKeyword) return manualKeyword;
+  if (!isProjectFocused.value) return undefined;
+  const matched = focusedProject.value;
+  return matched?.projectCode?.trim() || matched?.projectName?.trim() || undefined;
 }
 
 async function handleExportExcel() {
@@ -281,7 +346,7 @@ async function handleExportExcel() {
   try {
     const result = await exportInternalBankLedgerExcel({
       asOfDate: normalizeAsOfDate(filters.asOfDate),
-      keyword: filters.keyword.trim() || undefined,
+      keyword: resolveExportKeyword(),
       onlyWithPosition: filters.onlyWithPosition
     });
     toastSuccess(`已导出对账文件：${result.fileName}`);
@@ -494,12 +559,19 @@ onMounted(() => {
           class="ib-kpi-card"
           :bordered="true"
         >
-          <div class="ib-kpi-card__label">项目存池结余合计（+）</div>
+          <div class="ib-kpi-card__label">
+            {{ isProjectFocused ? "当前筛选项目存池结余（+）" : "项目存池结余合计（+）" }}
+          </div>
           <div class="ib-kpi-card__value ib-amount--positive">
-            {{ formatInternalBankAmount(ledger.surplusTotalYuan, { signed: true }) }}
+            {{ formatInternalBankAmount(surplusTotalYuan, { signed: true }) }}
           </div>
           <div class="ib-kpi-card__meta">
-            共 {{ surplusProjectCount }} 个项目当前在集团资金池有结余
+            <template v-if="isProjectFocused">
+              当前筛选范围共 {{ surplusProjectCount }} 个项目在集团资金池有结余
+            </template>
+            <template v-else>
+              共 {{ surplusProjectCount }} 个项目当前在集团资金池有结余
+            </template>
           </div>
         </t-card>
 
@@ -507,12 +579,19 @@ onMounted(() => {
           class="ib-kpi-card"
           :bordered="true"
         >
-          <div class="ib-kpi-card__label">项目占用资金池合计（−）</div>
+          <div class="ib-kpi-card__label">
+            {{ isProjectFocused ? "当前筛选项目占用资金池（−）" : "项目占用资金池合计（−）" }}
+          </div>
           <div class="ib-kpi-card__value ib-amount--negative">
-            {{ formatInternalBankAmount(ledger.deficitTotalYuan) }}
+            {{ formatInternalBankAmount(deficitTotalYuan) }}
           </div>
           <div class="ib-kpi-card__meta">
-            共 {{ deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）
+            <template v-if="isProjectFocused">
+              当前筛选范围共 {{ deficitProjectCount }} 个项目占用资金池（后续回款自动冲抵）
+            </template>
+            <template v-else>
+              共 {{ deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）
+            </template>
           </div>
         </t-card>
       </section>
@@ -529,6 +608,27 @@ onMounted(() => {
       v-else
       class="ib-sections"
     >
+      <t-alert
+        v-if="focusedProjectBanner"
+        data-testid="internal-bank-focused-project-alert"
+        theme="info"
+        :close="false"
+        :title="focusedProjectBanner.title"
+        :message="focusedProjectBanner.message"
+      >
+        <template #operation>
+          <t-button
+            theme="primary"
+            variant="outline"
+            size="small"
+            :disabled="loading"
+            @click="clearRouteProjectFilter"
+          >
+            查看全部项目
+          </t-button>
+        </template>
+      </t-alert>
+
       <!-- 账实勾稽强校验横幅 -->
       <t-alert
         v-if="ledger"

@@ -352,18 +352,41 @@ describe("archive ledger page configuration", () => {
       expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, [allowedRole]).canDownload).toBe(true);
     }
 
-    for (const deniedRole of [
+    for (const applicantOrApproverRole of [
       "engineering_foreman",
       "material_staff",
       "budget_staff",
       "contract_staff",
-      "employee",
-      "super_admin"
+      "employee"
     ] as const) {
-      const denied = resolveEffectiveArchiveDownloadAccess(paymentVoucher, [deniedRole]);
-      expect(denied.canDownload).toBe(false);
-      expect(denied.disabledReason).toContain("无权预览或下载该付款档案");
+      // 后端已按业务参与者/冻结审批人给出权威 canDownload=true，前端不再用静态 10 岗名单覆写阻断
+      const allowedByBackend = resolveEffectiveArchiveDownloadAccess(paymentVoucher, [applicantOrApproverRole]);
+      expect(allowedByBackend).toEqual({ canDownload: true, disabledReason: null });
     }
+
+    const backendDeniedPaymentVoucher = archiveRow({
+      id: "voucher-fk-2026-002",
+      documentType: "付款凭证",
+      businessRef: "FK-2026-002",
+      targetPath: "/付款管理/p-2",
+      canDownload: false,
+      disabledReason: "当前账号无权下载该付款凭证"
+    });
+    expect(
+      resolveEffectiveArchiveDownloadAccess(backendDeniedPaymentVoucher, ["finance_director"])
+    ).toEqual({
+      canDownload: false,
+      disabledReason: "当前账号无权下载该付款凭证"
+    });
+    expect(
+      resolveEffectiveArchiveDownloadAccess(
+        { ...backendDeniedPaymentVoucher, disabledReason: null },
+        ["employee"]
+      )
+    ).toEqual({
+      canDownload: false,
+      disabledReason: "当前资料暂不可下载"
+    });
 
     expect(resolveEffectiveArchiveDownloadAccess(contractArchive, ["contract_director"]).canDownload).toBe(true);
 

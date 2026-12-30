@@ -82,6 +82,8 @@ const statusOptions = [
   { label: "公司付款已付", value: "paid" },
   { label: "已结清", value: "settled" },
   { label: "已退回", value: "returned" },
+  { label: "已驳回", value: "rejected" },
+  { label: "已撤回", value: "withdrawn" },
   { label: "草稿已放弃", value: "invalidated" },
   { label: "已作废", value: "voided" }
 ];

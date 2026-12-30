@@ -67,9 +67,11 @@ import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
 import {
   FUND_ACCOUNTS_ACTIVE_VIEW_KEY,
+  LEDGER_BUSINESS_KIND_OPTIONS,
   buildFundAccountsPoolMetricItems,
   formatFundRegistrationKindLabel,
-  formatFundRegistrationStatusLabel
+  formatFundRegistrationStatusLabel,
+  type LedgerBusinessKindFilter
 } from "./fund-account-ledger.helpers";
 const auth = useAuthStore();
 const route = useRoute();
@@ -216,8 +218,30 @@ const activeGroup = computed<FundAccountGroup>({
   }
 });
 const todoBannerExpanded = ref(false);
+const ALLOWED_LEDGER_BUSINESS_KINDS = new Set<string>(
+  Array.isArray(LEDGER_BUSINESS_KIND_OPTIONS)
+    ? LEDGER_BUSINESS_KIND_OPTIONS.map((item) => item.value)
+    : ["bank_fee", "bank_fee_reversal"]
+);
+function normalizeLedgerBusinessKindQuery(raw: unknown): LedgerBusinessKindFilter {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return ALLOWED_LEDGER_BUSINESS_KINDS.has(value) ? (value as LedgerBusinessKindFilter) : "";
+}
+const LEDGER_DATE_QUERY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+function normalizeLedgerDateQuery(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return LEDGER_DATE_QUERY_PATTERN.test(value) ? value : "";
+}
 const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
 const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
+const ledgerInitialBusinessKindGroup = ref<LedgerBusinessKindFilter>(
+  normalizeLedgerBusinessKindQuery(route.query.businessKindGroup)
+);
+const ledgerInitialDateFrom = ref(normalizeLedgerDateQuery(route.query.dateFrom));
+const ledgerInitialDateTo = ref(normalizeLedgerDateQuery(route.query.dateTo));
+const ledgerInitialKeyword = ref(
+  typeof route.query.q === "string" ? route.query.q.trim() : ""
+);
 const routeProjectId = computed(() =>
   typeof route.query.projectId === "string" ? route.query.projectId.trim() : ""
 );
@@ -1177,17 +1201,40 @@ async function closeEditing() {
   openingDialogBaseline.value = "";
 }
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
-watch(() => [route.query.tab, route.query.account, route.query.includeNonEffective], ([tab, account, includeNonEffective]) => {
-  if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
-    activeView.value = normalizeAllowedTab(tab);
+watch(
+  () => [
+    route.query.tab,
+    route.query.account,
+    route.query.includeNonEffective,
+    route.query.businessKindGroup,
+    route.query.dateFrom,
+    route.query.dateTo,
+    route.query.q
+  ],
+  ([tab, account, includeNonEffective, businessKindGroup, dateFrom, dateTo, keyword]) => {
+    if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
+      activeView.value = normalizeAllowedTab(tab);
+    }
+    if (!isTargetReview.value && typeof account === "string") {
+      ledgerScopeKey.value = account;
+    }
+    if (!isTargetReview.value && includeNonEffective === "1") {
+      ledgerIncludeNonEffective.value = true;
+    }
+    if (!isTargetReview.value && typeof businessKindGroup === "string") {
+      ledgerInitialBusinessKindGroup.value = normalizeLedgerBusinessKindQuery(businessKindGroup);
+    }
+    if (!isTargetReview.value && typeof dateFrom === "string") {
+      ledgerInitialDateFrom.value = normalizeLedgerDateQuery(dateFrom);
+    }
+    if (!isTargetReview.value && typeof dateTo === "string") {
+      ledgerInitialDateTo.value = normalizeLedgerDateQuery(dateTo);
+    }
+    if (!isTargetReview.value && typeof keyword === "string") {
+      ledgerInitialKeyword.value = keyword.trim();
+    }
   }
-  if (!isTargetReview.value && typeof account === "string") {
-    ledgerScopeKey.value = account;
-  }
-  if (!isTargetReview.value && includeNonEffective === "1") {
-    ledgerIncludeNonEffective.value = true;
-  }
-});
+);
 watch(activeView, (nextTab) => {
   if (!isTargetReview.value && typeof router.replace === "function" && route.query.tab !== nextTab) {
     void router.replace({ query: { ...route.query, tab: nextTab } });
@@ -2023,6 +2070,10 @@ onMounted(load);
           v-else-if="activeView === 'history'"
           v-model:selected-scope-key="ledgerScopeKey"
           v-model:include-non-effective="ledgerIncludeNonEffective"
+          :initial-business-kind-group="ledgerInitialBusinessKindGroup"
+          :initial-date-from="ledgerInitialDateFrom"
+          :initial-date-to="ledgerInitialDateTo"
+          :initial-keyword="ledgerInitialKeyword"
           :accounts="data.accounts"
           :projects="data.projects"
           @open-evidence="openEvidenceById"

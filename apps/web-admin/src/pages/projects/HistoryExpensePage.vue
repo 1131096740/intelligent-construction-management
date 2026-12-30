@@ -1580,7 +1580,7 @@ onMounted(loadProjects);
             {{ row.values.costBearingCompanyName || "承担公司待核对" }} / {{ row.values.payerCompanyName || "付款来源待核对" }}
           </template>
           <template #review="{ row }">
-            <t-tag size="small" :theme="row.reviewStatus === 'activated' ? 'success' : row.reviewStatus === 'verified' ? 'primary' : row.reviewStatus === 'not_occurred' ? 'default' : 'warning'" variant="light">
+            <t-tag size="small" :theme="row.reviewStatus === 'activated' ? 'success' : row.reviewStatus === 'verified' ? 'primary' : row.reviewStatus === 'not_occurred' || row.reviewStatus === 'corrected' ? 'default' : 'warning'" variant="light">
               {{ row.reviewStatusLabel }}
             </t-tag>
             <div v-if="row.reviewConclusion" class="note">{{ row.reviewConclusion }}</div>

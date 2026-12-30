@@ -399,22 +399,23 @@ function handleNewContractSelect(option: DropdownOption) {
   }
 }
 
-function statusLabel(status: ExternalContractApplicationStatus): string {
-  const map: Record<ExternalContractApplicationStatus, string> = {
+function statusLabel(status: ExternalContractApplicationStatus | "approved_pending_archive"): string {
+  const map: Record<ExternalContractApplicationStatus | "approved_pending_archive", string> = {
     draft: "草稿",
     in_approval: "审批中",
     returned_for_revision: "退回待修改",
     approved_pending_seal: "已批待用印",
+    approved_pending_archive: "已批待归档",
     seal_approved_pending_archive: "待传双签件",
     pending_archive_confirm: "待主管确认归档",
     effective: "已归档生效",
     rejected: "已驳回",
-    abandoned: "已作废"
+    abandoned: "已放弃"
   };
   return map[status] ?? "其他状态";
 }
 
-function statusTheme(status: ExternalContractApplicationStatus): "default" | "primary" | "warning" | "danger" | "success" {
+function statusTheme(status: ExternalContractApplicationStatus | "approved_pending_archive"): "default" | "primary" | "warning" | "danger" | "success" {
   if (status === "effective") return "success";
   if (status === "in_approval") return "primary";
   if (status === "rejected") return "danger";

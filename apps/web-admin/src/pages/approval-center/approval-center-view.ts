@@ -216,7 +216,7 @@ export const approvalStatusLabels: Record<string, string> = {
   returned_to_applicant: "已退回",
   returned_for_revision: "已退回待修改",
   needs_supplement: "待补充材料",
-  approval_rejected: "已退回",
+  approval_rejected: "审批驳回",
   withdrawn: "已撤回",
   draft: "草稿",
   abandoned: "已放弃",

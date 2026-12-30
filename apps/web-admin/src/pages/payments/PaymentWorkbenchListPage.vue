@@ -1216,41 +1216,76 @@ function handleUnifiedRowClick(context: unknown) {
 const workbenchPageFootData = computed(() => {
   if (!unifiedRows.value.length) return [];
   const firstColKey = String(unifiedTablePrefs.resolvedColumns.value[0]?.colKey ?? "matterSummary");
-  const groups = new Map<string, { label: string; cents: string[]; count: number }>();
+  const isEndedTab = activeTab.value === "ended";
+  const groups = new Map<
+    string,
+    { label: string; cents: string[]; shortClosedPaidCents: string[]; count: number }
+  >();
   for (const row of unifiedRows.value) {
     const key = row.relationship || "unclassified";
     const label = resolveRelationshipLabel(row.relationship);
-    const bucket = groups.get(key) ?? { label, cents: [], count: 0 };
+    const bucket = groups.get(key) ?? { label, cents: [], shortClosedPaidCents: [], count: 0 };
     bucket.count += 1;
-    const rawCents = row.payableAmountCents ?? row.approvedAmountCents ?? row.requestedAmountCents;
-    if (rawCents !== null && rawCents !== undefined && rawCents !== "") {
-      bucket.cents.push(rawCents);
+    if (isEndedTab) {
+      const paidCents = row.paidAmountCents?.trim();
+      const isShortClosedWithPaid =
+        (row.closureKind === "short_closed_void" ||
+          row.closureKind === "short_closed_withdrawn" ||
+          row.isRemainingVoided) &&
+        paidCents !== undefined &&
+        /^\d+$/u.test(paidCents) &&
+        BigInt(paidCents) > 0n;
+      if (isShortClosedWithPaid) {
+        bucket.shortClosedPaidCents.push(paidCents);
+      }
+    } else {
+      const rawCents = row.payableAmountCents ?? row.approvedAmountCents ?? row.requestedAmountCents;
+      if (rawCents !== null && rawCents !== undefined && rawCents !== "") {
+        bucket.cents.push(rawCents);
+      }
     }
     groups.set(key, bucket);
   }
+  const formatBucketFoot = (
+    bucket: { label: string; cents: string[]; shortClosedPaidCents: string[]; count: number },
+    multiGroup: boolean
+  ) => {
+    const prefix = multiGroup ? "本页小计" : "本页合计";
+    if (isEndedTab) {
+      const shortClosed = sumCentsValues(bucket.shortClosedPaidCents);
+      const shortClosedNote =
+        shortClosed.count > 0
+          ? `；其中 ${shortClosed.count} 笔短结实付 ${formatCentsBigIntYuan(shortClosed.totalCents)}`
+          : "";
+      return {
+        __isFoot: true,
+        [firstColKey]: `本页已结束/作废·${bucket.label}（${bucket.count} 笔，驳回/作废原始金额不计入有效合计${shortClosedNote}）`,
+        amountDisplay: "—"
+      };
+    }
+    const { totalCents, count } = sumCentsValues(bucket.cents);
+    const unpricedCount = Math.max(0, bucket.count - count);
+    const countPart =
+      unpricedCount === 0
+        ? `${bucket.count} 笔`
+        : count > 0
+          ? `${count} 笔有额，另 ${unpricedCount} 笔无固定金额`
+          : `共 ${bucket.count} 笔无固定金额`;
+    const suffix = multiGroup ? "，不同分类不混加" : "";
+    return {
+      __isFoot: true,
+      [firstColKey]: `${prefix}·${bucket.label}（${countPart}${suffix}）`,
+      amountDisplay: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+    };
+  };
   if (groups.size === 1) {
     const [only] = groups.values();
-    const { totalCents, count } = sumCentsValues(only.cents);
-    return [
-      {
-        __isFoot: true,
-        [firstColKey]: `本页合计·${only.label}（${only.count} 笔）`,
-        amountDisplay: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
-      }
-    ];
+    return [formatBucketFoot(only, false)];
   }
   const order: PaymentWorkbenchUnifiedRelationship[] = ["inside", "outside", "non_contract", "unclassified"];
   return order
     .filter((key) => groups.has(key))
-    .map((key) => {
-      const bucket = groups.get(key)!;
-      const { totalCents, count } = sumCentsValues(bucket.cents);
-      return {
-        __isFoot: true,
-        [firstColKey]: `本页小计·${bucket.label}（${bucket.count} 笔，不同分类不混加）`,
-        amountDisplay: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
-      };
-    });
+    .map((key) => formatBucketFoot(groups.get(key)!, true));
 });
 
 const syncedKeyword = computed({

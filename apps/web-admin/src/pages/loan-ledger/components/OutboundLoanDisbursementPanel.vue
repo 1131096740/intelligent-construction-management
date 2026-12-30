@@ -667,9 +667,19 @@ async function submitDisbursement() {
           <p class="outbound-loan-disbursement__hint">
             已分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(totalAllocatedUnits)) }}</span>
             <template v-if="allocationRemainingUnits !== null">
-              · 剩余待分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits < 0n ? 0n : allocationRemainingUnits)) }}</span>
+              <template v-if="allocationRemainingUnits < 0n">
+                · 已超额分摊：<strong class="jg-amount jg-money--negative">{{ formatLedgerMoney(formatTenThousandthsToDecimal(-allocationRemainingUnits)) }}</strong>（请调减分摊金额）
+              </template>
+              <template v-else>
+                · 剩余待分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits)) }}</span>
+              </template>
             </template>
           </p>
+          <t-alert
+            v-if="allocationRemainingUnits !== null && allocationRemainingUnits < 0n"
+            theme="error"
+            :message="`当前手工分摊合计已超出本次放款金额 ${formatLedgerMoney(formatTenThousandthsToDecimal(-allocationRemainingUnits))}，请调减各批次分摊金额至余量为 ¥0.00。`"
+          />
         </template>
       </FundSourceAutoPoolFieldset>
 
