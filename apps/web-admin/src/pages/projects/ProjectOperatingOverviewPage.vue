@@ -292,6 +292,11 @@
               </t-collapse-panel>
             </t-collapse>
 
+            <ProjectDirectPaymentCostAlert
+              v-if="(overview.directPaymentUnconfirmedCostSummary?.count ?? 0) > 0"
+              :summary="overview.directPaymentUnconfirmedCostSummary"
+            />
+
             <ProjectContractDrilldownTable
               :rows="overview.contractDrilldown ?? []"
               :project-id="selectedProjectId"
@@ -984,6 +989,7 @@ import ConstructionEnterprisePaidDrawer from "./components/ConstructionEnterpris
 import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
 import OperatingMetricPanel from "./components/OperatingMetricPanel.vue";
 import ProjectContractDrilldownTable from "./components/ProjectContractDrilldownTable.vue";
+import ProjectDirectPaymentCostAlert from "./components/ProjectDirectPaymentCostAlert.vue";
 import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
 import ProjectCreateForm from "./components/ProjectCreateForm.vue";
 import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";

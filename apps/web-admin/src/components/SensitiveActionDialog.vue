@@ -13,11 +13,14 @@ const props = withDefaults(defineProps<{
   description: string;
   facts?: SensitiveActionFact[];
   confirmText?: string;
-  confirmTheme?: "primary" | "danger";
+  confirmTheme?: "primary" | "warning" | "danger";
   placement?: "top" | "center";
   requireReason?: boolean;
   requirePassword?: boolean;
   reasonLabel?: string;
+  reasonMinLength?: number;
+  reasonMaxLength?: number;
+  reasonPlaceholder?: string;
   loading?: boolean;
   error?: string;
   errorCode?: string | null;
@@ -29,6 +32,9 @@ const props = withDefaults(defineProps<{
   requireReason: false,
   requirePassword: false,
   reasonLabel: "操作原因",
+  reasonMinLength: undefined,
+  reasonMaxLength: undefined,
+  reasonPlaceholder: "说明本次操作原因",
   loading: false,
   error: "",
   errorCode: null,
@@ -130,7 +136,15 @@ watch(reason, () => {
     dismissParentError();
   }
   if (!reasonError.value) return;
-  if (reason.value.trim()) {
+  const validation = sensitiveActionValidationErrors({
+    requireReason: props.requireReason,
+    reason: reason.value,
+    requirePassword: false,
+    password: "",
+    reasonMinLength: props.reasonMinLength,
+    reasonMaxLength: props.reasonMaxLength
+  });
+  if (!validation.reason) {
     reasonError.value = "";
     if (!passwordError.value) localError.value = "";
   }
@@ -164,7 +178,9 @@ function confirm() {
     requireReason: props.requireReason,
     reason: reason.value,
     requirePassword: props.requirePassword,
-    password: password.value
+    password: password.value,
+    reasonMinLength: props.reasonMinLength,
+    reasonMaxLength: props.reasonMaxLength
   });
   reasonError.value = validation.reason;
   passwordError.value = validation.password;
@@ -216,8 +232,9 @@ function confirm() {
           v-model="reason"
           :disabled="loading"
           :status="reasonStatus"
+          :maxlength="reasonMaxLength"
           :autosize="{ minRows: 3, maxRows: 5 }"
-          placeholder="说明本次操作原因"
+          :placeholder="reasonPlaceholder"
         />
         <span
           v-if="reasonError"

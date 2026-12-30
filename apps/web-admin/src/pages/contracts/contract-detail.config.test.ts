@@ -512,6 +512,35 @@ describe("contract detail page configuration", () => {
       categoryLabel: "其他合同",
       settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
     });
+    expect(
+      resolveContractDetailTypeBadges({
+        contractTypeKey: "other",
+        settlementMode: "direct_payment",
+        simpleForm: { contractTypeKey: "other", contractRelationship: "in_ledger" }
+      })
+    ).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
+    });
+    expect(
+      resolveContractDetailTypeBadges({
+        contractTypeKey: "general_direct_payment",
+        settlementMode: "direct_payment",
+        simpleForm: { contractTypeKey: "other", contractRelationship: "in_ledger" }
+      })
+    ).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
+    });
+    const legacyDirectSummary = simpleContractSummary(makeForm("other", "in_ledger"), undefined, {
+      contractTypeKey: "other",
+      settlementMode: "direct_payment"
+    });
+    expect(legacyDirectSummary.terms.find((t) => t.label === "系统结算口径")).toEqual({
+      label: "系统结算口径",
+      value: "免结算·按合同直付",
+      badgeTone: "warning"
+    });
     expect(resolveContractDetailTypeBadges({ baseInfo: [], meta: [] })).toBeNull();
 
     const overviewSource = readFileSync(
@@ -526,6 +555,10 @@ describe("contract detail page configuration", () => {
     expect(detailPage).toContain("contractTypeBadges?.settlementBadge");
     expect(detailPage).toContain(':contract-category-label="contractTypeBadges?.categoryLabel"');
     expect(detailPage).toContain(':settlement-badge="contractTypeBadges?.settlementBadge ?? null"');
+    expect(detailPage).toContain("<EffectiveContractTypeCorrection");
+    expect(detailPage).toContain("visibleDirectPaymentCostReminder");
+    expect(detailPage).toContain("直接付款合同已实付，尚未完全确认项目成本");
+    expect(detailPage).toContain("前往履约登记与确认");
 
     const archiveSection = readFileSync(new URL("./ContractSignedArchiveSection.vue", import.meta.url), "utf8");
     expect(archiveSection).toContain("contractCategoryLabel?: string;");

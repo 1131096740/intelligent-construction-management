@@ -3,6 +3,7 @@ import {
   CONTRACT_RELATIONSHIP_LABELS,
   hasNavigationEntryAccess,
   navigationEntryRoleKeys,
+  type ContractSettlementMode,
   type NavigationEntryKey,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -264,6 +265,8 @@ function resolveContractTypeKeyFromBaseLabel(baseLabel: string): string | null {
 }
 
 export function resolveContractDetailTypeBadges(input: {
+  contractTypeKey?: string | null;
+  settlementMode?: ContractSettlementMode | null;
   simpleForm?: Pick<SimpleContractForm, "contractTypeKey" | "contractRelationship"> | null;
   baseInfo?: readonly DetailMetaItem[];
   meta?: readonly DetailMetaItem[];
@@ -272,9 +275,15 @@ export function resolveContractDetailTypeBadges(input: {
     toContractPickerRelationship(input.simpleForm?.contractRelationship) ??
     inferRelationshipFromLabel(input.meta?.find((item) => item.label === "合同分类")?.value) ??
     "inside";
+  const settlementMode = input.settlementMode ?? null;
+  const effectiveTypeKey =
+    input.contractTypeKey?.trim() || input.simpleForm?.contractTypeKey?.trim() || "";
 
-  if (input.simpleForm?.contractTypeKey) {
-    return resolveContractTypeDisplayBadges(input.simpleForm.contractTypeKey, { relationship });
+  if (effectiveTypeKey) {
+    return resolveContractTypeDisplayBadges(effectiveTypeKey, {
+      relationship,
+      settlementMode
+    });
   }
 
   const baseLabel = input.baseInfo?.find((item) => item.label === "合同类型")?.value?.trim();
@@ -283,7 +292,10 @@ export function resolveContractDetailTypeBadges(input: {
   }
   const resolvedKey = resolveContractTypeKeyFromBaseLabel(baseLabel);
   if (resolvedKey) {
-    return resolveContractTypeDisplayBadges(resolvedKey, { relationship });
+    return resolveContractTypeDisplayBadges(resolvedKey, {
+      relationship,
+      settlementMode
+    });
   }
   return {
     categoryLabel: baseLabel,
@@ -337,7 +349,11 @@ function formatYuan4Display(units: bigint): string {
 
 export function simpleContractSummary(
   form: SimpleContractForm,
-  baseInfo?: readonly DetailMetaItem[]
+  baseInfo?: readonly DetailMetaItem[],
+  options?: {
+    contractTypeKey?: string | null;
+    settlementMode?: ContractSettlementMode | null;
+  }
 ) {
   const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
   const originalVersionAmountItem = baseInfo?.find((item) => item.label === "原版本合同金额");
@@ -377,12 +393,14 @@ export function simpleContractSummary(
       isUncapped || amountCents === null ? "—" : uppercaseContractTenThousandths(BigInt(amountCents) * 100n);
   }
 
-  const typeBadges = resolveContractTypeDisplayBadges(form.contractTypeKey, {
-    relationship: toContractPickerRelationship(form.contractRelationship)
+  const effectiveTypeKey = options?.contractTypeKey?.trim() || form.contractTypeKey;
+  const typeBadges = resolveContractTypeDisplayBadges(effectiveTypeKey, {
+    relationship: toContractPickerRelationship(form.contractRelationship),
+    settlementMode: options?.settlementMode ?? null
   });
   const systemSettlementModeValue =
     typeBadges.settlementBadge?.label ??
-    (form.contractTypeKey === "change_supplement" ? "沿用原合同口径" : "—");
+    (effectiveTypeKey === "change_supplement" ? "沿用原合同口径" : "—");
   const systemSettlementModeBadgeTone: BusinessSummaryTone | undefined =
     typeBadges.settlementBadge?.tone;
   const partyFacts = (party: SimpleContractParty) => [

@@ -231,6 +231,113 @@ describe("Handfeel B dual badges on contract detail, archive dialogs, and extern
     const upwardHtml = await renderContractDetailPage(makeContractDetail("other", "upward"));
     expect(upwardHtml).toContain("其他合同");
     expect(upwardHtml).toContain("对上结算");
+
+    // Historical `other + direct_payment` contract respects DB truth settlementMode even when simpleForm says `other`
+    const legacyDirectHtml = await renderContractDetailPage({
+      ...makeContractDetail("other", "in_ledger"),
+      contractTypeKey: "other",
+      settlementMode: "direct_payment"
+    });
+    expect(legacyDirectHtml).toContain("其他合同");
+    expect(legacyDirectHtml).toContain("免结算·按合同直付");
+    expect(legacyDirectHtml).not.toContain("需先结算后付款");
+  });
+
+  it("mounts EffectiveContractTypeCorrection and directPaymentCostReminder on ContractDetailPage", async () => {
+    const effectiveDetail: ContractDetailResponse = {
+      ...makeContractDetail("other", "in_ledger"),
+      contractTypeKey: "other",
+      settlementMode: "direct_payment",
+      meta: [
+        { label: "当前状态", value: "已生效" },
+        { label: "当前版本", value: "合同 v1" }
+      ],
+      typeCorrectionContext: {
+        canCorrect: true,
+        currentContractTypeKey: "general_direct_payment",
+        targetContractTypeKey: "other",
+        currentSettlementMode: "direct_payment",
+        targetSettlementMode: "settlement_required",
+        blockedReason: null
+      },
+      directPaymentCostReminder: {
+        paidCents: "300000",
+        confirmedWorkCompletionCents: "100000",
+        unconfirmedPaidCents: "200000",
+        canRegisterWorkCompletion: true,
+        message: "已实付 ¥3,000.00，已确认履约成本 ¥1,000.00，尚有 ¥2,000.00 未确认成本。"
+      }
+    };
+
+    const html = await renderContractDetailPage(effectiveDetail);
+    expect(html).toContain("纠偏合同结算口径");
+    expect(html).toContain("已实付 ¥3,000.00");
+    expect(html).toContain("已确认成本 ¥1,000.00");
+    expect(html).toContain("未确认成本 ¥2,000.00");
+    expect(html).toContain("前往履约登记与确认");
+
+    // When canRegisterWorkCompletion is false, alert still renders without action button
+    const noActionHtml = await renderContractDetailPage({
+      ...effectiveDetail,
+      typeCorrectionContext: null,
+      directPaymentCostReminder: {
+        ...effectiveDetail.directPaymentCostReminder!,
+        canRegisterWorkCompletion: false
+      }
+    });
+    expect(noActionHtml).not.toContain("纠偏合同结算口径");
+    expect(noActionHtml).toContain("未确认成本 ¥2,000.00");
+    expect(noActionHtml).not.toContain("前往履约登记与确认");
+
+    // When unconfirmedPaidCents is "0", reminder alert does not render
+    const zeroReminderHtml = await renderContractDetailPage({
+      ...effectiveDetail,
+      directPaymentCostReminder: {
+        paidCents: "300000",
+        confirmedWorkCompletionCents: "300000",
+        unconfirmedPaidCents: "0",
+        canRegisterWorkCompletion: true,
+        message: "已全部确认"
+      }
+    });
+    expect(zeroReminderHtml).not.toContain("前往履约登记与确认");
+    expect(zeroReminderHtml).not.toContain("未确认成本");
+
+    // Calling scrollToWorkCompletionSection switches activeTab to overview
+    runtime.detail.mockResolvedValue(effectiveDetail);
+    const page = ContractDetailPage as unknown as Component & {
+      setup: (props: object, ctx: object) => {
+        activeTab: { value: string };
+        reloadContractDetail: () => Promise<boolean>;
+        scrollToWorkCompletionSection: () => Promise<void>;
+      };
+    };
+    const scrollIntoView = vi.fn();
+    const focus = vi.fn();
+    const prevDoc = globalThis.document;
+    vi.stubGlobal("document", {
+      getElementById: (id: string) =>
+        id === "contract-work-completion-anchor" ? { scrollIntoView, focus } : null
+    });
+    try {
+      const app = createSSRApp({
+        ...page,
+        async setup(props: object, ctx: object) {
+          const bindings = page.setup(props, ctx);
+          await bindings.reloadContractDetail();
+          bindings.activeTab.value = "funds";
+          await bindings.scrollToWorkCompletionSection();
+          expect(bindings.activeTab.value).toBe("overview");
+          return bindings;
+        }
+      } as Component);
+      registerTDesignStubs(app);
+      await renderToString(app);
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      vi.stubGlobal("document", prevDoc);
+    }
   });
 
   it("echoes contract type and settlement mode badge in ContractSignedArchiveSection & ContractSignedArchiveDualReviewSection dialogs", async () => {

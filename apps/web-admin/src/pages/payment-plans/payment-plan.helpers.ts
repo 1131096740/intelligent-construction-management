@@ -7,6 +7,7 @@ import {
   canonicalContractTypeLabel,
   isAllowedPaymentPlanSourceType,
   resolvePaymentPlanConditionalApprovalRoles,
+  type ContractSettlementMode,
   type PaymentPlanAccountBalanceItem,
   type PaymentPlanAccountSubtotal,
   type PaymentPlanAffiliateCandidate,
@@ -272,8 +273,11 @@ export function paymentPlanSourceLabel(sourceType: string): string {
   return (PAYMENT_PLAN_SOURCE_TYPE_LABELS as Record<string, string>)[sourceType] ?? formatLedgerStatusToken(sourceType, "其他来源");
 }
 
-export function paymentPlanContractTypeLabel(contractTypeKey: string | null | undefined): string {
-  return canonicalContractTypeLabel(contractTypeKey, undefined, { fallback: "其他合同" });
+export function paymentPlanContractTypeLabel(
+  contractTypeKey: string | null | undefined,
+  settlementMode?: ContractSettlementMode | null
+): string {
+  return canonicalContractTypeLabel(contractTypeKey, settlementMode, { fallback: "其他合同" });
 }
 
 export function paymentPlanSourceOptionsForSubject(

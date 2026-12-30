@@ -9,12 +9,14 @@ const readLocal = (relativePath: string) =>
 const source = readLocal("./ProjectOperatingOverviewPage.vue");
 const metricsSource = readLocal("./project-operating-metrics.ts");
 const drilldownPanelSource = readLocal("./components/ProjectContractDrilldownTable.vue");
+const directPaymentCostAlertSource = readLocal("./components/ProjectDirectPaymentCostAlert.vue");
 const costAttributionPanelSource = readLocal("./components/ProjectPublicCashCostAttributionPanel.vue");
 const operationsTabSource = readLocal("./components/ProjectUpstreamAndExpenseTab.vue");
 
 const allOperatingVueSources = [
   { name: "ProjectOperatingOverviewPage.vue", content: source },
   { name: "ProjectContractDrilldownTable.vue", content: drilldownPanelSource },
+  { name: "ProjectDirectPaymentCostAlert.vue", content: directPaymentCostAlertSource },
   { name: "ProjectPublicCashCostAttributionPanel.vue", content: costAttributionPanelSource },
   { name: "ProjectUpstreamAndExpenseTab.vue", content: operationsTabSource }
 ];
@@ -421,5 +423,17 @@ describe("project operating overview structure", () => {
     expect(paidDrawerSource).toContain('class="jg-table-region construction-paid-drawer__table"');
     expect(paidDrawerSource).toContain("grid-template-columns: minmax(0, 1fr);");
     expect(paidDrawerSource).toContain("min-width: 0;");
+  });
+
+  it("mounts ProjectDirectPaymentCostAlert above ProjectContractDrilldownTable when direct-payment contracts have unconfirmed paid cost", () => {
+    const alertIdx = source.indexOf("<ProjectDirectPaymentCostAlert");
+    const drilldownIdx = source.indexOf("<ProjectContractDrilldownTable");
+    expect(alertIdx).toBeGreaterThan(-1);
+    expect(drilldownIdx).toBeGreaterThan(alertIdx);
+    expect(source).toContain("(overview.directPaymentUnconfirmedCostSummary?.count ?? 0) > 0");
+    expect(directPaymentCostAlertSource).toContain('<t-alert');
+    expect(directPaymentCostAlertSource).toContain('theme="warning"');
+    expect(directPaymentCostAlertSource).toContain("<JgBusinessRecordLink");
+    expect(directPaymentCostAlertSource).toContain(':new-tab="true"');
   });
 });

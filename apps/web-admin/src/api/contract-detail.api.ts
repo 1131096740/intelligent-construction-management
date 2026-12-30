@@ -1,7 +1,17 @@
-import type { ContractDetailReadModel, NotionBillDocument } from "@jiangkong/shared-domain";
+import type {
+  ContractDetailReadModel,
+  ContractSettlementMode,
+  CorrectableEffectiveContractTypeKey,
+  NotionBillDocument
+} from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
+import { CoreFlowApiError } from "./core-flow-http.helpers";
 import type { SimpleContractTypeKey } from "./simple-contract-workbench.api";
-import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
+import {
+  extractApiErrorCode,
+  extractApiErrorMessage,
+  extractResponseRequestId
+} from "./error-message";
 
 export interface SimpleContractParty {
   name: string;
@@ -50,6 +60,47 @@ export interface ContractDetailResponse extends ContractDetailReadModel {
   counterpartyScans?: SimpleContractFile[];
   richBody?: { pdfFileName: string | null; pdfDownloadUrl: string | null };
   canEditInSimpleWorkbench?: boolean;
+}
+
+export interface CorrectEffectiveContractTypePayload {
+  targetContractTypeKey: CorrectableEffectiveContractTypeKey;
+  reason: string;
+  confirmationPassword: string;
+}
+
+export interface CorrectEffectiveContractTypeResult {
+  contractId?: string;
+  contractVersionId?: string;
+  previousContractTypeKey?: CorrectableEffectiveContractTypeKey;
+  contractTypeKey?: CorrectableEffectiveContractTypeKey;
+  previousSettlementMode?: ContractSettlementMode;
+  settlementMode?: ContractSettlementMode;
+  correctedAt?: string;
+  [key: string]: unknown;
+}
+
+export async function correctEffectiveContractType(
+  contractVersionId: string,
+  payload: CorrectEffectiveContractTypePayload
+): Promise<CorrectEffectiveContractTypeResult> {
+  const path = `/contracts/${encodeURIComponent(contractVersionId)}/type-correction`;
+  const response = await apiFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const requestId = extractResponseRequestId(response.headers, body);
+    const message = extractApiErrorMessage(
+      body,
+      response.status,
+      "纠偏合同结算口径失败",
+      requestId
+    );
+    throw new CoreFlowApiError(message, response.status, extractApiErrorCode(body));
+  }
+  return response.json() as Promise<CorrectEffectiveContractTypeResult>;
 }
 
 export async function fetchSimpleContractFile(versionId: string, fileId: string, download: boolean) {

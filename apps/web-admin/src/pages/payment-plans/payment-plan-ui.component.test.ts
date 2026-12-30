@@ -874,6 +874,38 @@ describe("PaymentPlanCandidateDialog batch picker", () => {
     });
     unmount();
   });
+
+  it("matches legacy other + direct_payment candidates when searching by 直接付款合同", async () => {
+    const legacyDirectOur: PaymentPlanOurCompanyCandidate = {
+      ...ourCandidates[0],
+      contractId: "c-legacy-direct",
+      contractVersionId: "cv-legacy-direct",
+      code: "HT-LEG-DIRECT",
+      name: "技术服务协议",
+      contractTypeKey: "other",
+      settlementMode: "direct_payment",
+      payeeName: "智联技术服务部",
+      defaultSourceType: "contract_due",
+      allowedSourceTypes: ["contract_due"]
+    };
+
+    const { container, unmount } = mountComponent(PaymentPlanCandidateDialogClient, {
+      visible: true,
+      ourCompanyCandidates: [ourCandidates[0], legacyDirectOur],
+      affiliateCandidates: [],
+      hideAffiliateSection: true
+    });
+
+    const searchInput = walk(container).find((node) => node.tag === "t-input-stub");
+    expect(searchInput).toBeDefined();
+    (searchInput!.props["onUpdate:modelValue"] as (v: string) => void)("直接付款合同");
+    await nextTick();
+
+    const filteredText = textOf(container);
+    expect(filteredText).toContain("智联技术服务部");
+    expect(filteredText).not.toContain("甲钢材公司");
+    unmount();
+  });
 });
 
 describe("PaymentPlanMobileItemCards compact 3-layer mobile experience", () => {
