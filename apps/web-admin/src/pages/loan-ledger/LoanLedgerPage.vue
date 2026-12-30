@@ -287,12 +287,29 @@ const internalCompanyAdvanceColumns = [
   { colKey: "actions", title: "操作", width: 150 }
 ];
 
-const internalCombinedOutstandingYuan = computed(() =>
-  sumLoanLedgerYuan([
-    summary.value?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan,
-    summary.value?.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan
-  ])
-);
+const internalCombinedOutstandingYuan = computed<string | null>(() => {
+  if (!summary.value) return null;
+  return sumLoanLedgerYuan([
+    summary.value.companyInternalTransferLoanSummary.netOutstandingBalanceYuan,
+    summary.value.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan
+  ]);
+});
+
+function formatSummaryKpiAmount(value: string | null | undefined): string {
+  if (summaryLoading.value && !summary.value) return "读取中…";
+  if (summaryError.value && !summary.value) return "读取失败";
+  return formatLoanLedgerYuan(value, { fallback: "—" });
+}
+
+function formatSummaryKpiSubAmount(value: string | null | undefined): string {
+  if (!summary.value) return "—";
+  return formatLoanLedgerYuan(value, { fallback: "—" });
+}
+
+function formatSummaryKpiCount(value: number | null | undefined): string {
+  if (!summary.value || value === null || value === undefined) return "—";
+  return String(value);
+}
 
 const companyTransferHasResults = computed(
   () =>
@@ -816,16 +833,16 @@ onMounted(() => {
               </t-tag>
             </div>
             <strong class="loan-ledger__kpi-amount jg-money">
-              {{ summaryLoading && !summary ? "读取中…" : formatLoanLedgerYuan(summary?.receivableTotalYuan) }}
+              {{ formatSummaryKpiAmount(summary?.receivableTotalYuan) }}
             </strong>
             <div class="loan-ledger__kpi-breakdown">
               <div class="loan-ledger__kpi-sub-item">
-                <span>对外出借净待还（{{ summary?.outboundOutstandingBorrowerCount ?? 0 }} 位）</span>
-                <strong class="jg-money">{{ formatLoanLedgerYuan(summary?.outboundLoanNetRemainingYuan) }}</strong>
+                <span>对外出借净待还（{{ formatSummaryKpiCount(summary?.outboundOutstandingBorrowerCount) }} 位）</span>
+                <strong class="jg-money">{{ formatSummaryKpiSubAmount(summary?.outboundLoanNetRemainingYuan) }}</strong>
               </div>
               <div class="loan-ledger__kpi-sub-item">
-                <span>员工暂支未清余额（{{ summary?.employeeLoanOutstandingCount ?? 0 }} 户）</span>
-                <strong class="jg-money">{{ formatLoanLedgerYuan(summary?.employeeLoanBalanceYuan) }}</strong>
+                <span>员工暂支未清余额（{{ formatSummaryKpiCount(summary?.employeeLoanOutstandingCount) }} 户）</span>
+                <strong class="jg-money">{{ formatSummaryKpiSubAmount(summary?.employeeLoanBalanceYuan) }}</strong>
               </div>
             </div>
             <div
@@ -877,17 +894,17 @@ onMounted(() => {
               </t-tag>
             </div>
             <strong class="loan-ledger__kpi-amount jg-money">
-              {{ summaryLoading && !summary ? "读取中…" : formatLoanLedgerYuan(summary?.payableTotalYuan) }}
+              {{ formatSummaryKpiAmount(summary?.payableTotalYuan) }}
             </strong>
             <div class="loan-ledger__kpi-breakdown">
               <div class="loan-ledger__kpi-sub-item">
-                <span>外部垫资借入净待还（{{ summary?.inboundOutstandingContributorCount ?? 0 }} 位）</span>
-                <strong class="jg-money">{{ formatLoanLedgerYuan(summary?.inboundAdvanceNetRemainingYuan) }}</strong>
+                <span>外部垫资借入净待还（{{ formatSummaryKpiCount(summary?.inboundOutstandingContributorCount) }} 位）</span>
+                <strong class="jg-money">{{ formatSummaryKpiSubAmount(summary?.inboundAdvanceNetRemainingYuan) }}</strong>
               </div>
               <div class="loan-ledger__kpi-sub-item">
                 <span>在途归还占额 / 可抵扣申请</span>
                 <strong class="jg-money">
-                  {{ formatLoanLedgerYuan(summary?.inboundFormalReservedYuan) }} / {{ formatLoanLedgerYuan(summary?.inboundAvailableForOffsetYuan) }}
+                  {{ formatSummaryKpiSubAmount(summary?.inboundFormalReservedYuan) }} / {{ formatSummaryKpiSubAmount(summary?.inboundAvailableForOffsetYuan) }}
                 </strong>
               </div>
             </div>
@@ -929,27 +946,23 @@ onMounted(() => {
               </t-tag>
             </div>
             <strong class="loan-ledger__kpi-amount jg-money">
-              {{
-                summaryLoading && !summary
-                  ? "读取中…"
-                  : formatLoanLedgerYuan(internalCombinedOutstandingYuan)
-              }}
+              {{ formatSummaryKpiAmount(internalCombinedOutstandingYuan) }}
             </strong>
             <div class="loan-ledger__kpi-breakdown">
               <div class="loan-ledger__kpi-sub-item">
                 <span>
-                  内部互转未还（{{ summary?.companyInternalTransferLoanSummary.outstandingLoanCount ?? 0 }} 笔 · 在途 {{ formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.inTransitYuan) }}）
+                  内部互转未还（{{ formatSummaryKpiCount(summary?.companyInternalTransferLoanSummary.outstandingLoanCount) }} 笔 · 在途 {{ formatSummaryKpiSubAmount(summary?.companyInternalTransferLoanSummary.inTransitYuan) }}）
                 </span>
                 <strong class="jg-money">
-                  {{ formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan) }}
+                  {{ formatSummaryKpiSubAmount(summary?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan) }}
                 </strong>
               </div>
               <div class="loan-ledger__kpi-sub-item">
                 <span>
-                  内部公司垫资未还（{{ summary?.internalCompanyAdvanceSummary?.outstandingContributorCount ?? 0 }} 家）
+                  内部公司垫资未还（{{ formatSummaryKpiCount(summary?.internalCompanyAdvanceSummary?.outstandingContributorCount) }} 家）
                 </span>
                 <strong class="jg-money">
-                  {{ formatLoanLedgerYuan(summary?.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan) }}
+                  {{ formatSummaryKpiSubAmount(summary?.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan) }}
                 </strong>
               </div>
             </div>

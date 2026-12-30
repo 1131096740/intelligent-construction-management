@@ -853,6 +853,105 @@ export class FundAccountService {
       } else if (row.asOfDate < current.asOfDate) {
         throw new BadRequestException("核对日期不能早于原有效登记，请修改草稿后再重提");
       }
+      const authority = await fundBalanceCorrectionRoundMode(tx);
+      if (authority === "controlled") {
+        const nextVersion = Math.max(...versions.map(v => v.version)) + 1;
+        const newRegistrationId = randomUUID();
+        const coveredExecutionIds = row.coveredExecutionIds ?? [];
+        const balanceYuanStr = row.balanceYuan?.toFixed(4) ?? null;
+        const orderedSources = [...row.sources].sort((a, b) => a.lineNo - b.lineNo);
+        const normalizedSources = orderedSources.map(s => ({
+          amountYuan: s.amountYuan.toFixed(4),
+          sourceStatus: s.sourceStatus,
+          sourceName: s.sourceName,
+          projectStatus: s.projectStatus,
+          projectId: s.projectId,
+          previousSourceBatchId: s.previousSourceBatchId
+        }));
+        const idempotencyKey = `resubmit:${row.id}:${nextVersion}`;
+        const fingerprint = this.fingerprint({
+          scopeKey: account.scopeKey,
+          balanceYuan: balanceYuanStr,
+          sources: normalizedSources,
+          asOfDate: row.asOfDate,
+          evidenceReference: row.evidenceReference,
+          reconciliationNote: row.reconciliationNote,
+          reason: row.reason,
+          kind: "correction",
+          previousRegistrationId: current.id,
+          coveredExecutionIds
+        });
+        const sourceCount = normalizedSources.length;
+        const sourceDigest = createHash("sha256").update(normalizedSources.map((source, index) =>
+          fundBalanceWitnessFields([String(index + 1), source.amountYuan, source.sourceStatus, source.sourceName,
+            source.projectStatus, source.projectId, source.previousSourceBatchId])).join("|")).digest("hex");
+
+        const abandoned = await tx.fundAccountBalanceRegistration.updateMany({
+          where: { id: row.id, status: "draft" },
+          data: {
+            status: "abandoned",
+            approvalInstanceId: null,
+            closedByUserId: actorUserId,
+            closedAt: new Date(),
+            closeReason: `草稿已重新提交，生成新版更正登记（v${nextVersion}）`
+          }
+        });
+        if (abandoned.count !== 1) throw new ConflictException("该余额更正草稿状态已变化，请刷新后重试");
+
+        const verifyRecipientLocks = await this.authorizeCorrectionRound(tx, newRegistrationId, [
+          actorUserId, account.id, current.id, newRegistrationId, String(nextVersion),
+          idempotencyKey, fingerprint, balanceYuanStr, row.asOfDate, row.evidenceReference,
+          row.reconciliationNote, row.reason, coveredExecutionIds.join(","), String(sourceCount), sourceDigest
+        ]);
+        const requestAudit = {
+          previousRegistrationId: current.id,
+          previousBalanceYuan: current.balanceYuan?.toFixed(4) ?? null,
+          balanceYuan: balanceYuanStr,
+          coveredExecutionIds,
+          reason: row.reason,
+          evidenceReference: row.evidenceReference,
+          resubmittedFromRegistrationId: row.id,
+          roundCreationProtocol: 1,
+          sourceCount,
+          sourceDigest
+        };
+        await this.audit(tx, actorUserId, "fund_account.correction.request", newRegistrationId, requestAudit);
+
+        const created = await tx.fundAccountBalanceRegistration.create({
+          data: {
+            id: newRegistrationId,
+            balanceYuan: row.balanceYuan,
+            asOfDate: row.asOfDate,
+            evidenceReference: row.evidenceReference,
+            reconciliationNote: row.reconciliationNote,
+            reason: row.reason,
+            idempotencyKey,
+            coveredExecutionIds,
+            accountId: account.id,
+            version: nextVersion,
+            kind: "correction",
+            status: "pending_review",
+            previousRegistrationId: current.id,
+            payloadFingerprint: fingerprint,
+            createdByUserId: actorUserId
+          }
+        });
+        if (!created.approvalInstanceId) throw new Error("资金更正登记缺少同事务审批轮次");
+        await verifyRecipientLocks(created.approvalInstanceId);
+        const sources = await this.writeSources(tx, created.id, normalizedSources);
+        await this.audit(tx, actorUserId, "fund_account.correction.resubmit", created.id, {
+          previousRegistrationId: current.id,
+          resubmittedFromRegistrationId: row.id,
+          approvalInstanceId: created.approvalInstanceId,
+          balanceYuan: balanceYuanStr,
+          asOfDate: created.asOfDate,
+          reason: created.reason,
+          evidenceReference: created.evidenceReference
+        });
+        await this.balanceReviewNotifications?.queue(tx, created.id, created.approvalInstanceId, actorUserId, true);
+        return this.registrationView({ ...created, sources });
+      }
+
       const round = await tx.approvalInstance.create({
         data: {
           flowType: "fund_account_balance_correction",

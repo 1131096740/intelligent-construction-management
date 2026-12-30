@@ -1119,7 +1119,7 @@ export class FundAccountAdvanceService {
         where: {
           sourceKind: "advance_receipt",
           sourceId: existing.id,
-          status: { notIn: ["rejected", "withdrawn"] }
+          status: { notIn: ["rejected", "withdrawn", "abandoned", "draft"] }
         },
         select: { id: true }
       });
@@ -1146,40 +1146,82 @@ export class FundAccountAdvanceService {
                 existing.historicalRepaidYuan.toFixed(4)
               )
             );
-      if (
-        contributorKey &&
-        existingEffectivePrincipal.gt(0) &&
-        typeof tx.loanBilateralOffsetRecord?.findMany === "function"
-      ) {
-        const activeBilateralOffsets = await tx.loanBilateralOffsetRecord.findMany({
-          where: {
-            counterpartyKey: contributorKey,
-            status: { in: ["confirmed", "pending_review"] },
-            reversedAt: null
-          },
-          select: { id: true, status: true, amountYuan: true }
-        });
-        if (activeBilateralOffsets.length > 0) {
-          const activeBilateralTotal = activeBilateralOffsets.reduce(
+      if (contributorKey && existingEffectivePrincipal.gt(0)) {
+        const activeBilateralOffsets =
+          typeof tx.loanBilateralOffsetRecord?.findMany === "function"
+            ? await tx.loanBilateralOffsetRecord.findMany({
+                where: {
+                  counterpartyKey: contributorKey,
+                  status: { in: ["confirmed", "pending_review"] },
+                  reversedAt: null
+                },
+                select: { id: true, status: true, amountYuan: true }
+              })
+            : [];
+        const activeBilateralTotal = activeBilateralOffsets.reduce(
+          (sum, row) => sum.plus(row.amountYuan.toFixed(4)),
+          new RegisteredBalanceDecimal(0)
+        );
+        const backfillClient = tx as unknown as {
+          principalRepaymentBackfillRecord?: {
+            findMany?: (args: Record<string, unknown>) => Promise<
+              Array<{ id: string; status?: string; reversedAt?: Date | null; amountYuan: Prisma.Decimal }>
+            >;
+          };
+        };
+        const confirmedBackfills =
+          typeof backfillClient.principalRepaymentBackfillRecord?.findMany === "function"
+            ? await backfillClient.principalRepaymentBackfillRecord.findMany({
+                where: {
+                  contributorKey,
+                  status: "confirmed",
+                  reversedAt: null
+                },
+                select: { id: true, status: true, reversedAt: true, amountYuan: true }
+              })
+            : [];
+        const confirmedBackfillTotal = confirmedBackfills
+          .filter((row) => (row.status === undefined || row.status === "confirmed") && !row.reversedAt)
+          .reduce(
             (sum, row) => sum.plus(row.amountYuan.toFixed(4)),
             new RegisteredBalanceDecimal(0)
           );
-          if (activeBilateralTotal.gt(0)) {
-            const snapshot = await loadSingleInboundRollingSnapshotWithBilateralOffsets(
-              tx,
-              contributorKey
+
+        if (activeBilateralTotal.gt(0) || confirmedBackfillTotal.gt(0)) {
+          const snapshot = await loadSingleInboundRollingSnapshotWithBilateralOffsets(
+            tx,
+            contributorKey
+          );
+          const remainingPrincipalAfter = new RegisteredBalanceDecimal(
+            snapshot.ledger.summary.totalPrincipalYuan
+          ).minus(existingEffectivePrincipal);
+          const formalOccupied = new RegisteredBalanceDecimal(
+            snapshot.ledger.summary.totalFormalOccupiedYuan
+          );
+          // totalBackfillRepaidYuan in snapshot.ledger.summary already combines confirmed backfills + confirmed bilateral offsets.
+          const confirmedBackfillAndBilateral = new RegisteredBalanceDecimal(
+            snapshot.ledger.summary.totalBackfillRepaidYuan
+          );
+          const pendingBilateral = new RegisteredBalanceDecimal(
+            snapshot.bilateralSummary.totalPendingYuan
+          );
+          const requiredCoverageWithBilateral = formalOccupied
+            .plus(confirmedBackfillAndBilateral)
+            .plus(pendingBilateral);
+
+          if (activeBilateralTotal.gt(0) && remainingPrincipalAfter.lt(requiredCoverageWithBilateral)) {
+            throw rejectedFundAdvanceWithoutWrite(
+              "该出资方存在已确认或待复核的同人双向显式互抵记录，冲销本笔垫资后剩余有效借入本金将不足以覆盖既有归还占用、补录已还与双向互抵金额合计，请先冲销或退回对应记录后再操作"
             );
-            const remainingPrincipalAfter = new RegisteredBalanceDecimal(
-              snapshot.ledger.summary.totalPrincipalYuan
-            ).minus(existingEffectivePrincipal);
-            const requiredCoverage = new RegisteredBalanceDecimal(
-              snapshot.ledger.summary.totalFormalOccupiedYuan
-            ).plus(activeBilateralTotal);
-            if (remainingPrincipalAfter.lt(requiredCoverage)) {
-              throw rejectedFundAdvanceWithoutWrite(
-                "该出资方存在已确认或待复核的同人双向显式互抵记录，冲销本笔垫资后剩余有效借入本金将不足以覆盖既有归还占用与双向互抵金额，请先冲销或退回对应双向互抵记录后再操作"
-              );
-            }
+          }
+          if (
+            confirmedBackfillTotal.gt(0) &&
+            formalOccupied.gt(0) &&
+            remainingPrincipalAfter.lt(formalOccupied.plus(confirmedBackfillTotal))
+          ) {
+            throw rejectedFundAdvanceWithoutWrite(
+              "该出资方存在已确认本金归还补录与正式归还申请占用，冲销本笔垫资后剩余有效借入本金将不足以覆盖既有归还合计，请先处理对应归还记录后再操作"
+            );
           }
         }
       }
@@ -1789,7 +1831,7 @@ export class FundAccountAdvanceService {
       where: {
         sourceKind: "advance_receipt",
         sourceId: { in: [...receiptIds] },
-        status: { notIn: ["rejected", "withdrawn"] }
+        status: { notIn: ["rejected", "withdrawn", "abandoned", "draft"] }
       },
       select: { sourceId: true }
     });

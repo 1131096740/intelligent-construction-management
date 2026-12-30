@@ -1139,6 +1139,7 @@ async function submitReversePayment() {
           { label: '累计借入本金', value: formatLedgerMoney(contributor.totalPrincipalYuan) },
           { label: '正式申请已还', value: formatLedgerMoney(contributor.totalFormalPaidYuan) },
           { label: '补录已归还', value: formatLedgerMoney(contributor.totalBackfillRepaidYuan) },
+          { label: '双向互抵', value: formatLedgerMoney(contributor.totalBilateralOffsetYuan ?? '0.0000') },
           { label: '超还/待核对差额', value: formatLedgerMoney(contributor.excessRepaidYuan) },
           { label: '当前净待还本金', value: formatLedgerMoney(contributor.netRemainingPrincipalYuan) }
         ]"

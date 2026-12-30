@@ -1654,20 +1654,54 @@ export class ContractLegacyDebtOffsetService {
             })
           : null;
       if (fact && fact.status === "confirmed" && !fact.voidedAt) {
-        const affiliateSettlements =
-          typeof txOptional.projectAffiliateSettlementFact?.findMany ===
-          "function"
-            ? await txOptional.projectAffiliateSettlementFact.findMany({
+        const [affiliateSettlements, outsideSignedSettlements] = await Promise.all([
+          typeof txOptional.projectAffiliateSettlementFact?.findMany === "function"
+            ? txOptional.projectAffiliateSettlementFact.findMany({
                 where: {
                   contractLedgerId: fact.ledgerId,
                   status: "confirmed"
                 },
-                select: { amountCents: true, effectDirection: true }
+                select: { amountCents: true, effectDirection: true, periodLabel: true }
               })
-            : [];
+            : Promise.resolve([]),
+          typeof txOptional.signedContractSettlement?.findMany === "function"
+            ? txOptional.signedContractSettlement.findMany({
+                where: {
+                  contractKind: "outside_fact",
+                  contractId: fact.ledgerId,
+                  state: "confirmed"
+                },
+                select: { id: true, number: true, amountYuan: true }
+              })
+            : Promise.resolve([])
+        ]);
+
+        const normalizePeriodKey = (value: string | null | undefined): string | null => {
+          if (typeof value !== "string") return null;
+          const normalized = value.normalize("NFKC").replace(/\s+/gu, "").toUpperCase();
+          return normalized.length > 0 ? normalized : null;
+        };
+        const legacyNetByPeriod = new Map<string, bigint>();
         for (const s of affiliateSettlements) {
-          confirmedSettledCents +=
-            s.effectDirection === "decrease" ? -s.amountCents : s.amountCents;
+          const delta = s.effectDirection === "decrease" ? -s.amountCents : s.amountCents;
+          confirmedSettledCents += delta;
+          const key = normalizePeriodKey((s as { periodLabel?: string | null }).periodLabel);
+          if (key) {
+            legacyNetByPeriod.set(key, (legacyNetByPeriod.get(key) ?? 0n) + delta);
+          }
+        }
+        const seenLegacyPeriods = new Set<string>();
+        for (const [key, net] of legacyNetByPeriod.entries()) {
+          if (net !== 0n) seenLegacyPeriods.add(key);
+        }
+        const seenSignedIds = new Set<string>();
+        for (const ss of outsideSignedSettlements) {
+          const rowId = (ss as { id?: string }).id;
+          if (rowId && seenSignedIds.has(rowId)) continue;
+          if (rowId) seenSignedIds.add(rowId);
+          const numberKey = normalizePeriodKey(ss.number);
+          if (numberKey && seenLegacyPeriods.has(numberKey)) continue;
+          confirmedSettledCents += signedDecimalYuanToCents(ss.amountYuan);
         }
       }
     }

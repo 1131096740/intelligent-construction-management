@@ -726,13 +726,38 @@ export class OutboundLoanWriteOffService {
             where: { id },
             include: WRITE_OFF_DETAIL_INCLUDE
           });
+          if (
+            row.outboundLoanId !== header.outboundLoanId ||
+            row.outboundLoanDisbursementId !== header.outboundLoanDisbursementId ||
+            row.counterpartyKey !== header.counterpartyKey
+          ) {
+            throw new ConflictException("坏账核销单据来源已发生变化，请刷新页面后重试");
+          }
           if (row.status !== "approval_pending") {
             throw new ConflictException("当前坏账核销审批轮已结束，请刷新核对");
           }
 
+          if (row.approvalInstanceId && typeof tx.$queryRaw === "function") {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."ApprovalInstance" WHERE id = ${row.approvalInstanceId} FOR UPDATE`
+            );
+          }
           const round = await tx.approvalInstance.findUniqueOrThrow({
             where: { id: row.approvalInstanceId }
           });
+          if (
+            input.expectedApprovalInstanceId !== undefined &&
+            input.expectedApprovalInstanceId !== round.id
+          ) {
+            throw new ConflictException("当前坏账核销审批轮次已变化，请刷新页面后重试");
+          }
+          if (
+            input.expectedApprovalUpdatedAt !== undefined &&
+            round.updatedAt instanceof Date &&
+            round.updatedAt.toISOString() !== input.expectedApprovalUpdatedAt
+          ) {
+            throw new ConflictException("当前坏账核销审批进度已变化，请刷新页面后重试");
+          }
           if (
             !["in_progress", "approval_pending"].includes(round.status) ||
             round.businessId !== row.id ||
@@ -1027,19 +1052,20 @@ export class OutboundLoanWriteOffService {
               counterpartyKey: true,
               outboundLoanId: true,
               originKind: true,
-              outboundLoanDisbursementId: true
+              outboundLoanDisbursementId: true,
+              updatedAt: true
             }
           });
           if (!header) throw new NotFoundException("坏账核销单据不存在");
 
-          const targetLoanId =
+          const preTargetLoanId =
             input.outboundLoanId !== undefined
               ? requiredTrimmedText(input.outboundLoanId, "请选择原对外出借单据")
               : header.outboundLoanId;
-          const targetOriginKind: OutboundLoanOriginKind =
+          const preTargetOriginKind: OutboundLoanOriginKind =
             input.originKind ?? (header.originKind as OutboundLoanOriginKind);
-          const targetDisbId =
-            targetOriginKind === "approved_disbursement"
+          const preTargetDisbId =
+            preTargetOriginKind === "approved_disbursement"
               ? requiredTrimmedText(
                   input.outboundLoanDisbursementId !== undefined
                     ? input.outboundLoanDisbursementId
@@ -1048,7 +1074,7 @@ export class OutboundLoanWriteOffService {
                 )
               : null;
           if (
-            targetOriginKind === "backfill_loan" &&
+            preTargetOriginKind === "backfill_loan" &&
             input.outboundLoanDisbursementId !== undefined &&
             optionalTrimmedText(input.outboundLoanDisbursementId)
           ) {
@@ -1056,7 +1082,7 @@ export class OutboundLoanWriteOffService {
           }
 
           const targetLoanHeader = await tx.outboundLoan.findUnique({
-            where: { id: targetLoanId },
+            where: { id: preTargetLoanId },
             select: { id: true, entryMode: true, counterpartyKey: true }
           });
           if (!targetLoanHeader) throw new NotFoundException("原对外出借单据不存在");
@@ -1065,14 +1091,14 @@ export class OutboundLoanWriteOffService {
             header.counterpartyKey,
             targetLoanHeader.counterpartyKey
           ]);
-          const loanIdsToLock = [...new Set([header.outboundLoanId, targetLoanId])].sort();
+          const loanIdsToLock = [...new Set([header.outboundLoanId, preTargetLoanId])].sort();
           for (const lid of loanIdsToLock) {
             await tx.$queryRaw(
               Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${lid} FOR UPDATE`
             );
           }
           const disbIdsToLock = [
-            ...new Set([header.outboundLoanDisbursementId, targetDisbId].filter((v): v is string => Boolean(v)))
+            ...new Set([header.outboundLoanDisbursementId, preTargetDisbId].filter((v): v is string => Boolean(v)))
           ].sort();
           for (const did of disbIdsToLock) {
             await tx.$queryRaw(
@@ -1087,12 +1113,40 @@ export class OutboundLoanWriteOffService {
             where: { id },
             include: WRITE_OFF_DETAIL_INCLUDE
           });
+          if (
+            row.outboundLoanId !== header.outboundLoanId ||
+            row.originKind !== header.originKind ||
+            row.outboundLoanDisbursementId !== header.outboundLoanDisbursementId ||
+            row.counterpartyKey !== header.counterpartyKey ||
+            (row.updatedAt instanceof Date &&
+              header.updatedAt instanceof Date &&
+              row.updatedAt.getTime() !== header.updatedAt.getTime())
+          ) {
+            throw new ConflictException("坏账核销草稿已被并发修改，请刷新页面后重试");
+          }
+          if (
+            input.expectedUpdatedAt !== undefined &&
+            row.updatedAt instanceof Date &&
+            row.updatedAt.toISOString() !== input.expectedUpdatedAt
+          ) {
+            throw new ConflictException("坏账核销草稿版本已变化，请刷新页面后重试");
+          }
           if (row.requestedByUserId !== actorId) {
             throw new ForbiddenException("仅原发起人可编辑坏账核销草稿");
           }
           if (row.status !== "draft") {
             throw new ConflictException("仅草稿状态的坏账核销申请支持编辑");
           }
+          const targetLoanId =
+            input.outboundLoanId !== undefined ? preTargetLoanId : row.outboundLoanId;
+          const targetOriginKind: OutboundLoanOriginKind =
+            input.originKind ?? (row.originKind as OutboundLoanOriginKind);
+          const targetDisbId =
+            targetOriginKind === "approved_disbursement"
+              ? (input.outboundLoanDisbursementId !== undefined
+                  ? preTargetDisbId
+                  : row.outboundLoanDisbursementId)
+              : null;
 
           const amountYuan =
             input.amountYuan !== undefined
@@ -1242,19 +1296,20 @@ export class OutboundLoanWriteOffService {
               counterpartyKey: true,
               outboundLoanId: true,
               originKind: true,
-              outboundLoanDisbursementId: true
+              outboundLoanDisbursementId: true,
+              updatedAt: true
             }
           });
           if (!header) throw new NotFoundException("坏账核销单据不存在");
 
-          const targetLoanId =
+          const preTargetLoanId =
             input.outboundLoanId !== undefined
               ? requiredTrimmedText(input.outboundLoanId, "请选择原对外出借单据")
               : header.outboundLoanId;
-          const targetOriginKind: OutboundLoanOriginKind =
+          const preTargetOriginKind: OutboundLoanOriginKind =
             input.originKind ?? (header.originKind as OutboundLoanOriginKind);
-          const targetDisbId =
-            targetOriginKind === "approved_disbursement"
+          const preTargetDisbId =
+            preTargetOriginKind === "approved_disbursement"
               ? requiredTrimmedText(
                   input.outboundLoanDisbursementId !== undefined
                     ? input.outboundLoanDisbursementId
@@ -1263,7 +1318,7 @@ export class OutboundLoanWriteOffService {
                 )
               : null;
           if (
-            targetOriginKind === "backfill_loan" &&
+            preTargetOriginKind === "backfill_loan" &&
             input.outboundLoanDisbursementId !== undefined &&
             optionalTrimmedText(input.outboundLoanDisbursementId)
           ) {
@@ -1271,7 +1326,7 @@ export class OutboundLoanWriteOffService {
           }
 
           const targetLoanHeader = await tx.outboundLoan.findUnique({
-            where: { id: targetLoanId },
+            where: { id: preTargetLoanId },
             select: { id: true, entryMode: true, counterpartyKey: true }
           });
           if (!targetLoanHeader) throw new NotFoundException("原对外出借单据不存在");
@@ -1280,14 +1335,14 @@ export class OutboundLoanWriteOffService {
             header.counterpartyKey,
             targetLoanHeader.counterpartyKey
           ]);
-          const loanIdsToLock = [...new Set([header.outboundLoanId, targetLoanId])].sort();
+          const loanIdsToLock = [...new Set([header.outboundLoanId, preTargetLoanId])].sort();
           for (const lid of loanIdsToLock) {
             await tx.$queryRaw(
               Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${lid} FOR UPDATE`
             );
           }
           const disbIdsToLock = [
-            ...new Set([header.outboundLoanDisbursementId, targetDisbId].filter((v): v is string => Boolean(v)))
+            ...new Set([header.outboundLoanDisbursementId, preTargetDisbId].filter((v): v is string => Boolean(v)))
           ].sort();
           for (const did of disbIdsToLock) {
             await tx.$queryRaw(
@@ -1302,12 +1357,40 @@ export class OutboundLoanWriteOffService {
             where: { id },
             include: WRITE_OFF_DETAIL_INCLUDE
           });
+          if (
+            row.outboundLoanId !== header.outboundLoanId ||
+            row.originKind !== header.originKind ||
+            row.outboundLoanDisbursementId !== header.outboundLoanDisbursementId ||
+            row.counterpartyKey !== header.counterpartyKey ||
+            (row.updatedAt instanceof Date &&
+              header.updatedAt instanceof Date &&
+              row.updatedAt.getTime() !== header.updatedAt.getTime())
+          ) {
+            throw new ConflictException("坏账核销草稿已被并发修改，请刷新页面后重试");
+          }
+          if (
+            input.expectedUpdatedAt !== undefined &&
+            row.updatedAt instanceof Date &&
+            row.updatedAt.toISOString() !== input.expectedUpdatedAt
+          ) {
+            throw new ConflictException("坏账核销草稿版本已变化，请刷新页面后重试");
+          }
           if (row.requestedByUserId !== actorId) {
             throw new ForbiddenException("仅原发起人可重新提交坏账核销草稿");
           }
           if (row.status !== "draft") {
             throw new ConflictException("仅草稿状态的坏账核销申请支持重新提交审批");
           }
+          const targetLoanId =
+            input.outboundLoanId !== undefined ? preTargetLoanId : row.outboundLoanId;
+          const targetOriginKind: OutboundLoanOriginKind =
+            input.originKind ?? (row.originKind as OutboundLoanOriginKind);
+          const targetDisbId =
+            targetOriginKind === "approved_disbursement"
+              ? (input.outboundLoanDisbursementId !== undefined
+                  ? preTargetDisbId
+                  : row.outboundLoanDisbursementId)
+              : null;
 
           const amountYuan =
             input.amountYuan !== undefined
@@ -1521,7 +1604,8 @@ export class OutboundLoanWriteOffService {
               id: true,
               counterpartyKey: true,
               outboundLoanId: true,
-              outboundLoanDisbursementId: true
+              outboundLoanDisbursementId: true,
+              updatedAt: true
             }
           });
           if (!header) throw new NotFoundException("坏账核销单据不存在");
@@ -1543,6 +1627,23 @@ export class OutboundLoanWriteOffService {
             where: { id },
             include: WRITE_OFF_DETAIL_INCLUDE
           });
+          if (
+            row.outboundLoanId !== header.outboundLoanId ||
+            row.outboundLoanDisbursementId !== header.outboundLoanDisbursementId ||
+            row.counterpartyKey !== header.counterpartyKey ||
+            (row.updatedAt instanceof Date &&
+              header.updatedAt instanceof Date &&
+              row.updatedAt.getTime() !== header.updatedAt.getTime())
+          ) {
+            throw new ConflictException("坏账核销草稿已被并发修改，请刷新页面后重试");
+          }
+          if (
+            input.expectedUpdatedAt !== undefined &&
+            row.updatedAt instanceof Date &&
+            row.updatedAt.toISOString() !== input.expectedUpdatedAt
+          ) {
+            throw new ConflictException("坏账核销草稿版本已变化，请刷新页面后重试");
+          }
           if (row.requestedByUserId !== actorId) {
             throw new ForbiddenException("仅原发起人可放弃坏账核销草稿");
           }

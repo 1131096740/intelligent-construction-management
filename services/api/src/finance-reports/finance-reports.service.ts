@@ -1465,7 +1465,7 @@ export class FinanceReportsService {
 
         let settledCents = 0n;
         let payableCents = 0n;
-        const seenSettlementCodes = new Set<string>();
+        const seenLegacySettlementKeys = new Set<string>();
         if (takeover) {
           const histSettled = takeover.historicalSettledCents > 0n ? takeover.historicalSettledCents : 0n;
           const histRetentionUnreleased = maxZero(
@@ -1487,13 +1487,19 @@ export class FinanceReportsService {
                 : s.amountCents
               : (s.payableAmountCents ?? s.amountCents);
           payableCents += rowPayableCents;
-          seenSettlementCodes.add(s.code);
+          const codeKey = s.code?.trim() ? normalizeSettlementPeriod(s.code.trim()) : null;
+          const periodKey = s.periodLabel?.trim()
+            ? normalizeSettlementPeriod(s.periodLabel.trim())
+            : null;
+          if (codeKey) seenLegacySettlementKeys.add(codeKey);
+          if (periodKey) seenLegacySettlementKeys.add(periodKey);
         }
+        const seenSignedSettlementIds = new Set<string>();
         for (const ss of contractSignedSettlements) {
-          const code =
-            ss.number?.trim() || `YSJS-${ss.confirmationNo?.toString() ?? ss.id.slice(0, 6)}`;
-          if (seenSettlementCodes.has(code)) continue;
-          seenSettlementCodes.add(code);
+          if (seenSignedSettlementIds.has(ss.id)) continue;
+          seenSignedSettlementIds.add(ss.id);
+          const numberKey = ss.number?.trim() ? normalizeSettlementPeriod(ss.number.trim()) : null;
+          if (numberKey && seenLegacySettlementKeys.has(numberKey)) continue;
           const signedCents = decimalOrStringToCents(ss.amountYuan);
           const signedPayableCents =
             ss.payableAmountYuan !== null && ss.payableAmountYuan !== undefined
@@ -3442,12 +3448,6 @@ export class FinanceReportsService {
           (repaidByOriginalFundMovementId.get(t.originalFundMovementRelationshipId) ?? 0n) + repaid
         );
       }
-
-      // Third-party on-behalf repayment: sourceCompany paid destinationCompany on behalf of repaymentDebtorCompany
-      if (t.repaymentDebtorCompanyId && t.repaymentDebtorCompanyId !== t.sourceCompanyId) {
-        const edge = ensureEdge(t.repaymentDebtorCompanyId, t.sourceCompanyId);
-        if (edge) edge.transferLoanCents += repaid;
-      }
     }
 
     // Pass 1B: Apply confirmed CompanyTransferOriginalDebtCorrection (aligned with company-transfer-legacy.ts)
@@ -3466,15 +3466,27 @@ export class FinanceReportsService {
       applyOriginalSourceRepaidDelta(corr.targetOriginalSource, receivedForOutgoing);
     }
 
-    // Pass 2: CompanyTransfer loans (source lends to destination => destination owes source)
+    // Pass 2: CompanyTransfer loans & third-party on-behalf repayments
+    // - loan: source lends to destination => destination owes source
+    // - third-party repayment (repaymentDebtorCompanyId !== sourceCompanyId):
+    //   sourceCompany paid destinationCompany on behalf of repaymentDebtorCompany => repaymentDebtorCompany owes sourceCompany
+    //   Both subtract subsequent repayments referencing originalTransferId = t.id.
     for (const t of raw.transfers) {
-      if (t.kind !== "loan") continue;
+      const isLoan = t.kind === "loan";
+      const isThirdPartyRepayment =
+        t.kind === "repayment" &&
+        Boolean(t.repaymentDebtorCompanyId) &&
+        t.repaymentDebtorCompanyId !== t.sourceCompanyId;
+      if (!isLoan && !isThirdPartyRepayment) continue;
       const received = confirmedTransferNetReceived(t.id);
       if (received <= 0n) continue;
       const repaid = repaidByOriginalTransferId.get(t.id) ?? 0n;
       const remaining = maxZero(received - repaid);
       if (remaining <= 0n) continue;
-      const edge = ensureEdge(t.destinationCompanyId, t.sourceCompanyId);
+      const debtorCompanyId = isThirdPartyRepayment
+        ? t.repaymentDebtorCompanyId!
+        : t.destinationCompanyId;
+      const edge = ensureEdge(debtorCompanyId, t.sourceCompanyId);
       if (edge) edge.transferLoanCents += remaining;
     }
 
@@ -3775,12 +3787,15 @@ export class FinanceReportsService {
           : null);
       if (!creditorCompanyId) continue;
       const debtorCompanyId = bf.companyEntityId ?? bf.account?.companyEntityId ?? null;
+      // public_cash / external_channel 本金归还补录（debtorCompanyId=null）归还的是公共现金/外部渠道本金，
+      // 严禁跳过债务方过滤错冲其他我方公司间垫资债
+      if (!debtorCompanyId || debtorCompanyId === creditorCompanyId) continue;
       let toAllocate = decimalOrStringToCents(bf.amountYuan);
       if (toAllocate <= 0n) continue;
       for (const origin of companyAdvanceOrigins) {
         if (toAllocate <= 0n) break;
         if (origin.creditorCompanyId !== creditorCompanyId) continue;
-        if (debtorCompanyId && origin.debtorCompanyId !== debtorCompanyId) continue;
+        if (origin.debtorCompanyId !== debtorCompanyId) continue;
         if (origin.remainingCents <= 0n) continue;
         const applied = origin.remainingCents >= toAllocate ? toAllocate : origin.remainingCents;
         origin.remainingCents -= applied;

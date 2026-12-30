@@ -82,6 +82,16 @@ export class ActOutboundLoanWriteOffDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  expectedApprovalInstanceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedApprovalUpdatedAt?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(1000)
   reason?: string;
 
@@ -98,6 +108,11 @@ export class ActOutboundLoanWriteOffDto {
 }
 
 export class UpdateOutboundLoanWriteOffDraftDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedUpdatedAt?: string;
+
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -139,6 +154,11 @@ export class UpdateOutboundLoanWriteOffDraftDto {
 export class ResubmitOutboundLoanWriteOffDto extends UpdateOutboundLoanWriteOffDraftDto {}
 
 export class AbandonOutboundLoanWriteOffDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedUpdatedAt?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(1000)

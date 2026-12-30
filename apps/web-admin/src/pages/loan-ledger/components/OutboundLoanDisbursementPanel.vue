@@ -137,8 +137,12 @@ const remainingAfterDisburseYuan = computed<string | null>(() => {
   return formatTenThousandthsToDecimal(totalUnits - enteredUnits);
 });
 
-watch(remainingAfterDisburseYuan, (val) => {
-  if (val === null) {
+const canVoidRemainingAfterPayment = computed<boolean>(
+  () => Boolean(props.loan.canVoidRemaining) && remainingAfterDisburseYuan.value !== null
+);
+
+watch(canVoidRemainingAfterPayment, (allowed) => {
+  if (!allowed) {
     form.voidRemainingAfterPayment = false;
     form.voidRemainingReason = "";
   }
@@ -437,7 +441,7 @@ async function submitDisbursement() {
     return;
   }
   const shouldVoidRemaining =
-    form.voidRemainingAfterPayment && remainingAfterDisburseYuan.value !== null;
+    form.voidRemainingAfterPayment && canVoidRemainingAfterPayment.value;
   const trimmedVoidReason = form.voidRemainingReason.trim();
   if (shouldVoidRemaining && (trimmedVoidReason.length < 2 || trimmedVoidReason.length > 500)) {
     errorMessage.value = "勾选作废剩余未放款额度时，请填写作废原因（2-500字）";
@@ -682,15 +686,15 @@ async function submitDisbursement() {
       />
 
       <JgVoidRemainingAfterPayField
-        v-if="remainingAfterDisburseYuan !== null"
+        v-if="canVoidRemainingAfterPayment"
         v-model:checked="form.voidRemainingAfterPayment"
         v-model:reason="form.voidRemainingReason"
-        :remaining-after-pay-yuan-text="remainingAfterDisburseYuan"
+        :remaining-after-pay-yuan-text="remainingAfterDisburseYuan!"
         :disabled="submitting"
       />
 
       <div
-        v-if="isDirectorProxy || (form.voidRemainingAfterPayment && remainingAfterDisburseYuan !== null)"
+        v-if="isDirectorProxy || (form.voidRemainingAfterPayment && canVoidRemainingAfterPayment)"
         class="outbound-loan-disbursement__field"
       >
         <label class="outbound-loan-disbursement__label">本人当前登录密码二次确认（{{ form.voidRemainingAfterPayment ? "作废剩余额度必填" : "财务主管代办必填" }}，绝不缓存在本地）</label>

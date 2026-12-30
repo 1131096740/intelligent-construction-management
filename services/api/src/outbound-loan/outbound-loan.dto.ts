@@ -319,6 +319,16 @@ export class ActOutboundLoanDto {
   expectedRevision!: number;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  expectedApprovalInstanceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedApprovalUpdatedAt?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)

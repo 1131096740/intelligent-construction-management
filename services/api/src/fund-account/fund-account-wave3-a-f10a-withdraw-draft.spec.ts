@@ -132,6 +132,9 @@ function createClassAHarness(options?: { status?: string; createdByUserId?: stri
         const r = rounds.get(id);
         return r ? [r] : [];
       }
+      if (text.includes("jg_fund_balance_correction_witness_key")) {
+        return [{ mode: "legacy" }];
+      }
       if (text.includes('FROM "FundAccountBalanceRegistration"')) {
         return [{ id: REG_CORR_ID }];
       }
