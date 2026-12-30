@@ -845,4 +845,249 @@ describe("project-operating-read contract takeover drilldown seam", () => {
       ]
     });
   });
+
+  it("aggregates confirmed ContractWorkCompletion across v1 and v2 versions of a changed direct-payment contract in directPaymentUnconfirmedCostSummary", async () => {
+    const findManyWorkCompletions = jest.fn().mockImplementation(
+      async (args: { where?: { contractVersionId?: { in?: string[] }; status?: string } }) => {
+        const ids = args?.where?.contractVersionId?.in ?? [];
+        const allRows = [
+          { contractVersionId: "v-chg-v1", amountYuan: "2000.0000" },
+          { contractVersionId: "v-chg-v2", amountYuan: "1000.0000" },
+          { contractVersionId: "v-full-v1", amountYuan: "4000.0000" }
+        ];
+        return allRows.filter((row) => ids.includes(row.contractVersionId));
+      }
+    );
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "project-mv",
+          code: "XM-MV",
+          name: "直付跨版本汇总测试项目",
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "co-1",
+          generalContractorCompanyEntityVersionId: "co-ver-1",
+          constructionEnterpriseLockedAt: new Date("2026-08-01T00:00:00.000Z"),
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectUpstreamFundFact: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-chg-partial",
+            code: "HT-MV-01",
+            name: "变更升版直付部分已确认合同",
+            counterparty: "甲服务商",
+            source: "system",
+            contractTypeKey: "general_direct_payment"
+          },
+          {
+            id: "c-chg-full",
+            code: "HT-MV-02",
+            name: "变更升版直付v1全额已确认合同",
+            counterparty: "乙服务商",
+            source: "system",
+            contractTypeKey: "general_direct_payment"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          // Ordered versionNo desc (v2 before v1) just like the real query
+          {
+            id: "v-chg-v2",
+            contractId: "c-chg-partial",
+            versionNo: 2,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 1_000_000n,
+            amountYuan: "10000.0000",
+            draftData: null
+          },
+          {
+            id: "v-chg-v1",
+            contractId: "c-chg-partial",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 600_000n,
+            amountYuan: "6000.0000",
+            draftData: null
+          },
+          {
+            id: "v-full-v2",
+            contractId: "c-chg-full",
+            versionNo: 2,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 600_000n,
+            amountYuan: "6000.0000",
+            draftData: null
+          },
+          {
+            id: "v-full-v1",
+            contractId: "c-chg-full",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "direct_payment",
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 400_000n,
+            amountYuan: "4000.0000",
+            draftData: null
+          }
+        ])
+      },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { count: jest.fn().mockResolvedValue(0) },
+      paymentRequest: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-mv-1",
+            contractId: "c-chg-partial",
+            affiliateContractLedgerId: null,
+            status: "paid",
+            requestedAmountCents: 500_000n,
+            approvedAmountCents: 500_000n,
+            paidAmountCents: 500_000n,
+            remainingWithdrawnCents: null,
+            remainingVoidedAt: null
+          },
+          {
+            id: "pr-mv-2",
+            contractId: "c-chg-full",
+            affiliateContractLedgerId: null,
+            status: "paid",
+            requestedAmountCents: 400_000n,
+            approvedAmountCents: 400_000n,
+            paidAmountCents: 400_000n,
+            remainingWithdrawnCents: null,
+            remainingVoidedAt: null
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pe-mv-1", paymentRequestId: "pr-mv-1", amountCents: 500_000n },
+          { id: "pe-mv-2", paymentRequestId: "pr-mv-2", amountCents: 400_000n }
+        ])
+      },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      contractWorkCompletion: { findMany: findManyWorkCompletions },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const operatingProjection = {
+      readProjectCompatibilitySnapshot: jest.fn(
+        async (
+          _actor: string,
+          _filter: unknown,
+          reader: (
+            client: unknown,
+            ids: string[],
+            ctx: { moneyComplete: boolean; cutoffAt: Date; readAt: Date }
+          ) => Promise<unknown>
+        ) => {
+          const additional = await reader(tx, ["project-mv"], {
+            moneyComplete: true,
+            cutoffAt: new Date("2026-09-01T00:00:00.000Z"),
+            readAt: new Date("2026-09-01T00:00:00.000Z")
+          });
+          return {
+            projection: {
+              asOf: "2026-09-01T00:00:00.000Z",
+              integrity: { statusLabel: "完整", moneyComplete: true, notices: [] },
+              commitments: { contractCommitmentCents: "0" },
+              distribution: { cashCeilingCents: "0" },
+              actualFunds: {
+                confirmedProjectInflowsCents: "0",
+                confirmedProjectOutflowsCents: "0",
+                constructionEnterprisePaidCents: "0",
+                projectExternalPaidCents: "0"
+              },
+              operating: {
+                confirmedIncomeCents: "0",
+                confirmedIncomeYuan: "0.0000",
+                nonOperatingIncomeCents: "0",
+                nonOperatingIncomeYuan: "0.0000",
+                confirmedCostCents: "0",
+                confirmedCostYuan: "0.0000",
+                payableCents: "0"
+              },
+              profitAndLoss: {
+                currentOperatingProfitCents: "0",
+                currentOperatingProfitYuan: "0.0000"
+              },
+              restrictions: { openUncoveredReconciliationCents: "0" },
+              evidence: { gapFactCount: 0 },
+              contractDrilldown: []
+            },
+            additional,
+            canExportDetail: true
+          };
+        }
+      )
+    };
+
+    const overview = await getOperatingFundsOverview(
+      { operatingProjection: operatingProjection as never },
+      "project-mv",
+      "actor-1"
+    );
+
+    // Must query all v1+v2 versions for both direct-payment contracts
+    expect(findManyWorkCompletions).toHaveBeenCalledWith({
+      where: {
+        contractVersionId: {
+          in: expect.arrayContaining(["v-chg-v2", "v-chg-v1", "v-full-v2", "v-full-v1"])
+        },
+        status: "confirmed"
+      },
+      select: { contractVersionId: true, amountYuan: true }
+    });
+
+    // c-chg-partial: paid 500,000 - (v1 200,000 + v2 100,000) = 200,000 unconfirmed
+    // c-chg-full: paid 400,000 - (v1 400,000 + v2 0) = 0 -> excluded (no false alert after v2 change!)
+    expect(overview.directPaymentUnconfirmedCostSummary).toEqual({
+      count: 1,
+      totalUnconfirmedPaidCents: "200000",
+      items: [
+        {
+          contractId: "c-chg-partial",
+          contractVersionId: "v-chg-v2",
+          contractCode: "HT-MV-01",
+          contractName: "变更升版直付部分已确认合同",
+          counterpartyName: "甲服务商",
+          paidCents: "500000",
+          confirmedWorkCompletionCents: "300000",
+          unconfirmedPaidCents: "200000",
+          detailPath: `/合同管理/${encodeURIComponent("c-chg-partial")}`
+        }
+      ]
+    });
+  });
 });

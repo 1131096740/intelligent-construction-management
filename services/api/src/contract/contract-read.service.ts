@@ -2996,13 +2996,15 @@ export class ContractReadService {
             reminderCorrections = [...paymentExecutionCorrections, ...extraCorrections];
           }
         }
+        const contractVersionIds = [...new Set(versions.map((item) => item.id))];
         const confirmedWorkCompletions =
+          contractVersionIds.length > 0 &&
           typeof (this.prisma as unknown as {
             contractWorkCompletion?: { findMany?: unknown };
           }).contractWorkCompletion?.findMany === "function"
             ? await this.prisma.contractWorkCompletion.findMany({
                 where: {
-                  contractVersionId: version.id,
+                  contractVersionId: { in: contractVersionIds },
                   status: "confirmed"
                 },
                 select: { amountYuan: true }

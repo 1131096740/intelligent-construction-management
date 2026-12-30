@@ -790,7 +790,16 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
         if (directPaymentContracts.length > 0) {
           const directContractIds = directPaymentContracts.map((entry) => entry.contract.id);
           const directContractIdSet = new Set(directContractIds);
-          const directVersionIds = directPaymentContracts.map((entry) => entry.version.id);
+          const contractIdByDirectVersionId = new Map<string, string>();
+          for (const row of versionRows) {
+            if (directContractIdSet.has(row.contractId)) {
+              contractIdByDirectVersionId.set(row.id, row.contractId);
+            }
+          }
+          for (const entry of directPaymentContracts) {
+            contractIdByDirectVersionId.set(entry.version.id, entry.contract.id);
+          }
+          const directVersionIds = [...contractIdByDirectVersionId.keys()];
           const directPaymentRequests = paymentRequestRows.filter(
             (req) => Boolean(req.contractId && directContractIdSet.has(req.contractId))
           );
@@ -912,14 +921,16 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             else executionsByContractId.set(cid, [exec]);
           }
 
-          const workCompletionsByVersionId = new Map<
+          const workCompletionsByContractId = new Map<
             string,
             Array<{ amountYuan: Prisma.Decimal }>
           >();
           for (const wc of confirmedWorkCompletionRows) {
-            const list = workCompletionsByVersionId.get(wc.contractVersionId);
+            const cid = contractIdByDirectVersionId.get(wc.contractVersionId);
+            if (!cid) continue;
+            const list = workCompletionsByContractId.get(cid);
             if (list) list.push(wc);
-            else workCompletionsByVersionId.set(wc.contractVersionId, [wc]);
+            else workCompletionsByContractId.set(cid, [wc]);
           }
 
           const tempConversionsByContractId = new Map<
@@ -943,7 +954,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                   tempConversionsByContractId.get(contract.id) ?? []
               });
               const confirmedWorkCompletionCents = sumConfirmedWorkCompletionCents(
-                workCompletionsByVersionId.get(version.id) ?? []
+                workCompletionsByContractId.get(contract.id) ?? []
               );
               return {
                 contractId: contract.id,

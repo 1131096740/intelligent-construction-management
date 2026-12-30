@@ -11,6 +11,7 @@
     </JgActionButton>
 
     <SensitiveActionDialog
+      v-if="context.canCorrect"
       v-model="dialogVisible"
       title="纠偏合同结算口径"
       description="原合同编号与已归档签章原件保持不变，本次纠偏全程记入审计日志。"
@@ -92,7 +93,11 @@ import type {
   ContractSettlementMode
 } from "@jiangkong/shared-domain";
 import { computed, ref, watch } from "vue";
-import { correctEffectiveContractType } from "../../api/contract-detail.api";
+import { fetchContractDetail } from "../../api/contract-core.api";
+import {
+  correctEffectiveContractType,
+  type CorrectEffectiveContractTypePayload
+} from "../../api/contract-detail.api";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { resolveContractTypeDisplayBadges } from "../../components/contract-type-picker.config";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -102,11 +107,13 @@ import { toastSuccess } from "../../lib/feedback-toast";
 
 const props = withDefaults(
   defineProps<{
+    contractId?: string;
     versionId: string;
     context?: ContractEffectiveTypeCorrectionContextReadModel | null;
     disabled?: boolean;
   }>(),
   {
+    contractId: "",
     context: null,
     disabled: false
   }
@@ -169,6 +176,21 @@ watch(
   }
 );
 
+async function correctEffectiveContractTypeWithCapability(
+  contractId: string,
+  versionId: string,
+  payload: CorrectEffectiveContractTypePayload
+) {
+  const latest = await fetchContractDetail(contractId, { versionId });
+  const sameVersion = latest.contractVersionId === versionId;
+  if (!sameVersion) throw new Error("当前合同版本已变化，请刷新后重试");
+  const correctionContext = latest.typeCorrectionContext;
+  if (!correctionContext) throw new Error("当前账号无权纠偏合同结算口径，请刷新后核对");
+  const operationAllowed = correctionContext.canCorrect;
+  if (!operationAllowed) throw new Error("当前合同暂不支持纠偏结算口径，请刷新后核对");
+  return correctEffectiveContractType(versionId, payload);
+}
+
 async function handleConfirm(values: { reason: string; password: string }) {
   const ctx = props.context;
   if (!ctx || !ctx.canCorrect || submitting.value) return;
@@ -183,11 +205,15 @@ async function handleConfirm(values: { reason: string; password: string }) {
   submitting.value = true;
   clearSubmitError();
   try {
-    await correctEffectiveContractType(props.versionId, {
-      targetContractTypeKey: ctx.targetContractTypeKey,
-      reason: trimmedReason,
-      confirmationPassword: values.password
-    });
+    await correctEffectiveContractTypeWithCapability(
+      props.contractId || props.versionId,
+      props.versionId,
+      {
+        targetContractTypeKey: ctx.targetContractTypeKey,
+        reason: trimmedReason,
+        confirmationPassword: values.password
+      }
+    );
     dialogVisible.value = false;
     toastSuccess("合同结算口径已纠偏");
     emit("corrected");

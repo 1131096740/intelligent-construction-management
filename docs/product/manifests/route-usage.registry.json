@@ -3,20 +3,20 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 901,
+    "routeCount": 902,
     "classificationOverrideCount": 129,
-    "derivedProductionPageCount": 772,
+    "derivedProductionPageCount": 773,
     "classificationOverrideSha256": "42b7a261432299be282f01b39804b7d4f59d2563c1b08f5021a3fe2a0cd534eb",
     "consumerSurfaceOverrideSha256": "edc116b3a16d6e79c9bdff77250c226c799978a219ce2d03c0d82ac9642f9cc4",
     "usageCounts": {
-      "page": 791,
+      "page": 792,
       "external_takeover": 20,
       "exit_candidate": 20,
       "internal_task": 70,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 800,
+      "web_api_wrapper": 801,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,

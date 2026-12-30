@@ -216,6 +216,11 @@ run(
           projectScoped: true
         },
         {
+          alias: "comprehensive_director",
+          key: "comprehensive_director",
+          name: "综合部主管"
+        },
+        {
           alias: "project_manager",
           key: "project_manager",
           name: "项目经理",
@@ -225,13 +230,13 @@ run(
         {
           alias: "finance_director",
           key: "finance_director",
-          name: "财务部主管"
+          name: "财务部主管",
+          projectMember: true
         },
         {
           alias: "finance_staff",
           key: "finance_staff",
           name: "财务出纳",
-          projectScoped: true,
           projectMember: true
         },
         {
@@ -1100,7 +1105,9 @@ run(
         ]
       });
 
-      // Register & confirm 3-duty ContractWorkCompletion for ¥6,000.0000 -> auto-clears both reminders!
+      // Register & confirm 3-duty serial ContractWorkCompletion (including a return_to_previous
+      // re-approval loop to verify migration #428 jg_check_contract_work_completion_fact_v1)
+      // for ¥6,000.0000 -> auto-clears both reminders and keeps OperatingSourceReplay zero-diff!
       const wcDraft = await workCompletionService.createDraft(
         contractA.version.id,
         users.contract_staff.id,
@@ -1115,6 +1122,28 @@ run(
         wcDraft.id,
         users.contract_staff.id
       );
+      await workCompletionApproval.review(
+        contractA.version.id,
+        wcDraft.id,
+        users.project_manager.id,
+        {
+          approvalInstanceId: wcSubmit.approvalInstanceId,
+          dutyIndex: 0,
+          decision: "approve"
+        }
+      );
+      const wcReturned = await workCompletionApproval.review(
+        contractA.version.id,
+        wcDraft.id,
+        users.contract_director.id,
+        {
+          approvalInstanceId: wcSubmit.approvalInstanceId,
+          dutyIndex: 1,
+          decision: "return_to_previous",
+          comment: "请项目经理复核验收工程量后重新同意"
+        }
+      );
+      expect(wcReturned.status).toBe("in_approval");
       await workCompletionApproval.review(
         contractA.version.id,
         wcDraft.id,
@@ -1146,6 +1175,14 @@ run(
         }
       );
       expect(wcFinal.status).toBe("confirmed");
+
+      // OperatingSourceReplayService.compareProject() MUST remain zero-diff after work completion cost posting!
+      const compareAfterWc = await replayService.compareProject(
+        project.id,
+        users.finance_director.id
+      );
+      expect(compareAfterWc.consistent).toBe(true);
+      expect(compareAfterWc.summary.differenceCount).toBe(0);
 
       // Reminders MUST now clear to null / count=0!
       const detailAAfterWc = await exchange(
@@ -1395,6 +1432,8 @@ run(
           contractTypeKeySnapshot: "other",
           contractNameSnapshot: contractWithPlan.contract.name,
           payeeNameSnapshot: vendor.name,
+          plannedPayerAccountScopeKey: scopeKey,
+          plannedPayerAccountNameSnapshot: company.name,
           requestedAmountCents: 100_000n
         }
       });

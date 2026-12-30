@@ -6540,6 +6540,30 @@
       ]
     },
     {
+      "id": "contract-type-correction.submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/EffectiveContractTypeCorrection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "correctEffectiveContractTypeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "correctionContext.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-detail.api.ts",
+          "name": "correctEffectiveContractType"
+        }
+      ]
+    },
+    {
       "id": "contract-signed-change.upload-file",
       "usage": "background",
       "routePaths": [

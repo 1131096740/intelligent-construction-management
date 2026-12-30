@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 788,
-    "transportWrapperCount": 776,
+    "exportedFunctionCount": 789,
+    "transportWrapperCount": 777,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 838,
+    "mainRequestBindingCount": 839,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 788,
-    "productionConsumerCount": 771,
+    "requestEdgeCount": 789,
+    "productionConsumerCount": 772,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 567,
-    "reachableProductionModuleCount": 560
+    "productionModuleCount": 569,
+    "reachableProductionModuleCount": 562
   },
   "wrappers": [
     {
@@ -2923,6 +2923,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+        "apps/web-admin/src/pages/contracts/EffectiveContractTypeCorrection.vue",
         "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
       ],
@@ -3837,6 +3838,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "correctEffectiveContractType",
+      "apiFile": "apps/web-admin/src/api/contract-detail.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 89,
+          "method": "POST",
+          "path": "/contracts/:param/type-correction",
+          "normalizedPath": "/contracts/:param/type-correction",
+          "normalizedKey": "POST /contracts/:param/type-correction",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "correctEffectiveContractType"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/contracts/EffectiveContractTypeCorrection.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/EffectiveContractTypeCorrection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchSimpleContractFile",
       "apiFile": "apps/web-admin/src/api/contract-detail.api.ts",
       "kind": "transport",
@@ -3844,7 +3874,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 57,
+          "sourceLine": 110,
           "method": "GET",
           "path": "/contract-drafts/:param/simple/files/:param",
           "normalizedPath": "/contract-drafts/:param/simple/files/:param",

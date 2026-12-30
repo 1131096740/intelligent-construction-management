@@ -149,10 +149,12 @@ async function flush() {
 }
 
 function mountCorrection(options: {
+  contractId?: string;
   versionId?: string;
   context?: ContractEffectiveTypeCorrectionContextReadModel | null;
   disabled?: boolean;
 }) {
+  const contractId = ref(options.contractId ?? "contract-001");
   const versionId = ref(options.versionId ?? "ver-001");
   const context = ref<ContractEffectiveTypeCorrectionContextReadModel | null | undefined>(
     options.context
@@ -164,6 +166,7 @@ function mountCorrection(options: {
     setup() {
       return () =>
         h(EffectiveContractTypeCorrection, {
+          contractId: contractId.value,
           versionId: versionId.value,
           context: context.value,
           disabled: disabled.value,
@@ -314,16 +317,35 @@ describe("EffectiveContractTypeCorrection component", () => {
   });
 
   it("opens SensitiveActionDialog with comparison card, validates 2-500 char reason + password, and submits cleanly", async () => {
-    mocks.apiFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      json: async () => ({
-        contractVersionId: "ver-001",
-        contractTypeKey: "general_direct_payment",
-        settlementMode: "direct_payment"
+    mocks.apiFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          id: "contract-001",
+          contractId: "contract-001",
+          contractVersionId: "ver-001",
+          typeCorrectionContext: toDirectContext
+        })
       })
-    });
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          contractId: "contract-001",
+          contractVersionId: "ver-001",
+          previousContractTypeKey: "other",
+          contractTypeKey: "general_direct_payment",
+          previousSettlementMode: "settlement_required",
+          settlementMode: "direct_payment",
+          settlementModeSource: "contract_director",
+          settlementModeConfirmedByUserId: "dir-001",
+          settlementModeConfirmedAt: "2026-12-30T10:00:00.000Z",
+          reason: "建档误选需结算，实为免结算直付服务合同"
+        })
+      });
 
     const { root, onCorrected } = mountCorrection({ context: toDirectContext });
 
@@ -371,8 +393,13 @@ describe("EffectiveContractTypeCorrection component", () => {
     (confirmBtn.props.onClick as () => void)();
     await flush();
 
-    expect(mocks.apiFetch).toHaveBeenCalledTimes(1);
-    expect(mocks.apiFetch).toHaveBeenCalledWith("/contracts/ver-001/type-correction", {
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
+    expect(mocks.apiFetch).toHaveBeenNthCalledWith(
+      1,
+      "/contracts/contract-001?versionId=ver-001",
+      { headers: { "x-contract-numeric-protocol": "2" } }
+    );
+    expect(mocks.apiFetch).toHaveBeenNthCalledWith(2, "/contracts/ver-001/type-correction", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -387,15 +414,27 @@ describe("EffectiveContractTypeCorrection component", () => {
   });
 
   it("supports reverse correction (direct_payment -> other) and surfaces backend password errors inside dialog", async () => {
-    mocks.apiFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      headers: new Headers(),
-      json: async () => ({
-        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD,
-        message: "当前密码不正确"
+    mocks.apiFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          id: "contract-001",
+          contractId: "contract-001",
+          contractVersionId: "ver-001",
+          typeCorrectionContext: toSettlementContext
+        })
       })
-    });
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        headers: new Headers(),
+        json: async () => ({
+          code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD,
+          message: "当前密码不正确"
+        })
+      });
 
     const { root, versionId, onCorrected } = mountCorrection({ context: toSettlementContext });
     const triggerBtn = allNodes(root).find(

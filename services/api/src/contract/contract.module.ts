@@ -98,7 +98,6 @@ import { ContractVersionActivationService } from "./contract-version-activation.
           ? nativeUpwardDirectArchiveAuthority(storage, runtime.issuer, runtime.executor) : undefined
     },
     ContractReadService,
-    ContractTypeCorrectionService,
     ContractWorkbenchUnifiedService,
     { provide: CONTRACT_VERSION_FILE_READ_AUTHORITY, useExisting: ContractReadService },
     ContractApprovalRouteService,

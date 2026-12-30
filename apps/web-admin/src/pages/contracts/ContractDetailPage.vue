@@ -256,7 +256,6 @@
         v-if="visibleDirectPaymentCostReminder"
         theme="warning"
         title="直接付款合同已实付，尚未完全确认项目成本"
-        :message="visibleDirectPaymentCostReminder.message"
         data-testid="contract-direct-payment-cost-reminder"
       >
         <div>
@@ -353,6 +352,7 @@
               />
             </template>
             <EffectiveContractTypeCorrection
+              :contract-id="contractDetail.contractId || contractDetail.id"
               :version-id="contractDetail.contractVersionId"
               :context="contractDetail.typeCorrectionContext"
               :disabled="detailLoading"

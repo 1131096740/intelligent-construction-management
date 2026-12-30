@@ -362,6 +362,7 @@ run(
             companyEntityVersionId: companyVersion.id,
             companyEntityNameSnapshot: company.name,
             settlementMode: input.settlementMode,
+            settlementModeSource: "rule",
             settlementModeConfirmedAt: effectiveAt,
             settlementModeConfirmedByUserId: users.contract_director.id,
             effectiveAt,

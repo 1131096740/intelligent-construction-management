@@ -6501,5 +6501,211 @@ describe("ContractReadService", () => {
       const takeoverDetail = await takeoverService.getDetail("c-tk-dir", ["proj-1"], "u-fin", undefined, "2");
       expect(takeoverDetail.directPaymentCostReminder).toBeNull();
     });
+
+    it("aggregates confirmed ContractWorkCompletion across all versions (v1 + v2) for directPaymentCostReminder so formal change to v2 does not drop v1 confirmed cost", async () => {
+      const effectiveAt = new Date("2026-06-01T00:00:00.000Z");
+      const v2EffectiveAt = new Date("2026-07-01T00:00:00.000Z");
+      const paidAt = new Date("2026-06-10T00:00:00.000Z");
+
+      const findManyWorkCompletions = jest.fn().mockImplementation(
+        async (args: { where?: { contractVersionId?: string | { in?: string[] }; status?: string } }) => {
+          const idFilter = args?.where?.contractVersionId;
+          const requestedIds =
+            typeof idFilter === "string"
+              ? [idFilter]
+              : Array.isArray(idFilter?.in)
+                ? idFilter.in
+                : [];
+          const allRows = [
+            { contractVersionId: "v-dir-v1", amountYuan: new Prisma.Decimal("600.0000") },
+            { contractVersionId: "v-dir-v2", amountYuan: new Prisma.Decimal("400.0000") }
+          ];
+          return allRows
+            .filter((row) => requestedIds.includes(row.contractVersionId))
+            .map(({ amountYuan }) => ({ amountYuan }));
+        }
+      );
+
+      const multiVersionPrisma = {
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-dir-mv",
+            projectId: "proj-1",
+            source: "system",
+            code: "HT-DIR-MV-001",
+            temporaryCode: null,
+            name: "变更升版直付合同",
+            counterparty: "检测机构",
+            contractTypeKey: "general_direct_payment",
+            ownerUserId: "staff-1",
+            voidedAt: null,
+            settlementClosedAt: null,
+            finalSettlementId: null,
+            updatedAt: v2EffectiveAt
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "项目甲", isActive: true }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ name: "合同员甲", isActive: true }) },
+        contractSealTask: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractV2ArchiveReview: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-dir-v2",
+              contractId: "c-dir-mv",
+              versionNo: 2,
+              changeType: "change",
+              status: "effective",
+              effectiveAt: v2EffectiveAt,
+              numericProtocolVersion: 2,
+              signingSubjectType: "our_company",
+              settlementMode: "direct_payment",
+              settlementModeConfirmedAt: v2EffectiveAt,
+              settlementModeConfirmedByUserId: "dir-1",
+              amountCents: 300_000n,
+              amountYuan: new Prisma.Decimal("3000.0000"),
+              amountLimitType: "capped",
+              draftRevision: 1,
+              documentContentRevision: 1,
+              documentContentFingerprint: "fp-dir-v2",
+              draftData: {},
+              updatedAt: v2EffectiveAt
+            },
+            {
+              id: "v-dir-v1",
+              contractId: "c-dir-mv",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              effectiveAt,
+              numericProtocolVersion: 2,
+              signingSubjectType: "our_company",
+              settlementMode: "direct_payment",
+              settlementModeConfirmedAt: effectiveAt,
+              settlementModeConfirmedByUserId: "dir-1",
+              amountCents: 200_000n,
+              amountYuan: new Prisma.Decimal("2000.0000"),
+              amountLimitType: "capped",
+              draftRevision: 1,
+              documentContentRevision: 1,
+              documentContentFingerprint: "fp-dir-v1",
+              draftData: {},
+              updatedAt: effectiveAt
+            }
+          ])
+        },
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ptv-v2",
+            contractId: "c-dir-mv",
+            contractVersionId: "v-dir-v2",
+            versionNo: 1,
+            status: "effective",
+            originalText: "按验收直付"
+          })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pr-mv-1",
+              settlementId: null,
+              sourceType: "contract_due",
+              code: "FK-MV-001",
+              status: "paid",
+              requestedAmountCents: 100_000n,
+              approvedAmountCents: 100_000n,
+              paidAmountCents: 100_000n,
+              updatedAt: paidAt
+            }
+          ])
+        },
+        paymentExecution: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pe-mv-1",
+              paymentRequestId: "pr-mv-1",
+              amountCents: 100_000n,
+              paidAt,
+              voucherFileId: null
+            }
+          ])
+        },
+        registeredPaymentVoucher: { findUnique: jest.fn().mockResolvedValue(null) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        contractWorkCompletion: { findMany: findManyWorkCompletions },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        }
+      };
+
+      const financeVisibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_director"],
+          projectRoleKeys: []
+        })
+      };
+      const service = new ContractReadService(multiVersionPrisma as never, financeVisibility as never);
+
+      // Paid 1000元; v1 confirmed 600元 + v2 confirmed 400元 = 1000元 -> reminder MUST be null!
+      const detailCleared = await service.getDetail("c-dir-mv", ["proj-1"], "u-fin", undefined, "2");
+      expect(findManyWorkCompletions).toHaveBeenCalledWith({
+        where: {
+          contractVersionId: { in: ["v-dir-v2", "v-dir-v1"] },
+          status: "confirmed"
+        },
+        select: { amountYuan: true }
+      });
+      expect(detailCleared.directPaymentCostReminder).toBeNull();
+
+      // If paid 1500元, v1 (600) + v2 (400) = 1000 confirmed -> unconfirmed MUST be 500 (not 1100!)
+      multiVersionPrisma.paymentRequest.findMany.mockResolvedValueOnce([
+        {
+          id: "pr-mv-1",
+          settlementId: null,
+          sourceType: "contract_due",
+          code: "FK-MV-001",
+          status: "paid",
+          requestedAmountCents: 150_000n,
+          approvedAmountCents: 150_000n,
+          paidAmountCents: 150_000n,
+          updatedAt: paidAt
+        }
+      ]);
+      multiVersionPrisma.paymentExecution.findMany.mockResolvedValueOnce([
+        {
+          id: "pe-mv-1",
+          paymentRequestId: "pr-mv-1",
+          amountCents: 150_000n,
+          paidAt,
+          voucherFileId: null
+        }
+      ]);
+      const detailPartial = await service.getDetail("c-dir-mv", ["proj-1"], "u-fin", undefined, "2");
+      expect(detailPartial.directPaymentCostReminder).toMatchObject({
+        paidCents: "150000",
+        confirmedWorkCompletionCents: "100000",
+        unconfirmedPaidCents: "50000"
+      });
+    });
   });
 });

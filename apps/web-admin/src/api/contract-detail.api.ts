@@ -69,14 +69,16 @@ export interface CorrectEffectiveContractTypePayload {
 }
 
 export interface CorrectEffectiveContractTypeResult {
-  contractId?: string;
-  contractVersionId?: string;
-  previousContractTypeKey?: CorrectableEffectiveContractTypeKey;
-  contractTypeKey?: CorrectableEffectiveContractTypeKey;
-  previousSettlementMode?: ContractSettlementMode;
-  settlementMode?: ContractSettlementMode;
-  correctedAt?: string;
-  [key: string]: unknown;
+  contractId: string;
+  contractVersionId: string;
+  previousContractTypeKey: string;
+  contractTypeKey: CorrectableEffectiveContractTypeKey;
+  previousSettlementMode: ContractSettlementMode | null;
+  settlementMode: ContractSettlementMode;
+  settlementModeSource: "contract_director";
+  settlementModeConfirmedByUserId: string;
+  settlementModeConfirmedAt: string;
+  reason: string;
 }
 
 export async function correctEffectiveContractType(
