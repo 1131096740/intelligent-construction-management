@@ -571,7 +571,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.status).toBe("approved");
   });
 
-  it("keeps historical_expense pending on finance_director and hides legacy multi-scene batches from pending", async () => {
+  it("keeps historical_expense active across lifecycle and completely excludes retired multi-scene batches from approval center", async () => {
     const expenseRow = {
       id: "row-1",
       batchId: "item",
@@ -584,23 +584,194 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
       rows: [{ id: expenseRow.id, revision: expenseRow.revision, values: expenseRow.valuesSnapshot }]
     });
 
+    // 1. SQL selectors narrow to historical_expense batches in listIds / listRecentIds / listActiveIds
+    const queryClient = db({});
+    const queryDelegates = queryClient as unknown as Record<string, { findMany: jest.Mock }>;
+    await source("operating_takeover_batch").listIds(queryClient);
+    expect(queryDelegates.operatingTakeoverBatch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ["under_review", "activated", "cancelled"] },
+          sceneKeys: { array_contains: ["historical_expense"] }
+        }
+      })
+    );
+    await source("operating_takeover_batch").listRecentIds!(queryClient, 10);
+    expect(queryDelegates.operatingTakeoverBatch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ["under_review", "activated", "cancelled"] },
+          sceneKeys: { array_contains: ["historical_expense"] }
+        }
+      })
+    );
+    await source("operating_takeover_batch").listActiveIds!(queryClient);
+    expect(queryDelegates.operatingTakeoverBatch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          status: "under_review",
+          sceneKeys: { array_contains: ["historical_expense"] }
+        }
+      })
+    );
+
+    // 2. Active historical_expense batches (LSFY-*) work for under_review, activated, and cancelled
     const financeOnly = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "OP-B3" })],
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "LSFY-20261230001" })],
       operatingTakeoverRow: [expenseRow],
       operatingTakeoverConfirmation: []
     });
+    expect(financeOnly?.status).toBe("in_progress");
     expect(financeOnly?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
     expect(financeOnly?.targetPath).toBe("/历史费用核实入账?projectId=project&recordId=item");
 
-    const legacyMultiScene = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", revision: 2, sceneKeys: ["owner_settlement"], createdByUserId: "creator", batchNo: "OP-LEGACY" })],
-      operatingTakeoverRow: [{ ...expenseRow, sceneKey: "owner_settlement" }],
+    const activatedExpense = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "activated", revision: 2, sceneKeys: ["historical_expense"], createdByUserId: "creator", activatedByUserId: "fd-1", activatedAt: at, batchNo: "LSFY-20261230002" })],
+      operatingTakeoverRow: [expenseRow],
       operatingTakeoverConfirmation: [
-        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+        { idempotencyKey: "k-fin", batchId: "item", profession: "finance", revision: 1, confirmedByUserId: "fd-1", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
       ]
     });
-    expect(legacyMultiScene?.status).not.toBe("pending");
-    expect(legacyMultiScene?.targetPath).toBeNull();
+    expect(activatedExpense?.status).toBe("approved");
+    expect(activatedExpense?.nodes[0]?.status).toBe("已通过");
+    expect(activatedExpense?.targetPath).toBe("/历史费用核实入账?projectId=project&recordId=item");
+
+    const cancelledExpense = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "cancelled", revision: 1, sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "LSFY-20261230003" })],
+      operatingTakeoverRow: [expenseRow],
+      operatingTakeoverConfirmation: []
+    });
+    expect(cancelledExpense?.status).toBe("cancelled");
+    expect(cancelledExpense?.nodes[0]?.status).toBe("未执行");
+
+    // 3. Retired non-historical_expense batches (owner_settlement / mixed / empty) return null in all statuses
+    for (const legacyStatus of ["under_review", "activated", "cancelled"] as const) {
+      const legacyOwnerSettlement = await load("operating_takeover_batch", {
+        operatingTakeoverBatch: [row({ status: legacyStatus, revision: 11, sceneKeys: ["owner_settlement"], createdByUserId: "creator", batchNo: "OT-20261023044551" })],
+        operatingTakeoverRow: [{ ...expenseRow, sceneKey: "owner_settlement" }],
+        operatingTakeoverConfirmation: [
+          { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+        ]
+      });
+      expect(legacyOwnerSettlement).toBeNull();
+    }
+
+    const legacyMixedScenes = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 3, sceneKeys: ["historical_expense", "owner_settlement"], createdByUserId: "creator", batchNo: "OT-MIXED" })],
+      operatingTakeoverRow: [
+        expenseRow,
+        { ...expenseRow, id: "row-2", rowNo: 2, sceneKey: "owner_settlement" }
+      ],
+      operatingTakeoverConfirmation: []
+    });
+    expect(legacyMixedScenes).toBeNull();
+
+    const legacyEmptyScenes = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, sceneKeys: [], createdByUserId: "creator", batchNo: "OT-EMPTY" })],
+      operatingTakeoverRow: [],
+      operatingTakeoverConfirmation: []
+    });
+    expect(legacyEmptyScenes).toBeNull();
+
+    // 4. IndependentApprovalProgressService hides retired batch from listForMerge (active/ended/all), detail, remind, recentPendingReminders, and overdue sweeps while keeping active historical_expense visible
+    const serviceData: Data = {
+      project: [row({ id: "project", name: "测试项目", isActive: true })],
+      operatingTakeoverBatch: [
+        row({ id: "legacy-batch", projectId: "project", status: "under_review", revision: 11, sceneKeys: ["owner_settlement"], createdByUserId: "creator", batchNo: "OT-20261023044551" }),
+        row({ id: "legacy-activated", projectId: "project", status: "activated", revision: 2, sceneKeys: ["owner_settlement"], createdByUserId: "creator", activatedByUserId: "fd-1", activatedAt: at, batchNo: "OT-20261023044552" }),
+        row({ id: "active-lsfy", projectId: "project", status: "under_review", revision: 1, sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "LSFY-20261230001" }),
+        row({ id: "activated-lsfy", projectId: "project", status: "activated", revision: 2, sceneKeys: ["historical_expense"], createdByUserId: "creator", activatedByUserId: "fd-1", activatedAt: at, batchNo: "LSFY-20261230002" })
+      ],
+      operatingTakeoverRow: [
+        { ...expenseRow, id: "r-legacy", batchId: "legacy-batch", sceneKey: "owner_settlement" },
+        { ...expenseRow, id: "r-legacy-act", batchId: "legacy-activated", sceneKey: "owner_settlement" },
+        { ...expenseRow, id: "r-active", batchId: "active-lsfy", sceneKey: "historical_expense" },
+        { ...expenseRow, id: "r-active-act", batchId: "activated-lsfy", sceneKey: "historical_expense" }
+      ],
+      operatingTakeoverConfirmation: [
+        { idempotencyKey: "k-legacy", batchId: "legacy-batch", profession: "contract", revision: 1, confirmedByUserId: "fd-1", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+      ],
+      user: [
+        row({ id: "creator", name: "经办人", isActive: true, phone: "13800000001" }),
+        row({ id: "fd-1", name: "财务主管", isActive: true, phone: "13800000002" })
+      ],
+      position: [row({ id: "pos-fd", key: "finance_director" })],
+      userPosition: [{ userId: "fd-1", positionId: "pos-fd", projectId: null }],
+      projectMember: [],
+      auditLog: [
+        {
+          id: "rem-legacy",
+          actorUserId: "creator",
+          action: "approval_progress.in_app_request",
+          businessType: "approval_progress_reminder",
+          businessId: "independent:operating_takeover_batch:legacy-batch",
+          metadata: { recipientIds: ["fd-1"], currentNodeIndex: 0, reminderToken: "stale-token" },
+          createdAt: at
+        }
+      ]
+    };
+    const svcClient = db(serviceData);
+    const svcDelegates = svcClient as unknown as Record<string, { findMany: jest.Mock }>;
+    for (const table of ["operatingTakeoverRow", "operatingTakeoverConfirmation"]) {
+      svcDelegates[table].findMany.mockImplementation(async (args: { where?: { batchId?: string } }) =>
+        (serviceData[table] ?? []).filter((r) => !args?.where?.batchId || r.batchId === args.where.batchId)
+      );
+    }
+    const prismaLike = Object.assign(svcClient as unknown as Record<string, unknown>, {
+      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(svcClient))
+    });
+    const service = new IndependentApprovalProgressService(
+      prismaLike as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+
+    const activeMerged = await service.listForMerge("fd-1", {
+      kind: "operating_takeover_batch",
+      statusScope: "active",
+      allowViewer: true
+    });
+    expect(activeMerged.items.map((item) => item.businessId)).toEqual(["active-lsfy"]);
+    expect(activeMerged.items[0]?.status).toBe("in_progress");
+    expect(activeMerged.items[0]?.pendingRecipients.map((p) => p.id)).toEqual(["fd-1"]);
+
+    const endedMerged = await service.listForMerge("fd-1", {
+      kind: "operating_takeover_batch",
+      statusScope: "ended",
+      allowViewer: true
+    });
+    expect(endedMerged.items.map((item) => item.businessId)).toEqual(["activated-lsfy"]);
+    expect(endedMerged.items[0]?.status).toBe("approved");
+
+    const allMerged = await service.listForMerge("fd-1", {
+      kind: "operating_takeover_batch",
+      allowViewer: true
+    });
+    expect(allMerged.items.map((item) => item.businessId).sort()).toEqual(["activated-lsfy", "active-lsfy"]);
+
+    await expect(service.detail("independent:operating_takeover_batch:legacy-batch", "fd-1")).rejects.toThrow("审核流程不存在或无权查看");
+    await expect(
+      service.remind(
+        "independent:operating_takeover_batch:legacy-batch",
+        "creator",
+        "11111111-1111-4111-8111-111111111111",
+        "any-token"
+      )
+    ).rejects.toThrow("审核流程不存在或无权查看");
+    expect(await service.recentPendingReminders("fd-1", new Date(at.getTime() + 60_000))).toEqual([]);
+
+    const activeDetail = await service.detail("independent:operating_takeover_batch:active-lsfy", "fd-1");
+    expect(activeDetail.status).toBe("in_progress");
+    expect(activeDetail.targetPath).toBe("/历史费用核实入账?projectId=project&recordId=active-lsfy");
+
+    const overdue = await service.listActiveOverdueCandidates(
+      svcClient,
+      24 * 3_600_000,
+      new Date("2026-12-10T02:00:00.000Z")
+    );
+    const takeoverOverdue = overdue.filter((c) => c.dutyKey.includes("operating_takeover_batch"));
+    expect(takeoverOverdue.map((c) => c.dutyKey)).toEqual([
+      "independent:operating_takeover_batch:active-lsfy:node:0:rev:1"
+    ]);
   });
 
   it("projects all explicit Issue #917 status machines with empty AuditLog and exact timelines", async () => {
