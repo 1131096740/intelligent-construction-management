@@ -1,3 +1,4 @@
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { lockPaymentRequestForUpdate, paymentSubjectForSigningSubject } from "./payment-request-common";
 import { assertDirectPaymentApplicationCapacity } from "./payment-request-capacity";
 import { createPaymentRequest } from "./payment-request-submission";
@@ -520,5 +521,117 @@ describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)",
         "user-1"
       )
     ).rejects.toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+  });
+
+  it("rejects upward contract settlement with 400 before 409 even when opening settlement status is paid", async () => {
+    const assertSettlementEffective = jest.fn((status: string) => {
+      if (status !== "effective" && status !== "partially_paid") {
+        throw new ConflictException("当前结算尚未归档生效，不能发起付款申请");
+      }
+    });
+    const baseDeps = (tx: Record<string, unknown>) =>
+      ({
+        prisma: { $transaction: jest.fn((cb: (client: unknown) => unknown) => cb(tx)) },
+        assertSettlementEffective,
+        amount: { assertCanRequest: jest.fn() },
+        audit: { record: jest.fn() },
+        businessEntry: undefined,
+        approvalNotifications: undefined,
+        takeoverBalances: undefined
+      }) as never;
+
+    const upwardDraftData = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleForm: { contractRelationship: "upward" }
+    };
+
+    // 1. Direct upward takeover opening settlement in paid status -> 400 BadRequestException (not 409)
+    await expect(
+      createPaymentRequest(
+        baseDeps({
+          settlement: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "st-up-paid",
+              projectId: "proj-1",
+              contractId: "c-up-paid",
+              contractVersionId: "v-up-paid",
+              paymentTermsVersionId: "pt-1",
+              status: "paid",
+              payableAmountCents: 8000000n,
+              paidAmountCents: 8000000n
+            })
+          },
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              signingSubjectType: "our_company",
+              draftData: upwardDraftData
+            })
+          }
+        }),
+        { sourceType: "settlement", settlementId: "st-up-paid", code: "FK-UP-PAID-1", requestedAmountCents: "100000" },
+        "user-1"
+      )
+    ).rejects.toThrow(new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款"));
+
+    // 2. Upward takeover v2 settlement (wiped draftData) in paid status -> 400 via takeover root draftData
+    await expect(
+      createPaymentRequest(
+        baseDeps({
+          settlement: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "st-up-v2-paid",
+              projectId: "proj-1",
+              contractId: "c-up-v2",
+              contractVersionId: "v-up-2",
+              paymentTermsVersionId: "pt-1",
+              status: "paid",
+              payableAmountCents: 8000000n,
+              paidAmountCents: 8000000n
+            })
+          },
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              signingSubjectType: "our_company",
+              draftData: {}
+            }),
+            findMany: jest.fn().mockResolvedValue([{ id: "v-up-root", draftData: upwardDraftData }])
+          },
+          contractTakeover: {
+            findMany: jest.fn().mockResolvedValue([{ contractId: "c-up-v2", contractVersionId: "v-up-root" }])
+          }
+        }),
+        { sourceType: "settlement", settlementId: "st-up-v2-paid", code: "FK-UP-PAID-2", requestedAmountCents: "100000" },
+        "user-1"
+      )
+    ).rejects.toThrow(new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款"));
+
+    // 3. Downstream settlement in paid status still throws 409 ConflictException
+    await expect(
+      createPaymentRequest(
+        baseDeps({
+          settlement: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "st-down-paid",
+              projectId: "proj-1",
+              contractId: "c-down-1",
+              contractVersionId: "v-down-1",
+              paymentTermsVersionId: "pt-1",
+              status: "paid",
+              payableAmountCents: 8000000n,
+              paidAmountCents: 8000000n
+            })
+          },
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              signingSubjectType: "our_company",
+              draftData: { historicalTakeover: true, relationship: "inside" }
+            })
+          }
+        }),
+        { sourceType: "settlement", settlementId: "st-down-paid", code: "FK-DOWN-PAID-1", requestedAmountCents: "100000" },
+        "user-1"
+      )
+    ).rejects.toThrow(new ConflictException("当前结算尚未归档生效，不能发起付款申请"));
   });
 });
