@@ -177,6 +177,26 @@ export function roundYuanToCentsNumber(amountYuan: number): number {
   return Number(cents) / 100;
 }
 
+export function isSupplementDecreaseExceeded(
+  originalEffectiveAmountYuan: string | null | undefined,
+  amountYuan: number | null | undefined
+): boolean {
+  if (
+    !originalEffectiveAmountYuan ||
+    amountYuan === null ||
+    amountYuan === undefined ||
+    !Number.isFinite(amountYuan) ||
+    amountYuan < 0
+  ) {
+    return false;
+  }
+  const origUnits = parseYuanToTenThousandthsBigInt(originalEffectiveAmountYuan);
+  const rawUnits = parseYuanToTenThousandthsBigInt(amountYuan.toFixed(4));
+  if (origUnits === null || rawUnits === null) return false;
+  const savedUnits = ((rawUnits + 50n) / 100n) * 100n;
+  return origUnits - rawUnits < 0n || origUnits - savedUnits < 0n;
+}
+
 export function computeSignedDeltaYuan(form: SimpleContractForm): string | null {
   if (form.contractTypeKey !== "change_supplement") return null;
   const rawUnits =
@@ -317,12 +337,7 @@ export function useSimpleContractWorkbench() {
     if (form.value.contractTypeKey !== "change_supplement" || form.value.changeDirection !== "decrease") return false;
     const orig = originalContractInfo.value;
     if (!orig || orig.isUnlimited || orig.currentEffectiveAmountYuan === null) return false;
-    const amount = form.value.amountYuan;
-    if (amount === null || !Number.isFinite(amount)) return false;
-    const origUnits = parseYuanToTenThousandthsBigInt(orig.currentEffectiveAmountYuan);
-    const amountUnits = parseYuanToTenThousandthsBigInt(amount.toFixed(4));
-    if (origUnits === null || amountUnits === null) return false;
-    return origUnits - amountUnits < 0n;
+    return isSupplementDecreaseExceeded(orig.currentEffectiveAmountYuan, form.value.amountYuan);
   });
   const hasCoreAmount = computed(() => {
     const amount = form.value.amountYuan;

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { FundAccountLedgerEntry } from "../api/fund-account.api";
 import { approvalStatusLabels } from "./approval-center/approval-center-view";
+import { filterLedgerEntries } from "./funds/fund-account-ledger.helpers";
 import { settlementStatusFilterOptions } from "./settlements/settlement-list.config";
 
 const PAGES_ROOT = resolve(__dirname);
@@ -94,12 +96,94 @@ describe("Audit 3B (PR-3B): Frontend P2 polish, status dictionaries, footer guar
     expect(principalSource).toContain('data-testid="principal-return-reversal-bank-fee-alert"');
     expect(principalSource).toContain("冲销本金归还实付不会自动冲销随单银行手续费");
     expect(principalSource).toContain('businessKindGroup", "bank_fee"');
+    expect(principalSource).toContain('params.set("dateFrom", normalizedPaidOn)');
+    expect(principalSource).toContain('params.set("dateTo", normalizedPaidOn)');
+    expect(principalSource).toContain('params.set("q", "垫资本金归还")');
     expect(principalSource).toContain("/资金账户/银行扣费/");
 
     expect(accountsSource).toContain(":initial-business-kind-group=");
+    expect(accountsSource).toContain(":initial-date-from=");
+    expect(accountsSource).toContain(":initial-date-to=");
     expect(accountsSource).toContain(":initial-keyword=");
     expect(ledgerPanelSource).toContain("initialBusinessKindGroup?: LedgerBusinessKindFilter");
+    expect(ledgerPanelSource).toContain("initialDateFrom?: string");
+    expect(ledgerPanelSource).toContain("initialDateTo?: string");
     expect(ledgerPanelSource).toContain("initialKeyword?: string");
+
+    // 实测 filterLedgerEntries：本金归还兜底链接参数 dateFrom/dateTo + businessKindGroup=bank_fee + q=垫资本金归还 能准确命中随单银行手续费流水
+    const targetBankFeeEntry: FundAccountLedgerEntry = {
+      id: "bf-reg-1",
+      entrySource: "bank_fee",
+      registrationId: "reg-bf-1",
+      executionId: null,
+      scopeKey: "company:co-1",
+      accountName: "甲公司对公户",
+      accountKind: "company",
+      kind: "bank_fee",
+      businessKind: "bank_fee",
+      businessKindLabel: "银行手续费",
+      status: "confirmed",
+      statusLabel: "已确认",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-15.0000",
+      originalAmountYuan: "15.0000",
+      balanceAfterYuan: "99985.0000",
+      occurredDate: "2026-12-30",
+      recordedAt: "2026-12-30T10:00:00.000Z",
+      sequenceOrder: 20,
+      businessCode: "YHFY-20261230-0001",
+      projectId: null,
+      projectName: null,
+      summary: "银行手续费（随单·垫资本金归还） · YHFY-20261230-0001",
+      payerName: "甲公司对公户",
+      payeeName: "银行扣费",
+      reason: "随单转账手续费 · 垫资本金归还",
+      evidenceReference: "随单转账手续费",
+      reconciliationNote: null,
+      actorName: "出纳",
+      confirmedByName: "出纳",
+      confirmedAt: "2026-12-30T10:00:00.000Z",
+      reviewNote: null,
+      closeReason: null,
+      closedByName: null,
+      detailPath: "/资金账户/银行扣费/bf-1",
+      detailActionLabel: "查看银行扣费",
+      sourceChanges: [],
+      coveredPaymentCount: 0,
+      approvalEvidence: [],
+      canConfirm: false,
+      canWithdraw: false,
+      pendingConfiguration: false
+    };
+    const otherDayEntry: FundAccountLedgerEntry = {
+      ...targetBankFeeEntry,
+      id: "bf-reg-2",
+      occurredDate: "2026-12-29",
+      sequenceOrder: 10
+    };
+    const otherTypeSameDayEntry: FundAccountLedgerEntry = {
+      ...targetBankFeeEntry,
+      id: "bf-reg-3",
+      sequenceOrder: 15,
+      summary: "银行手续费（随单·公司间内部转账 CT-2026-001） · YHFY-20261230-0002",
+      reason: "随单转账手续费 · 关联单据 CT-2026-001"
+    };
+    const matched = filterLedgerEntries(
+      [targetBankFeeEntry, otherDayEntry, otherTypeSameDayEntry],
+      {
+        scopeKey: "company:co-1",
+        dateFrom: "2026-12-30",
+        dateTo: "2026-12-30",
+        direction: "",
+        businessKindGroup: "bank_fee",
+        keyword: "垫资本金归还",
+        includeNonEffective: false,
+        includeOpeningIncluded: false
+      }
+    );
+    expect(matched.map((item) => item.id)).toEqual(["bf-reg-1"]);
   });
 
   it("unifies cross-page status dictionaries for abandoned, approved_pending_archive, and terminal approval_rejected", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeSignedDeltaYuan,
+  isSupplementDecreaseExceeded,
   resolveOriginalContractAmountSummary,
   roundYuanToCentsNumber
 } from "./use-simple-contract-workbench";
@@ -122,5 +123,11 @@ describe("resolveOriginalContractAmountSummary (P1-E)", () => {
         changeDirection: "unchanged"
       })
     ).toBe("0.0000");
+
+    // 对齐 SimpleContractStep1Form：同时校验 rawUnits 与按分半入后的 savedUnits
+    expect(isSupplementDecreaseExceeded("100.0050", 100.005)).toBe(true);
+    expect(isSupplementDecreaseExceeded("100.0050", 100.0)).toBe(false);
+    expect(isSupplementDecreaseExceeded("1200.0000", 1200.0001)).toBe(true);
+    expect(isSupplementDecreaseExceeded("1200.0000", 1200.0)).toBe(false);
   });
 });

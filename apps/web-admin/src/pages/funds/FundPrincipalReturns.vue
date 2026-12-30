@@ -249,12 +249,17 @@ const reversedBankFeeNotice = ref<{
 } | null>(null);
 const attachedBankFeeByPaymentId = ref<Record<string, BankFeeRecord | null>>({});
 
-function buildPrincipalReturnBankFeeLedgerPath(scopeKey: string, keyword?: string): string {
+function buildPrincipalReturnBankFeeLedgerPath(scopeKey: string, paidOn?: string): string {
   const params = new URLSearchParams();
   params.set("tab", "history");
   if (scopeKey.trim()) params.set("account", scopeKey.trim());
   params.set("businessKindGroup", "bank_fee");
-  if (keyword?.trim()) params.set("q", keyword.trim());
+  const normalizedPaidOn = paidOn?.trim() ?? "";
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(normalizedPaidOn)) {
+    params.set("dateFrom", normalizedPaidOn);
+    params.set("dateTo", normalizedPaidOn);
+  }
+  params.set("q", "垫资本金归还");
   return `/资金账户?${params.toString()}`;
 }
 

@@ -227,11 +227,18 @@ function normalizeLedgerBusinessKindQuery(raw: unknown): LedgerBusinessKindFilte
   const value = typeof raw === "string" ? raw.trim() : "";
   return ALLOWED_LEDGER_BUSINESS_KINDS.has(value) ? (value as LedgerBusinessKindFilter) : "";
 }
+const LEDGER_DATE_QUERY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+function normalizeLedgerDateQuery(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return LEDGER_DATE_QUERY_PATTERN.test(value) ? value : "";
+}
 const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
 const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
 const ledgerInitialBusinessKindGroup = ref<LedgerBusinessKindFilter>(
   normalizeLedgerBusinessKindQuery(route.query.businessKindGroup)
 );
+const ledgerInitialDateFrom = ref(normalizeLedgerDateQuery(route.query.dateFrom));
+const ledgerInitialDateTo = ref(normalizeLedgerDateQuery(route.query.dateTo));
 const ledgerInitialKeyword = ref(
   typeof route.query.q === "string" ? route.query.q.trim() : ""
 );
@@ -1200,9 +1207,11 @@ watch(
     route.query.account,
     route.query.includeNonEffective,
     route.query.businessKindGroup,
+    route.query.dateFrom,
+    route.query.dateTo,
     route.query.q
   ],
-  ([tab, account, includeNonEffective, businessKindGroup, keyword]) => {
+  ([tab, account, includeNonEffective, businessKindGroup, dateFrom, dateTo, keyword]) => {
     if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
       activeView.value = normalizeAllowedTab(tab);
     }
@@ -1214,6 +1223,12 @@ watch(
     }
     if (!isTargetReview.value && typeof businessKindGroup === "string") {
       ledgerInitialBusinessKindGroup.value = normalizeLedgerBusinessKindQuery(businessKindGroup);
+    }
+    if (!isTargetReview.value && typeof dateFrom === "string") {
+      ledgerInitialDateFrom.value = normalizeLedgerDateQuery(dateFrom);
+    }
+    if (!isTargetReview.value && typeof dateTo === "string") {
+      ledgerInitialDateTo.value = normalizeLedgerDateQuery(dateTo);
     }
     if (!isTargetReview.value && typeof keyword === "string") {
       ledgerInitialKeyword.value = keyword.trim();
@@ -2056,6 +2071,8 @@ onMounted(load);
           v-model:selected-scope-key="ledgerScopeKey"
           v-model:include-non-effective="ledgerIncludeNonEffective"
           :initial-business-kind-group="ledgerInitialBusinessKindGroup"
+          :initial-date-from="ledgerInitialDateFrom"
+          :initial-date-to="ledgerInitialDateTo"
           :initial-keyword="ledgerInitialKeyword"
           :accounts="data.accounts"
           :projects="data.projects"
