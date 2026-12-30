@@ -8,6 +8,56 @@ import { companyTransferRoles } from "./company-transfer.access";
 export const TRANSFER_KINDS = ["storage", "loan", "repayment"] as const;
 export const TRANSFER_LABELS = { storage: "资金转存", loan: "临时借款调剂", repayment: "归还已有往来" };
 export const TRANSFER_APPROVAL_NODES = [{ name: "董事长或总经理终审", mode: "any", roleKeys: ["chairman", "general_manager"] }];
+
+export function isThirdPartyRepaymentTransfer(
+  row: Pick<CompanyTransfer, "kind" | "sourceCompanyId" | "repaymentDebtorCompanyId">
+): boolean {
+  return (
+    row.kind === "repayment" &&
+    Boolean(row.repaymentDebtorCompanyId) &&
+    row.repaymentDebtorCompanyId !== row.sourceCompanyId
+  );
+}
+
+export function resolveOriginalTransferDebtSides(
+  original: Pick<
+    CompanyTransfer,
+    | "kind"
+    | "status"
+    | "sourceCompanyId"
+    | "destinationCompanyId"
+    | "repaymentDebtorCompanyId"
+    | "sourceProjectId"
+    | "destinationProjectId"
+  >
+): {
+  isThirdPartyRepayment: boolean;
+  creditorCompanyId: string;
+  debtorCompanyId: string;
+  creditorProjectId: string | null;
+  debtorProjectId: string | null;
+} | null {
+  if (original.status !== "approved") return null;
+  if (original.kind === "loan") {
+    return {
+      isThirdPartyRepayment: false,
+      creditorCompanyId: original.sourceCompanyId,
+      debtorCompanyId: original.destinationCompanyId,
+      creditorProjectId: original.sourceProjectId,
+      debtorProjectId: original.destinationProjectId
+    };
+  }
+  if (isThirdPartyRepaymentTransfer(original)) {
+    return {
+      isThirdPartyRepayment: true,
+      creditorCompanyId: original.sourceCompanyId,
+      debtorCompanyId: original.repaymentDebtorCompanyId!,
+      creditorProjectId: original.sourceProjectId,
+      debtorProjectId: original.sourceProjectId
+    };
+  }
+  return null;
+}
 export function accountIdentity(value: unknown) { if (typeof value !== "string") throw new BadRequestException("请填写完整银行账号"); const account = value.normalize("NFKC").replace(/[\s-]/gu, "").toLowerCase(); if (!/^[a-z0-9]{8,40}$/u.test(account)) throw new BadRequestException("银行账号格式不正确"); return { hash: createHash("sha256").update(account).digest("hex"), last4: account.slice(-4) }; }
 export function optionalAccountIdentity(value: unknown): { hash: string | null; last4: string | null } {
   if (value === undefined || value === null) return { hash: null, last4: null };

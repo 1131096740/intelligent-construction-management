@@ -1,4 +1,9 @@
-import { companyRepaymentCorrectionDelta, originalSourceKey, readLegacyTransferDebt } from "./company-transfer-legacy";
+import {
+  companyRepaymentCorrectionDelta,
+  originalSourceKey,
+  readLegacyTransferDebt,
+  transferRepaymentUsage
+} from "./company-transfer-legacy";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type CompanyTransfer } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -21,8 +26,10 @@ import {
   TRANSFER_APPROVAL_NODES,
   companyTransferV2Approvals,
   companyTransferV2Duties,
+  isThirdPartyRepaymentTransfer,
   lockCompanyTransfers,
   optionalAccountIdentity,
+  resolveOriginalTransferDebtSides,
   transferScope,
   transferTotals
 } from "./company-transfer.domain";
@@ -105,8 +112,22 @@ export class CompanyTransferService {
     let limit = 0n;
     if (input.originalTransferId) {
       const r = await tx.companyTransfer.findUnique({ where: { id: input.originalTransferId } });
-      if (!r || r.kind !== "loan" || r.status !== "approved" || r.sourceCompanyId !== input.destinationCompanyId || r.destinationCompanyId !== debtor || r.sourceProjectId !== input.destinationProjectId || r.destinationProjectId !== input.sourceProjectId) throw new BadRequestException("归还双方和资金归属必须与原借款相反");
-      const v1Received = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, ...(at ? { occurredAt: { lte: at } } : {}) } })).received;
+      const sides = r && (!excludeId || r.id !== excludeId) ? resolveOriginalTransferDebtSides(r) : null;
+      if (
+        !r ||
+        !sides ||
+        sides.creditorCompanyId !== input.destinationCompanyId ||
+        sides.debtorCompanyId !== debtor ||
+        sides.creditorProjectId !== input.destinationProjectId ||
+        sides.debtorProjectId !== input.sourceProjectId
+      ) {
+        throw new BadRequestException(
+          r && isThirdPartyRepaymentTransfer(r)
+            ? "归还双方和资金归属须对应原第三方代还形成的新往来"
+            : "归还双方和资金归属必须与原借款相反"
+        );
+      }
+      const v1NetReceived = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, ...(at ? { occurredAt: { lte: at } } : {}) } })).netReceived;
       const v2ExecDelegate = (tx as unknown as { registeredCompanyTransferExecution?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ amountCents: bigint }>> } }).registeredCompanyTransferExecution;
       const v2Received = v2ExecDelegate?.findMany
         ? (await v2ExecDelegate.findMany({
@@ -118,7 +139,8 @@ export class CompanyTransferService {
             select: { amountCents: true }
           })).reduce((sum, item) => sum + item.amountCents, 0n)
         : 0n;
-      limit = v1Received + v2Received;
+      const rawLimit = v1NetReceived + v2Received;
+      limit = rawLimit > 0n ? rawLimit : 0n;
     }
     else if (input.originalProxyId) {
 const r = await tx.contractProxyExecution.findUnique({ where: { id: input.originalProxyId! } }); const s = r?.frozenSource as { debtor?: { kind: string; id: string }; actualPayer?: { kind: string; id: string } } | undefined;
@@ -875,6 +897,14 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         if (observation.occurredAt < receipt.occurredAt || chinaDateOnly(observation.occurredAt) > chinaDateOnly() ||
           returned + observation.amountCents > receipt.amountCents) {
           throw new ConflictException("退款或银行退回超过原到账剩余额度，或发生日期不符");
+        }
+        if (typeof tx.companyTransfer?.findMany === "function") {
+          const downstreamUsage = await transferRepaymentUsage(tx, { originalTransferId: row.id });
+          const requiredFloor = downstreamUsage.reserved > downstreamUsage.received ? downstreamUsage.reserved : downstreamUsage.received;
+          const netAfterReturn = transferTotals(events).netReceived - observation.amountCents;
+          if (netAfterReturn < requiredFloor) {
+            throw new ConflictException("该笔第三方代还已存在关联归还单，退款后净代还余额将低于已关联或已归还金额，请先处理对应归还单");
+          }
         }
       }
       if (input.kind === "outgoing") {

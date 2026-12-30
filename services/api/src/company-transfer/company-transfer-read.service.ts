@@ -249,6 +249,7 @@ return this.prisma.$transaction(async tx => {
       const allowedSet = new Set(allowed);
       const visibleSet = new Set(visible);
       const permittedSide = (p: string | null) => all || (!!p && allowedSet.has(p));
+      const netReceivedById = new Map<string, bigint>();
       const result = await Promise.all(rows.map(async r => {
         const protocolVersion = r.protocolVersion ?? 1;
         const isV2 = protocolVersion === 2;
@@ -259,6 +260,7 @@ return this.prisma.$transaction(async tx => {
         const totals = isV2
           ? { sent: v2Totals.confirmed, received: v2Totals.confirmed, returned: 0n, netReceived: v2Totals.confirmed, inTransit: 0n }
           : v1Totals;
+        netReceivedById.set(r.id, totals.netReceived > 0n ? totals.netReceived : 0n);
         const parties = r.frozenParties as { source: { name: string }; destination: { name: string } };
         const approval = r.approvalInstanceId ? approvalById.get(r.approvalInstanceId) : undefined;
         const identity = approval ? resolveApprovalReviewIdentity({ node: (approval.frozenNodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: global as RoleKey[] }) : null;
@@ -370,8 +372,29 @@ return this.prisma.$transaction(async tx => {
       const financeProjects = ordinaryAllowed.filter(p => (scopes.get(p) ?? []).some(r => ["finance_staff", "finance_director"].includes(r)));
       const proxyProjects = comprehensive ? visible : financeProjects;
       const proxyRows = finance || proxyProjects.length ? await tx.contractProxyExecution.findMany({ where: { entryKind: "payment", status: "confirmed", ...(!finance ? { projectId: { in: proxyProjects } } : {}) }, select: { id: true, projectId: true, amountCents: true, frozenSource: true } }) : [];
-      const loanCandidates = result.filter(r => r.kind === "loan" && BigInt(r.receivedCents) > 0n);
+      const loanCandidates = result.filter(r => {
+        if (r.status !== "approved") return false;
+        if (r.kind === "loan") return BigInt(r.receivedCents) > 0n;
+        if (r.kind === "repayment" && r.onBehalfRepayment) {
+          if ((netReceivedById.get(r.id) ?? 0n) <= 0n) return false;
+          if (query.companyId && r.sourceCompanyId !== query.companyId && r.repaymentDebtorCompanyId !== query.companyId) {
+            return false;
+          }
+          if (query.projectId && r.sourceProjectId !== query.projectId) {
+            return false;
+          }
+          if ((!all || projectsOnly) && (!r.sourceProjectId || !(all ? authorizedProjects : ordinaryAllowed).includes(r.sourceProjectId))) {
+            return false;
+          }
+          return true;
+        }
+        return false;
+      });
+      const thirdPartyCandidateIds = loanCandidates
+        .filter(r => r.kind === "repayment" && r.onBehalfRepayment)
+        .map(r => r.id);
       const loanReceiptByTransferId = new Map<string, bigint>();
+      const thirdPartySettledReturnByTransferId = new Map<string, bigint>();
       let usedLoanGroupBy = false;
       if (loanCandidates.length && typeof tx.companyTransferEvent.groupBy === "function") {
         usedLoanGroupBy = true;
@@ -382,6 +405,20 @@ return this.prisma.$transaction(async tx => {
         });
         for (const item of grouped) {
           loanReceiptByTransferId.set(item.transferId, item._sum.amountCents ?? 0n);
+        }
+        if (thirdPartyCandidateIds.length) {
+          const settledReturns = await tx.companyTransferEvent.groupBy({
+            by: ["transferId"],
+            where: {
+              transferId: { in: thirdPartyCandidateIds },
+              kind: "returned",
+              returnedIncomingEventId: { not: null }
+            },
+            _sum: { amountCents: true }
+          });
+          for (const item of settledReturns) {
+            thirdPartySettledReturnByTransferId.set(item.transferId, item._sum.amountCents ?? 0n);
+          }
         }
       }
       const loanV2ReceiptByTransferId = new Map<string, bigint>();
@@ -396,12 +433,48 @@ return this.prisma.$transaction(async tx => {
       }
       const loanOptions = [];
       for (const r of loanCandidates) {
+        const isThirdParty = r.kind === "repayment" && r.onBehalfRepayment;
         const usage = await transferRepaymentUsage(tx, { originalTransferId: r.id }, until);
-        const currentV1ReceiptSum = usedLoanGroupBy
+        const currentV1Incoming = usedLoanGroupBy
           ? (loanReceiptByTransferId.get(r.id) ?? 0n)
-          : (await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "incoming" }, _sum: { amountCents: true } }))._sum.amountCents ?? 0n;
-        const currentReceiptSum = currentV1ReceiptSum + (loanV2ReceiptByTransferId.get(r.id) ?? 0n);
-        loanOptions.push({ ...r, remainingCents: (BigInt(r.receivedCents) - usage.received).toString(), availableCents: (currentReceiptSum - usage.reserved).toString() });
+          : typeof tx.companyTransferEvent.aggregate === "function"
+            ? ((await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "incoming" }, _sum: { amountCents: true } }))._sum.amountCents ?? 0n)
+            : 0n;
+        const currentV1SettledReturned = !isThirdParty
+          ? 0n
+          : usedLoanGroupBy
+            ? (thirdPartySettledReturnByTransferId.get(r.id) ?? 0n)
+            : typeof tx.companyTransferEvent.aggregate === "function"
+              ? ((await tx.companyTransferEvent.aggregate({
+                  where: { transferId: r.id, kind: "returned", returnedIncomingEventId: { not: null } },
+                  _sum: { amountCents: true }
+                }))._sum.amountCents ?? 0n)
+              : 0n;
+        const currentV1NetSum = currentV1Incoming > currentV1SettledReturned ? currentV1Incoming - currentV1SettledReturned : 0n;
+        const currentReceiptSum = currentV1NetSum + (loanV2ReceiptByTransferId.get(r.id) ?? 0n);
+        if (isThirdParty) {
+          const asOfNet = netReceivedById.get(r.id) ?? 0n;
+          const remainingCents = asOfNet > usage.received ? asOfNet - usage.received : 0n;
+          const availableCents = currentReceiptSum > usage.reserved ? currentReceiptSum - usage.reserved : 0n;
+          if (remainingCents <= 0n && availableCents <= 0n) continue;
+          loanOptions.push({
+            ...r,
+            // Project the newly created A -> C on-behalf debt as creditor(C) -> debtor(A)
+            // scoped to r.sourceProjectId so repayment pickers pre-fill A -> C cleanly.
+            destinationCompanyId: r.repaymentDebtorCompanyId,
+            destinationCompany: r.repaymentDebtorCompany,
+            destinationProjectId: r.sourceProjectId,
+            destinationScope: r.sourceScope,
+            remainingCents: remainingCents.toString(),
+            availableCents: availableCents.toString()
+          });
+        } else {
+          loanOptions.push({
+            ...r,
+            remainingCents: (BigInt(r.receivedCents) - usage.received).toString(),
+            availableCents: (currentReceiptSum - usage.reserved).toString()
+          });
+        }
       }
       const legacyOptions = [];
       if (finance || proxyProjects.length) {
