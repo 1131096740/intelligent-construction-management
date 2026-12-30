@@ -257,6 +257,8 @@ const statusOptions = [
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
+  { label: "待归档（旧版）", value: "approved_pending_archive" },
+  { label: "已归档（旧版）", value: "archived" },
   { label: "已完成", value: "closed" },
   { label: "已结束（已放弃）", value: "abandoned" }
 ];
@@ -271,6 +273,8 @@ const quickViewTabs = [
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
+  { label: "待归档（旧版）", value: "approved_pending_archive" },
+  { label: "已归档（旧版）", value: "archived" },
   { label: "已完成", value: "closed" },
   { label: "已结束", value: "abandoned" }
 ] as const;

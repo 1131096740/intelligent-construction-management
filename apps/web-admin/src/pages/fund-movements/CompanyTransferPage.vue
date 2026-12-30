@@ -2,6 +2,7 @@
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { fetchRelatedApprovals, type ApprovalProgress } from "../../api/approval-progress.api";
+import { fetchBankFees, type BankFeeRecord } from "../../api/bank-fee.api";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
@@ -461,6 +462,70 @@ const registeredExecForm = reactive({
 const voidTransferTarget = ref<TransferRow | null>(null);
 const voidTransferLoading = ref(false);
 const voidTransferError = ref<string | null>(null);
+const reversedBankFeeNotice = ref<{
+  transferCode: string;
+  scopeKey: string;
+  fee: BankFeeRecord | null;
+  fallbackPath: string;
+} | null>(null);
+const attachedBankFeeByExecId = ref<Record<string, BankFeeRecord | null>>({});
+
+function buildTransferBankFeeLedgerPath(sourceCompanyId: string, transferCode?: string): string {
+  const params = new URLSearchParams();
+  params.set("tab", "history");
+  if (sourceCompanyId.trim()) params.set("account", `company:${sourceCompanyId.trim()}`);
+  params.set("businessKindGroup", "bank_fee");
+  if (transferCode?.trim()) params.set("q", transferCode.trim());
+  return `/资金账户?${params.toString()}`;
+}
+
+function resolveTransferExecBankFeePath(
+  row: Pick<TransferRow, "sourceCompanyId" | "code">,
+  exec: Pick<RegisteredCompanyTransferExecution, "id">
+): string {
+  const matched = attachedBankFeeByExecId.value[exec.id];
+  if (matched?.id) {
+    return `/资金账户/银行扣费/${encodeURIComponent(matched.id)}`;
+  }
+  return buildTransferBankFeeLedgerPath(row.sourceCompanyId, row.code);
+}
+
+function resolveTransferExecBankFeeLabel(exec: Pick<RegisteredCompanyTransferExecution, "id">): string {
+  const matched = attachedBankFeeByExecId.value[exec.id];
+  if (matched?.code) {
+    return `查看关联银行手续费（${matched.code}）`;
+  }
+  return "查看关联银行手续费";
+}
+
+async function lookupTransferExecutionAttachedBankFee(
+  sourceCompanyId: string,
+  executionId: string
+): Promise<BankFeeRecord | null> {
+  if (!sourceCompanyId.trim()) return null;
+  try {
+    const result = await fetchBankFees({
+      scopeKey: `company:${sourceCompanyId.trim()}`,
+      entryMode: "attached_to_payment",
+      includeReversed: true
+    });
+    const matched =
+      (result?.items ?? []).find(
+        (item) =>
+          item.sourceBusinessType === "company_transfer" &&
+          item.sourceBusinessId === executionId
+      ) ?? null;
+    if (matched) {
+      attachedBankFeeByExecId.value = {
+        ...attachedBankFeeByExecId.value,
+        [executionId]: matched
+      };
+    }
+    return matched;
+  } catch {
+    return null;
+  }
+}
 
 const registeredRemainingAfterEnterCents = computed(() => {
   if (!selected.value || !registeredContext.value) return 0n;
@@ -1715,6 +1780,16 @@ async function save() {
         confirmationPassword: password.value,
         idempotencyKey: key
       });
+      const matchedFee = await lookupTransferExecutionAttachedBankFee(
+        row.sourceCompanyId,
+        target.id
+      );
+      reversedBankFeeNotice.value = {
+        transferCode: row.code,
+        scopeKey: `company:${row.sourceCompanyId}`,
+        fee: matchedFee,
+        fallbackPath: buildTransferBankFeeLedgerPath(row.sourceCompanyId, row.code)
+      };
     } else {
       await executeCompanyTransferWithCapability(selected.value!.id, {
         kind: mode.value,
@@ -2021,6 +2096,38 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </template>
     </JgPageHeader>
     <t-alert v-if="error && !mode" theme="error" :message="error" />
+    <t-alert
+      v-if="reversedBankFeeNotice"
+      data-testid="transfer-reversal-bank-fee-alert"
+      theme="warning"
+      :title="
+        reversedBankFeeNotice.fee
+          ? `互转 ${reversedBankFeeNotice.transferCode} 已冲销 · 关联随单银行手续费未自动冲销（${reversedBankFeeNotice.fee.code} · ${formatYuanDisplay(reversedBankFeeNotice.fee.amountYuan)} · ${reversedBankFeeNotice.fee.statusLabel}）`
+          : `互转 ${reversedBankFeeNotice.transferCode} 已冲销 · 提示：冲销转账不会自动冲销关联银行手续费`
+      "
+      :message="
+        reversedBankFeeNotice.fee?.status === 'reversed'
+          ? '该笔随单银行手续费已单独冲销，可点击右侧直达查看留痕记录。'
+          : '按公司银行扣费记账口径，银行不退手续费，冲销互转默认保留原手续费；如该笔手续费确属误录，请点击右侧直达关联银行手续费记录由财务主管单独冲销。'
+      "
+    >
+      <template #operation>
+        <JgBusinessRecordLink
+          :new-tab="true"
+          :to="
+            reversedBankFeeNotice.fee
+              ? `/资金账户/银行扣费/${encodeURIComponent(reversedBankFeeNotice.fee.id)}`
+              : reversedBankFeeNotice.fallbackPath
+          "
+          :label="
+            reversedBankFeeNotice.fee
+              ? `查看手续费单（${reversedBankFeeNotice.fee.code}）`
+              : '前往资金明细查看银行手续费'
+          "
+          size="small"
+        />
+      </template>
+    </t-alert>
     <template v-if="isTransferDetail">
       <t-space size="small">
         <router-link :to="ledgerLink">返回公司互转台账</router-link>
@@ -2311,6 +2418,18 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   冲销该笔转账
                 </t-button>
               </div>
+              <p
+                v-if="exec.status === 'reversed'"
+                class="transfer-hint"
+              >
+                冲销互转不自动冲减银行手续费，如系误录请单独核查：
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="resolveTransferExecBankFeePath(r, exec)"
+                  :label="resolveTransferExecBankFeeLabel(exec)"
+                  size="small"
+                />
+              </p>
               <div
                 v-if="exec.voucherFileId && isFilePreviewOpen(`voucher:${exec.id}`)"
                 class="transfer-file-gallery"
@@ -2605,6 +2724,18 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           </p>
           <p v-if="exec.status === 'reversed' && exec.reversalReason" class="transfer-hint">
             冲销说明：{{ exec.reversalReason }}{{ exec.reversedByName ? `（冲销人：${exec.reversedByName}）` : '' }}
+          </p>
+          <p
+            v-if="exec.status === 'reversed'"
+            class="transfer-hint"
+          >
+            冲销互转不自动冲减银行手续费，如系误录请单独核查：
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="resolveTransferExecBankFeePath(r, exec)"
+              :label="resolveTransferExecBankFeeLabel(exec)"
+              size="small"
+            />
           </p>
           <div class="transfer-execution-item__actions">
             <t-button
@@ -3010,6 +3141,10 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             <t-alert
               theme="warning"
               message="冲销将同步恢复转出公司与转入公司的资金账户余额及来源批次；若转入批次已被后续付款占用或双方账户跨过已确认余额更正，系统将自动拦截。"
+            />
+            <t-alert
+              theme="info"
+              message="提示：按公司银行扣费记账口径，冲销本笔转账不会自动冲销关联的随单银行手续费；如该笔手续费确属误录，冲销后请前往关联银行手续费记录由财务主管单独冲销。"
             />
             <p v-if="selectedReversalExecution">
               待冲销转账：{{ selected?.code }} · {{ selectedReversalExecution.paidOn }} · {{ formatCentsDisplay(selectedReversalExecution.amountCents) }}

@@ -24,6 +24,7 @@ import JgVoidRemainingAfterPayField from "../../components/JgVoidRemainingAfterP
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import { fetchBankFees, type BankFeeRecord } from "../../api/bank-fee.api";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -240,6 +241,67 @@ const reverseForm = reactive({
   confirmationPassword: "",
   idempotencyKey: ""
 });
+const reversedBankFeeNotice = ref<{
+  scopeKey: string;
+  paidOn: string;
+  fee: BankFeeRecord | null;
+  fallbackPath: string;
+} | null>(null);
+const attachedBankFeeByPaymentId = ref<Record<string, BankFeeRecord | null>>({});
+
+function buildPrincipalReturnBankFeeLedgerPath(scopeKey: string, keyword?: string): string {
+  const params = new URLSearchParams();
+  params.set("tab", "history");
+  if (scopeKey.trim()) params.set("account", scopeKey.trim());
+  params.set("businessKindGroup", "bank_fee");
+  if (keyword?.trim()) params.set("q", keyword.trim());
+  return `/资金账户?${params.toString()}`;
+}
+
+function resolvePrincipalReturnBankFeePath(payment: PrincipalReturnPayment): string {
+  const matched = attachedBankFeeByPaymentId.value[payment.id];
+  if (matched?.id) {
+    return `/资金账户/银行扣费/${encodeURIComponent(matched.id)}`;
+  }
+  return buildPrincipalReturnBankFeeLedgerPath(payment.scopeKey, payment.paidOn);
+}
+
+function resolvePrincipalReturnBankFeeLabel(payment: PrincipalReturnPayment): string {
+  const matched = attachedBankFeeByPaymentId.value[payment.id];
+  if (matched?.code) {
+    return `查看关联银行手续费（${matched.code}）`;
+  }
+  return "查看关联银行手续费";
+}
+
+async function lookupPrincipalReturnAttachedBankFee(
+  scopeKey: string,
+  paymentId: string
+): Promise<BankFeeRecord | null> {
+  if (!scopeKey || scopeKey === "public_cash") return null;
+  try {
+    const result = await fetchBankFees({
+      scopeKey,
+      entryMode: "attached_to_payment",
+      includeReversed: true
+    });
+    const matched =
+      (result?.items ?? []).find(
+        (item) =>
+          item.sourceBusinessType === "principal_return_payment" &&
+          item.sourceBusinessId === paymentId
+      ) ?? null;
+    if (matched) {
+      attachedBankFeeByPaymentId.value = {
+        ...attachedBankFeeByPaymentId.value,
+        [paymentId]: matched
+      };
+    }
+    return matched;
+  } catch {
+    return null;
+  }
+}
 const statusNames = {
   draft: "草稿",
   abandoned: "已放弃",
@@ -986,6 +1048,19 @@ async function submitReversePayment() {
     reverseTarget.value = null;
     reverseForm.confirmationPassword = "";
     notice.value = "已冲销该笔本金归还实付，资金账户余额与待归还本金已同步恢复";
+    if (payment.scopeKey !== "public_cash") {
+      const matchedFee = await lookupPrincipalReturnAttachedBankFee(payment.scopeKey, payment.id);
+      if (isCurrent()) {
+        reversedBankFeeNotice.value = {
+          scopeKey: payment.scopeKey,
+          paidOn: payment.paidOn,
+          fee: matchedFee,
+          fallbackPath: buildPrincipalReturnBankFeeLedgerPath(payment.scopeKey, payment.paidOn)
+        };
+      }
+    } else {
+      reversedBankFeeNotice.value = null;
+    }
     emit("refreshAccounts");
     await load();
     emit("mutated", {
@@ -1044,6 +1119,38 @@ async function submitReversePayment() {
       theme="info"
       :message="notice"
     />
+    <t-alert
+      v-if="reversedBankFeeNotice"
+      data-testid="principal-return-reversal-bank-fee-alert"
+      theme="warning"
+      :title="
+        reversedBankFeeNotice.fee
+          ? `关联随单银行手续费未自动冲销（${reversedBankFeeNotice.fee.code} · ${formatLedgerMoney(reversedBankFeeNotice.fee.amountYuan)} · ${reversedBankFeeNotice.fee.statusLabel}）`
+          : '提示：本金归还冲销不会自动冲销关联的随单银行手续费'
+      "
+      :message="
+        reversedBankFeeNotice.fee?.status === 'reversed'
+          ? '该笔随单银行手续费已单独冲销，可点击右侧直达查看留痕记录。'
+          : '按公司银行扣费记账口径，银行不退手续费，冲销本金归还默认保留原手续费；若该笔手续费确属误录，请点击右侧直达关联银行手续费记录由财务主管单独冲销。'
+      "
+    >
+      <template #operation>
+        <JgBusinessRecordLink
+          :new-tab="true"
+          :to="
+            reversedBankFeeNotice.fee
+              ? `/资金账户/银行扣费/${encodeURIComponent(reversedBankFeeNotice.fee.id)}`
+              : reversedBankFeeNotice.fallbackPath
+          "
+          :label="
+            reversedBankFeeNotice.fee
+              ? `查看手续费单（${reversedBankFeeNotice.fee.code}）`
+              : '前往资金明细查看银行手续费'
+          "
+          size="small"
+        />
+      </template>
+    </t-alert>
 
     <t-card
       v-if="pending"
@@ -1243,6 +1350,18 @@ async function submitReversePayment() {
                         class="principal-returns__muted"
                       >
                         （原因：{{ payment.reversalReason }}）
+                      </span>
+                      <span
+                        v-if="payment.status === 'reversed' && payment.scopeKey !== 'public_cash'"
+                        class="principal-returns__muted"
+                      >
+                        冲销不自动冲减银行手续费，如系误录请单独核查：
+                        <JgBusinessRecordLink
+                          :new-tab="true"
+                          :to="resolvePrincipalReturnBankFeePath(payment)"
+                          :label="resolvePrincipalReturnBankFeeLabel(payment)"
+                          size="small"
+                        />
                       </span>
                       <t-button
                         v-if="payment.canReverse"
@@ -1495,6 +1614,18 @@ async function submitReversePayment() {
                 class="principal-returns__muted"
               >
                 （原因：{{ payment.reversalReason }}）
+              </span>
+              <span
+                v-if="payment.status === 'reversed' && payment.scopeKey !== 'public_cash'"
+                class="principal-returns__muted"
+              >
+                冲销不自动冲减银行手续费，如系误录请单独核查：
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="resolvePrincipalReturnBankFeePath(payment)"
+                  :label="resolvePrincipalReturnBankFeeLabel(payment)"
+                  size="small"
+                />
               </span>
               <t-button
                 v-if="payment.canReverse"
@@ -1780,6 +1911,11 @@ async function submitReversePayment() {
       >
         将冲销 {{ reverseTarget.payment.paidOn }} · {{ accountName(reverseTarget.payment.scopeKey) }} · {{ formatLedgerMoney(reverseTarget.payment.amountYuan) }} 的归还实付记录，同步回补原资金账户余额与来源批次，并恢复对应待归还本金。
       </p>
+      <t-alert
+        v-if="reverseTarget && reverseTarget.payment.scopeKey !== 'public_cash'"
+        theme="info"
+        message="提示：按公司银行扣费记账口径，冲销本金归还实付不会自动冲销随单银行手续费；如该笔手续费确属误录，冲销后请前往关联银行手续费记录由财务主管单独冲销。"
+      />
       <t-form
         v-if="reverseTarget"
         label-align="top"

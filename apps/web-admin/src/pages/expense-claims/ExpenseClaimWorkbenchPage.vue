@@ -37,7 +37,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import type { JgResultStateAction } from "../../components/jg-result-state.config";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
-import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -45,9 +45,8 @@ import {
   sanitizeLedgerDisplayText
 } from "../../lib/ledger-plain-text";
 import {
-  formatCentsBigIntYuan,
-  sumCentsValues,
-  sumDisplayAmounts
+  formatTenThousandthsBigIntYuan,
+  sumDisplayAmountsScaled
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 
@@ -103,7 +102,9 @@ const canOpenFundsBatchPayment = computed(() =>
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys
   ) &&
-  [...userRoleSet.value].some(role => role === "finance_staff" || role === "comprehensive_director")
+  [...userRoleSet.value].some(
+    role => role === "finance_staff" || role === "finance_director" || role === "comprehensive_director"
+  )
 );
 const canCreateExpenseClaim = computed(() => {
   const roles = userRoleSet.value;
@@ -482,16 +483,25 @@ useUrlQuerySync({
 });
 const expensePageFootData = computed(() => {
   if (!displayRows.value.length) return [];
-  const requested = sumCentsValues(displayRows.value.map((row) => row.requestedAmountCents));
-  const settled = sumDisplayAmounts(displayRows.value.map((row) => settledAmount(row)));
-  const outstanding = sumDisplayAmounts(displayRows.value.map((row) => outstandingAmount(row)));
+  const requested = sumDisplayAmountsScaled(
+    displayRows.value.map((row) =>
+      row.requestedAmountYuan != null && row.requestedAmountYuan.trim() !== ""
+        ? row.requestedAmountYuan
+        : formatCentsDisplay(row.requestedAmountCents)
+    )
+  );
+  const settled = sumDisplayAmountsScaled(displayRows.value.map((row) => settledAmount(row)));
+  const outstanding = sumDisplayAmountsScaled(displayRows.value.map((row) => outstandingAmount(row)));
   const firstColKey = String(visibleTableColumns.value[0]?.colKey ?? "code");
   return [
     {
       [firstColKey]: `本页合计（${displayRows.value.length} 笔）`,
-      requestedAmount: requested.count > 0 ? formatCentsBigIntYuan(requested.totalCents) : "—",
-      settledAmount: settled.count > 0 ? formatCentsBigIntYuan(settled.totalCents) : "—",
-      outstandingAmount: outstanding.count > 0 ? formatCentsBigIntYuan(outstanding.totalCents) : "—"
+      requestedAmount:
+        requested.count > 0 ? formatTenThousandthsBigIntYuan(requested.totalTenThousandths) : "—",
+      settledAmount:
+        settled.count > 0 ? formatTenThousandthsBigIntYuan(settled.totalTenThousandths) : "—",
+      outstandingAmount:
+        outstanding.count > 0 ? formatTenThousandthsBigIntYuan(outstanding.totalTenThousandths) : "—"
     }
   ];
 });
@@ -530,6 +540,7 @@ const statusOptions = [
   { label: "部分公司付款", value: "部分公司付款" },
   { label: "公司补付完成", value: "公司补付完成" },
   { label: "待放款", value: "待放款" },
+  { label: "部分放款", value: "部分放款" },
   { label: "已放款", value: "已放款" },
   { label: "借款冲销完成", value: "借款冲销完成" },
   { label: "审批通过，无需付款", value: "审批通过，无需付款" },
@@ -722,7 +733,7 @@ function formatLedgerMoney(amountYuan: string | null | undefined, amountCents: s
   if (amountYuan != null && amountYuan.trim() !== "") {
     return formatYuanDisplay(amountYuan);
   }
-  return formatYuanDisplay(centsTextToYuanText(amountCents));
+  return formatCentsDisplay(amountCents);
 }
 
 const ONLINE_LOAN_DISBURSABLE_STATUSES = new Set([

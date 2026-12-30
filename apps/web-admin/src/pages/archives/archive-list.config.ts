@@ -455,24 +455,15 @@ export function isPaymentArchiveRow(
 
 export function resolveEffectiveArchiveDownloadAccess(
   row: Pick<ArchiveLedgerRow, "id" | "documentType" | "targetPath" | "canDownload" | "disabledReason">,
-  actorRoleKeys: readonly RoleKey[] | undefined
+  actorRoleKeys?: readonly RoleKey[]
 ): { canDownload: boolean; disabledReason: string | null } {
+  // 后端已按当前业务参与人、冻结审批人及岗位给出权威 canDownload，前端不再用静态 10 岗名单覆写阻断
+  void actorRoleKeys;
   if (!row.canDownload) {
     return {
       canDownload: false,
       disabledReason: row.disabledReason ?? "当前资料暂不可下载"
     };
-  }
-  if (isPaymentArchiveRow(row)) {
-    const hasPaymentReadRole = (actorRoleKeys ?? []).some((role) =>
-      ARCHIVE_PAYMENT_DOWNLOAD_ROLE_KEYS.has(role)
-    );
-    if (!hasPaymentReadRole) {
-      return {
-        canDownload: false,
-        disabledReason: "当前账号岗位无权预览或下载该付款档案（需财务、合同部主管、综合部主管、项目经理或管理层权限）"
-      };
-    }
   }
   return {
     canDownload: true,

@@ -209,6 +209,29 @@ describe("SimpleContractStep1Form contract type options", () => {
     expect(form.advanceLimitYuan).toBeNull();
   });
 
+  it("enforces 2-decimal precision on change_supplement inputs to match backend persistence without silent truncation (PR-3B)", async () => {
+    const { form, bindings } = await mountStep1(
+      makeForm({
+        contractTypeKey: "change_supplement",
+        changeDirection: "increase",
+        amountNature: "fixed",
+        pricingMode: "固定总价",
+        amountYuan: null
+      }),
+      "new_contract"
+    );
+
+    // 4-decimal input on change_supplement is not silently accepted as valid truncated cents
+    bindings.onAmountInput("100.1234");
+    expect(form.amountYuan).toBeNull();
+    expect(bindings.amountInputText.value).toBe("100.1234");
+
+    // 2-decimal input is accepted cleanly
+    bindings.onAmountInput("100.25");
+    expect(form.amountYuan).toBe(100.25);
+    expect(bindings.amountInputText.value).toBe("100.25");
+  });
+
   it("resets dirty money draft text when switching form object or versionId", async () => {
     type Node = { tag: string; children: Node[] };
     const makeNode = (tag: string): Node => ({ tag, children: [] });

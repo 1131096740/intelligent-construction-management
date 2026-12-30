@@ -169,15 +169,28 @@ function newForm(typeKey: string, change: boolean): SimpleContractForm {
   };
 }
 
-function computeSignedDeltaYuan(form: SimpleContractForm): string | null {
+export function roundYuanToCentsNumber(amountYuan: number): number {
+  if (!Number.isFinite(amountYuan) || amountYuan < 0) return amountYuan;
+  const units = parseYuanToTenThousandthsBigInt(amountYuan.toFixed(4));
+  if (units === null || units < 0n) return amountYuan;
+  const cents = (units + 50n) / 100n;
+  return Number(cents) / 100;
+}
+
+export function computeSignedDeltaYuan(form: SimpleContractForm): string | null {
   if (form.contractTypeKey !== "change_supplement") return null;
-  const direction = form.changeDirection ?? (form.amountYuan && Math.round(form.amountYuan * 100) > 0 ? "increase" : "unchanged");
+  const rawUnits =
+    form.amountYuan != null && Number.isFinite(form.amountYuan) && form.amountYuan >= 0
+      ? parseYuanToTenThousandthsBigInt(form.amountYuan.toFixed(4))
+      : null;
+  const roundedCents = rawUnits !== null ? (rawUnits + 50n) / 100n : null;
+  const direction =
+    form.changeDirection ?? (roundedCents !== null && roundedCents > 0n ? "increase" : "unchanged");
   if (direction === "unchanged") return "0.0000";
-  if (form.amountYuan == null || !Number.isFinite(form.amountYuan) || form.amountYuan < 0) return null;
-  const cents = Math.round(form.amountYuan * 100);
-  const whole = Math.floor(cents / 100);
-  const frac = String(cents % 100).padStart(2, "0");
-  return `${direction === "decrease" && cents > 0 ? "-" : ""}${whole}.${frac}00`;
+  if (roundedCents === null || roundedCents < 0n) return null;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${direction === "decrease" && roundedCents > 0n ? "-" : ""}${whole}.${frac}00`;
 }
 
 function normalizeYuan4(raw: string | number | null | undefined): string | null {
@@ -312,13 +325,19 @@ export function useSimpleContractWorkbench() {
     return origUnits - amountUnits < 0n;
   });
   const hasCoreAmount = computed(() => {
+    const amount = form.value.amountYuan;
+    const rawUnits =
+      amount !== null && Number.isFinite(amount) && amount >= 0
+        ? parseYuanToTenThousandthsBigInt(amount.toFixed(4))
+        : null;
+    const roundedCents = rawUnits !== null ? (rawUnits + 50n) / 100n : 0n;
     if (form.value.contractTypeKey === "change_supplement") {
-      const direction = form.value.changeDirection ?? (form.value.amountYuan && Math.round(form.value.amountYuan * 100) > 0 ? "increase" : "unchanged");
+      const direction = form.value.changeDirection ?? (roundedCents > 0n ? "increase" : "unchanged");
       if (direction === "unchanged") return true;
-      return Math.round((form.value.amountYuan ?? 0) * 100) > 0 && !supplementDecreaseExceeded.value;
+      return roundedCents > 0n && !supplementDecreaseExceeded.value;
     }
     if (form.value.amountNature === "uncapped") return true;
-    return Math.round((form.value.amountYuan ?? 0) * 100) > 0;
+    return roundedCents > 0n;
   });
   const hasCore = computed(() => Boolean(projectId.value && hasContractType.value && form.value.contractName.trim() && hasValidPartyA.value &&
     form.value.partyB.name.trim() && hasCoreAmount.value));
@@ -350,7 +369,10 @@ export function useSimpleContractWorkbench() {
       bill.rows.some(hasBillPrice) &&
       !(form.value.contractTypeKey === "change_supplement" && form.value.changeDirection === "unchanged")
     ) {
-      form.value.amountYuan = bill.totalAmountInclTaxYuan;
+      form.value.amountYuan =
+        form.value.contractTypeKey === "change_supplement"
+          ? roundYuanToCentsNumber(bill.totalAmountInclTaxYuan)
+          : bill.totalAmountInclTaxYuan;
     }
     const rates = notionBillTaxRates(bill);
     if (rates.length === 1) form.value.taxRatePercent = String(rates[0]);

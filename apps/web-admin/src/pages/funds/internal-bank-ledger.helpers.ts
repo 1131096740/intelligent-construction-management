@@ -320,6 +320,59 @@ export function resolveInternalBankComprehensiveBadge(
   };
 }
 
+export interface InternalBankDisplayedProjectPositionSummary {
+  projectCount: number;
+  surplusProjectCount: number;
+  surplusTotalYuan: string;
+  deficitProjectCount: number;
+  deficitTotalYuan: string;
+}
+
+function parseToTenThousandths(raw: string | null | undefined): bigint {
+  const parsed = parseInternalBankDecimal(raw);
+  if (!parsed || parsed.isZero) return 0n;
+  const frac4 = parsed.fraction.slice(0, 4).padEnd(4, "0");
+  const absUnits = BigInt(parsed.whole) * 10000n + BigInt(frac4);
+  return parsed.negative ? -absUnits : absUnits;
+}
+
+function formatTenThousandthsPlain(units: bigint): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const whole = abs / 10000n;
+  const frac4 = String(abs % 10000n).padStart(4, "0");
+  const frac = frac4.endsWith("00") ? frac4.slice(0, 2) : frac4;
+  return `${negative ? "-" : ""}${whole}.${frac}`;
+}
+
+export function summarizeInternalBankProjectPositions(
+  projects: readonly Pick<InternalBankProjectPositionItem, "comprehensivePositionYuan">[]
+): InternalBankDisplayedProjectPositionSummary {
+  let surplusProjectCount = 0;
+  let surplusUnits = 0n;
+  let deficitProjectCount = 0;
+  let deficitUnits = 0n;
+
+  for (const project of projects) {
+    const units = parseToTenThousandths(project.comprehensivePositionYuan);
+    if (units > 0n) {
+      surplusProjectCount += 1;
+      surplusUnits += units;
+    } else if (units < 0n) {
+      deficitProjectCount += 1;
+      deficitUnits += -units;
+    }
+  }
+
+  return {
+    projectCount: projects.length,
+    surplusProjectCount,
+    surplusTotalYuan: formatTenThousandthsPlain(surplusUnits),
+    deficitProjectCount,
+    deficitTotalYuan: formatTenThousandthsPlain(deficitUnits)
+  };
+}
+
 export interface PoolComponentBreakdownRow {
   id: string;
   groupLabel: string;

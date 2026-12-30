@@ -113,6 +113,9 @@ function compileFundPrincipalReturns(): Vue.Component {
       })
     },
     "../../components/JgFormDraftListPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../api/bank-fee.api": {
+      fetchBankFees: vi.fn().mockResolvedValue({ items: [], summary: {} })
+    },
     "../../lib/bank-fee-input": bankFeeInputModule,
     "../../lib/payment-execution-role": paymentExecRoleModule,
     "../settings/approval-flow-readonly.config": {

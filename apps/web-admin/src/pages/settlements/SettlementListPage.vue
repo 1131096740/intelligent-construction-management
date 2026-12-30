@@ -236,10 +236,28 @@
         </template>
 
         <template
-          v-if="noticeMessage"
+          v-if="noticeMessage || unclassifiedCount > 0"
           #banners
         >
+          <t-alert
+            v-if="unclassifiedCount > 0"
+            theme="warning"
+            data-testid="settlement-workbench-unclassified-alert"
+            :message="`另有 ${unclassifiedCount} 笔「待确认分类」结算未归入常规四类，建议点击筛选核对`"
+          >
+            <template #operation>
+              <t-button
+                size="small"
+                variant="outline"
+                data-testid="settlement-workbench-unclassified-btn"
+                @click="toggleUnclassifiedFilter"
+              >
+                {{ serverFilters.relationship === "unclassified" ? "取消筛选" : "点击筛选核对" }}
+              </t-button>
+            </template>
+          </t-alert>
           <BusinessFeedback
+            v-if="noticeMessage"
             class="data-feedback"
             state="error"
             title="结算工作台记录暂时无法读取"
@@ -803,6 +821,13 @@ const projectSelectOptions = computed(() => [
   ...projectOptionsRaw.value.map((item) => ({ label: item.label, value: item.value }))
 ]);
 
+const unclassifiedCount = computed(() =>
+  Math.max(
+    effectiveCrossCount.value.unclassifiedCount,
+    unifiedRows.value.filter((row) => row.relationship === "unclassified").length
+  )
+);
+
 const relationshipSelectOptions = computed(() => {
   const base = [
     { label: "全部合同分类", value: "" },
@@ -811,10 +836,19 @@ const relationshipSelectOptions = computed(() => {
     { label: "对上应收", value: "upward" },
     { label: "业主收入", value: "owner" }
   ];
-  return isSelectedProjectSelfOperated.value
+  const filtered = isSelectedProjectSelfOperated.value
     ? base.filter((item) => item.value !== "outside" && item.value !== "upward")
     : base;
+  if (unclassifiedCount.value > 0 || serverFilters.relationship === "unclassified") {
+    return [...filtered, { label: "待确认分类", value: "unclassified" }];
+  }
+  return filtered;
 });
+
+function toggleUnclassifiedFilter() {
+  serverFilters.relationship = serverFilters.relationship === "unclassified" ? "" : "unclassified";
+  applyServerFilters();
+}
 
 const directionSelectOptions = computed(() =>
   settlementWorkbenchDirectionFilterOptions.map((item) => ({ label: item.label, value: item.value }))
@@ -1193,30 +1227,53 @@ function handleUnifiedRowClick(context: unknown) {
 const workbenchPageFootData = computed(() => {
   if (!unifiedRows.value.length) return [];
   const firstColKey = String(unifiedTablePrefs.resolvedColumns.value[0]?.colKey ?? "matterSummary");
+  const isEndedTab = activeTab.value === "ended";
   const groups = new Map<string, { label: string; amounts: string[]; count: number }>();
   for (const row of unifiedRows.value) {
     const key = row.relationship || "unclassified";
     const label = row.relationshipLabel || resolveRelationshipLabel(row.relationship);
     const bucket = groups.get(key) ?? { label, amounts: [], count: 0 };
     bucket.count += 1;
-    const rawAmount = row.amountYuan?.trim()
-      ? formatYuanDisplay(row.amountYuan, { mode: "exact" })
-      : formatWorkbenchRowAmount(row);
-    if (rawAmount && rawAmount !== "—") {
-      bucket.amounts.push(rawAmount);
+    if (!isEndedTab) {
+      const rawAmount = row.amountYuan?.trim()
+        ? formatYuanDisplay(row.amountYuan, { mode: "exact" })
+        : formatWorkbenchRowAmount(row);
+      if (rawAmount && rawAmount !== "—") {
+        bucket.amounts.push(rawAmount);
+      }
     }
     groups.set(key, bucket);
   }
+  const formatBucketFoot = (
+    bucket: { label: string; amounts: string[]; count: number },
+    multiGroup: boolean
+  ) => {
+    if (isEndedTab) {
+      return {
+        __isFoot: true,
+        [firstColKey]: `本页已结束/作废·${bucket.label}（${bucket.count} 笔，驳回/作废原始金额不计入有效合计）`,
+        amountDisplay: "—"
+      };
+    }
+    const { totalTenThousandths, count } = sumDisplayAmountsScaled(bucket.amounts);
+    const unpricedCount = Math.max(0, bucket.count - count);
+    const prefix = multiGroup ? "本页小计" : "本页合计";
+    const countPart =
+      unpricedCount === 0
+        ? `${bucket.count} 笔`
+        : count > 0
+          ? `${count} 笔固定额，另 ${unpricedCount} 笔无固定金额`
+          : `共 ${bucket.count} 笔无固定金额`;
+    const suffix = multiGroup ? "，不同分类不混加" : "";
+    return {
+      __isFoot: true,
+      [firstColKey]: `${prefix}·${bucket.label}（${countPart}${suffix}）`,
+      amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
+    };
+  };
   if (groups.size === 1) {
     const [only] = groups.values();
-    const { totalTenThousandths, count } = sumDisplayAmountsScaled(only.amounts);
-    return [
-      {
-        __isFoot: true,
-        [firstColKey]: `本页合计·${only.label}（${only.count} 笔）`,
-        amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
-      }
-    ];
+    return [formatBucketFoot(only, false)];
   }
   const order: SettlementWorkbenchUnifiedRelationship[] = [
     "inside",
@@ -1227,15 +1284,7 @@ const workbenchPageFootData = computed(() => {
   ];
   return order
     .filter((key) => groups.has(key))
-    .map((key) => {
-      const bucket = groups.get(key)!;
-      const { totalTenThousandths, count } = sumDisplayAmountsScaled(bucket.amounts);
-      return {
-        __isFoot: true,
-        [firstColKey]: `本页小计·${bucket.label}（${bucket.count} 笔，不同分类不混加）`,
-        amountDisplay: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
-      };
-    });
+    .map((key) => formatBucketFoot(groups.get(key)!, true));
 });
 
 const syncedKeyword = computed({

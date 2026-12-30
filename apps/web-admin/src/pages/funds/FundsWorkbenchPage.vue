@@ -680,9 +680,40 @@ function startBatchPayment() {
 function sourceLabel(value: FundsWorkbenchItem["source"]) {
   return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "无合同直付", loan_disbursement: "借款放款" } as Record<string, string>)[value];
 }
+const FUNDS_SUCCESS_STATUS_LABELS = new Set([
+  "已完成",
+  "已付款",
+  "已结清",
+  "已放款",
+  "借款冲销完成",
+  "已按实结清",
+  "公司补付完成"
+]);
+const FUNDS_DANGER_STATUS_LABELS = new Set([
+  "付款受阻",
+  "审批驳回",
+  "已驳回"
+]);
+const FUNDS_WARNING_STATUS_LABELS = new Set([
+  "审批中",
+  "已批待付",
+  "部分支付",
+  "部分支付（待补凭证）",
+  "待退款处理",
+  "待补凭证",
+  "退回修改",
+  "已退回"
+]);
+
 function statusTone(row: FundsWorkbenchItem) {
-  if (row.statusLabel === "已完成") return "success" as const;
-  if (row.pendingEvidence || row.statusLabel === "审批中" || row.statusLabel === "已批待付" || row.statusLabel === "部分支付" || row.statusLabel === "待退款处理" || row.statusLabel === "待补凭证") return "warning" as const;
+  const label = (row.statusLabel ?? "").trim();
+  if (FUNDS_DANGER_STATUS_LABELS.has(label)) return "danger" as const;
+  if (FUNDS_SUCCESS_STATUS_LABELS.has(label) || label.startsWith("已按实结清")) {
+    return "success" as const;
+  }
+  if (row.pendingEvidence || FUNDS_WARNING_STATUS_LABELS.has(label)) {
+    return "warning" as const;
+  }
   return "default" as const;
 }
 function mobileFundsSubtitle(row: FundsWorkbenchItem): string {

@@ -491,7 +491,11 @@ export function buildExecutiveProjectOverview(
       payableAmountCents,
       actualReceiptsCents: projection.actualFunds.confirmedProjectInflowsCents,
       supplierRefundsCents: null,
-      actualPaidCents: projection.actualFunds.confirmedProjectOutflowsCents,
+      actualPaidCents:
+        "cumulativePaidCents" in projection.actualFunds &&
+        projection.actualFunds.cumulativePaidCents != null
+          ? projection.actualFunds.cumulativePaidCents
+          : projection.actualFunds.confirmedProjectOutflowsCents,
       approvedPendingPaymentCents: null,
       availableFundsCents: projection.distribution.cashCeilingCents,
       dataGapCount: projection.evidence.gapFactCount + projection.integrity.notices.length,

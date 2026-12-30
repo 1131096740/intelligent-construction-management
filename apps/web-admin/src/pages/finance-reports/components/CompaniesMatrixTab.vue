@@ -130,6 +130,30 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
     companies.map((item) => item.unpaidPayableYuan)
   );
   const totalNetDebt = sumReportYuanStrings(report.value.netPairs.map((pair) => pair.netAmountYuan));
+  const companyBalanceCard = (() => {
+    if (balanceSummary.pendingCount > 0) {
+      const verifiedPart =
+        balanceSummary.verifiedCount > 0 && balanceSummary.totalYuan !== null
+          ? `（已核账户实盘合计 ${formatReportYuan(balanceSummary.totalYuan)}）`
+          : "";
+      return {
+        label: "银行实盘余额合计（不含公共现金）",
+        value: `待核对（已核 ${balanceSummary.verifiedCount}/${balanceSummary.totalCount} 户）`,
+        meta: `仅统计公司对公户，另有 ${balanceSummary.pendingCount} 户待核对${verifiedPart}`,
+        tone: "fr-amount--muted",
+        hint: "查看内部银行",
+        to: { path: "/资金账户/内部银行总表" } as RouteLocationRaw
+      };
+    }
+    return {
+      label: "银行实盘余额合计（不含公共现金）",
+      value: balanceSummary.displayValue,
+      meta: "仅统计我方公司对公户（不含公共现金）",
+      tone: balanceSummary.totalYuan === null ? "fr-amount--muted" : "fr-amount--brand",
+      hint: "查看内部银行",
+      to: { path: "/资金账户/内部银行总表" } as RouteLocationRaw
+    };
+  })();
   const rawCards: Array<{
     label: string;
     value: string;
@@ -138,14 +162,7 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
     hint: string;
     to: RouteLocationRaw;
   }> = [
-    {
-      label: "银行实盘余额合计",
-      value: balanceSummary.displayValue,
-      meta: balanceSummary.statusNote ?? undefined,
-      tone: balanceSummary.totalYuan === null ? "fr-amount--muted" : "fr-amount--brand",
-      hint: "查看内部银行",
-      to: { path: "/资金账户/内部银行总表" }
-    },
+    companyBalanceCard,
     {
       label: "各公司经营毛利合计",
       value:
@@ -543,7 +560,7 @@ onMounted(() => {
 
       <JgLedgerCard
         title="二、法人间净欠款结算建议"
-        description="按两两公司对冲互欠后的净额自动给出结算方向，并列示互转本金、跨公司代付、跨公司抵扣三项构成。"
+        description="按两两公司对冲互欠后的净额自动给出结算方向，并列示互转本金、跨公司代付、跨公司抵扣、公司间垫资四项构成。"
       >
         <div
           v-if="(report?.netPairs.length ?? 0) > 0"
@@ -605,7 +622,7 @@ onMounted(() => {
 
       <JgLedgerCard
         title="三、法人间往来矩阵表（行欠列金额）"
-        description="表格按「行公司欠列公司」展示，每个单元格同时拆解互转、代付、抵扣三项来源。"
+        description="表格按「行公司欠列公司」展示，每个单元格同时拆解互转、代付、抵扣、垫资四项来源。"
       >
         <div
           v-if="compactRecords"

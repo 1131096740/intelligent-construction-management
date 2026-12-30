@@ -51,6 +51,8 @@ const props = defineProps<{
   projects: Array<{ id: string; name: string }>;
   selectedScopeKey: string;
   includeNonEffective: boolean;
+  initialBusinessKindGroup?: LedgerBusinessKindFilter;
+  initialKeyword?: string;
 }>();
 
 const emit = defineEmits<{
@@ -82,10 +84,28 @@ const localFilters = reactive<{
   dateFrom: "",
   dateTo: "",
   direction: "",
-  businessKindGroup: "",
-  keyword: "",
+  businessKindGroup: props.initialBusinessKindGroup ?? "",
+  keyword: props.initialKeyword ?? "",
   includeOpeningIncluded: false
 });
+
+watch(
+  () => props.initialBusinessKindGroup,
+  (next) => {
+    if (next !== undefined) {
+      localFilters.businessKindGroup = next;
+    }
+  }
+);
+
+watch(
+  () => props.initialKeyword,
+  (next) => {
+    if (next !== undefined) {
+      localFilters.keyword = next;
+    }
+  }
+);
 
 const allEntries = computed(() => collectAccountLedgerEntries(props.accounts, props.projects));
 

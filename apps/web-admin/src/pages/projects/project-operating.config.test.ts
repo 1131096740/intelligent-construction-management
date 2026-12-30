@@ -289,6 +289,19 @@ describe("project-operating proxy payment helpers", () => {
     expect(overview.summary.confirmedCostYuan).toBe("80000.2500");
     expect(overview.summary.currentOperatingProfitCents).toBeNull();
     expect(overview.summary.currentOperatingProfitYuan).toBe("43456.5390");
+    expect(overview.summary.actualPaidCents).toBe("6000000");
+
+    const v2WithCumulative = {
+      ...v2Projection,
+      actualFunds: {
+        ...v2Projection.actualFunds,
+        cumulativePaidCents: "9500000"
+      }
+    } as unknown as Parameters<typeof buildExecutiveProjectOverview>[0];
+    const overviewWithCumulative = buildExecutiveProjectOverview(v2WithCumulative, [
+      { id: "p1", code: "P-1", name: "项目一" }
+    ]);
+    expect(overviewWithCumulative.summary.actualPaidCents).toBe("9500000");
   });
 });
 
