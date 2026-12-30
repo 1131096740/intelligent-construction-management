@@ -953,6 +953,324 @@ describe("OperatingLedgerService", () => {
       ).rejects.toThrow("业主结算只能按同一金额登记收入及应收，不得记为实付");
     });
   });
+
+  describe("P0-8 & P0-9: expense public_cash reversal & effective debtor verification", () => {
+    function makePublicCashReversalMocks(overrides?: {
+      openingTreatment?: "not_included" | "included_in_opening";
+      executionStatus?: string;
+      reversalRegistrationId?: string | null;
+      reversalRegStatus?: string;
+      reversalRegKind?: string;
+      originalDebtorCompanyId?: string | null;
+      claimCompanyEntityId?: string | null;
+      costBearingCompanySpecified?: boolean;
+      costBearingCompanyEntityId?: string | null;
+    }) {
+      const reversedAt = new Date("2026-12-20T04:00:00.000Z");
+      const openingTreatment = overrides?.openingTreatment ?? "not_included";
+      const reversalRegistrationId =
+        overrides?.reversalRegistrationId !== undefined
+          ? overrides.reversalRegistrationId
+          : openingTreatment === "included_in_opening"
+            ? null
+            : "reg-rev-1";
+      const originalFact = {
+        id: "fact-orig-cash-1",
+        projectId: "project-1",
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exec-cash-1",
+        entryKind: "original",
+        status: "confirmed",
+        factKind: "downstream_payment",
+        operatingLevel: "project",
+        evidenceLevel: "A",
+        amountCents: 15000n,
+        currencyCode: "CNY",
+        direction: "outflow",
+        occurredAt: new Date("2026-12-10T00:00:00.000Z"),
+        affiliateAssignmentId: "assignment-1",
+        affiliateBusinessPartyVersionId: "affiliate-version-1",
+        affiliateNameSnapshot: "施工企业",
+        affiliateCreditCodeSnapshot: "91110000000000000A",
+        debtorSubjectKind: null,
+        debtorSubjectId: null,
+        creditorSubjectKind: null,
+        creditorSubjectId: null,
+        approvedPayerSubjectKind: null,
+        approvedPayerSubjectId: null,
+        actualPayerSubjectKind: "public_cash",
+        actualPayerSubjectId: "public_cash",
+        payeeSubjectKind: "employee",
+        payeeSubjectId: "emp-1",
+        costBearingCompanySubjectKind: null,
+        costBearingCompanySubjectId: null,
+        impacts: [
+          {
+            sourceImpactKey: "payable:claim-1",
+            impactKind: "payable_decrease",
+            amountCents: 15000n,
+            direction: "decrease",
+            subjectRole: "payee",
+            subjectKind: "employee",
+            subjectId: "emp-1",
+            costCategoryCode: null,
+            fundPurpose: null
+          },
+          ...(openingTreatment === "included_in_opening"
+            ? []
+            : [
+                {
+                  sourceImpactKey: "public_cash_funds_decrease",
+                  impactKind: "public_cash_funds_decrease",
+                  amountCents: 15000n,
+                  direction: "decrease",
+                  subjectRole: "actual_payer",
+                  subjectKind: "public_cash",
+                  subjectId: "public_cash",
+                  costCategoryCode: null,
+                  fundPurpose: null
+                }
+              ])
+        ],
+        adjustments: []
+      };
+
+      const prisma = {
+        ...createPrismaMock({
+          persistControlledRows: true,
+          user: { id: "u-comp", isActive: true },
+          project: projectRecord(),
+          assignment: assignmentRecord(),
+          originalFact
+        }),
+        registeredOperationalPayment: {
+          findUnique: jest.fn().mockResolvedValue({
+            accountId: "acc-public-cash",
+            openingTreatment,
+            actualPayerCompanyId: null,
+            actualPayerName: "公共现金",
+            originalDebtorCompanyId:
+              overrides?.originalDebtorCompanyId !== undefined ? overrides.originalDebtorCompanyId : null,
+            projectId: "project-1",
+            actorUserId: "u-comp",
+            amountCents: 15000n,
+            paidAt: new Date("2026-12-10T00:00:00.000Z"),
+            account: { kind: "public_cash", scopeKey: "public_cash", companyEntityId: null },
+            expenseExecution: {
+              id: "exec-cash-1",
+              expenseClaimId: "claim-1",
+              amountCents: 15000n,
+              paidAt: new Date("2026-12-10T00:00:00.000Z"),
+              createdAt: new Date("2026-12-10T01:00:00.000Z"),
+              recordedByUserId: "u-comp",
+              status: overrides?.executionStatus ?? "reversed",
+              reversedAt,
+              reversedByUserId: "u-comp",
+              reversalRegistrationId
+            }
+          })
+        },
+        fundAccountBalanceRegistration: {
+          findUnique: jest.fn().mockResolvedValue(
+            reversalRegistrationId
+              ? {
+                  id: reversalRegistrationId,
+                  accountId: "acc-public-cash",
+                  kind: overrides?.reversalRegKind ?? "expense_payment_reversal",
+                  status: overrides?.reversalRegStatus ?? "confirmed"
+                }
+              : null
+          )
+        },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "project-1",
+            companyEntityId:
+              overrides?.claimCompanyEntityId !== undefined ? overrides.claimCompanyEntityId : "co-stale-a",
+            costBearingCompanySpecified: overrides?.costBearingCompanySpecified ?? true,
+            costBearingCompanyEntityId:
+              overrides?.costBearingCompanyEntityId !== undefined ? overrides.costBearingCompanyEntityId : null,
+            claimType: "reimbursement"
+          })
+        }
+      };
+
+      const reversalInput = {
+        ...baseInput(),
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exec-cash-1:reversal",
+        sourceBusinessCode: "BX-001/实付冲销/exec-cash-1",
+        sourceVersion: 2,
+        idempotencyKey: "expense_claim_payment_execution:exec-cash-1:reversal",
+        adjustsFactId: "fact-orig-cash-1",
+        occurredAt: reversedAt,
+        confirmedAt: reversedAt,
+        confirmedByUserId: "u-comp",
+        factKind: "downstream_payment" as const,
+        operatingLevel: "project" as const,
+        evidenceLevel: "A" as const,
+        amountCents: 15000n,
+        direction: "inflow" as const,
+        sourceSnapshot: {
+          formalStatus: "confirmed",
+          claimId: "claim-1",
+          expenseClaimId: "claim-1",
+          executionId: "exec-cash-1",
+          originalOperatingFactId: "fact-orig-cash-1",
+          ...(openingTreatment === "included_in_opening"
+            ? { openingTreatment: "included_in_opening" }
+            : {}),
+          reason: "公共现金实付录错冲销"
+        },
+        subjects: {
+          actualPayer: { kind: "public_cash" as const, id: "public_cash" },
+          payee: { kind: "employee" as const, id: "emp-1" }
+        },
+        impacts: [
+          {
+            idempotencyKey: "expense_claim_payment_execution:exec-cash-1:reversal:payable:claim-1",
+            sourceImpactKey: "payable:claim-1",
+            impactKind: "payable_decrease" as const,
+            amountCents: 15000n,
+            direction: "increase" as const,
+            subjectRole: "payee" as const,
+            subject: { kind: "employee" as const, id: "emp-1" }
+          },
+          ...(openingTreatment === "included_in_opening"
+            ? []
+            : [
+                {
+                  idempotencyKey:
+                    "expense_claim_payment_execution:exec-cash-1:reversal:public_cash_funds_decrease",
+                  sourceImpactKey: "public_cash_funds_decrease",
+                  impactKind: "public_cash_funds_decrease" as const,
+                  amountCents: 15000n,
+                  direction: "increase" as const,
+                  subjectRole: "actual_payer" as const,
+                  subject: { kind: "public_cash" as const, id: "public_cash" }
+                }
+              ])
+        ]
+      };
+
+      return { prisma, reversalInput };
+    }
+
+    it("accepts legitimate not_included and included_in_opening public_cash expense payment reversals", async () => {
+      const regular = makePublicCashReversalMocks({ openingTreatment: "not_included" });
+      await expect(
+        new OperatingLedgerService(regular.prisma as never).appendConfirmedSourceInTransaction(
+          regular.prisma as never,
+          regular.reversalInput,
+          "u-comp",
+          "reversal"
+        )
+      ).resolves.toEqual(expect.objectContaining({ created: true }));
+
+      const opening = makePublicCashReversalMocks({ openingTreatment: "included_in_opening" });
+      await expect(
+        new OperatingLedgerService(opening.prisma as never).appendConfirmedSourceInTransaction(
+          opening.prisma as never,
+          opening.reversalInput,
+          "u-comp",
+          "reversal"
+        )
+      ).resolves.toEqual(expect.objectContaining({ created: true }));
+    });
+
+    it("rejects forged, unreversed, or mismatched-registration public_cash expense reversals", async () => {
+      const notReversed = makePublicCashReversalMocks({ executionStatus: "confirmed" });
+      await expect(
+        new OperatingLedgerService(notReversed.prisma as never).appendConfirmedSourceInTransaction(
+          notReversed.prisma as never,
+          notReversed.reversalInput,
+          "u-comp",
+          "reversal"
+        )
+      ).rejects.toThrow("公共现金经营后果必须关联同一正式实付及无公司资金容器");
+
+      const wrongRegKind = makePublicCashReversalMocks({ reversalRegKind: "reconciliation" });
+      await expect(
+        new OperatingLedgerService(wrongRegKind.prisma as never).appendConfirmedSourceInTransaction(
+          wrongRegKind.prisma as never,
+          wrongRegKind.reversalInput,
+          "u-comp",
+          "reversal"
+        )
+      ).rejects.toThrow("公共现金经营后果必须关联同一正式实付及无公司资金容器");
+
+      const missingOpeningMarker = makePublicCashReversalMocks({ openingTreatment: "included_in_opening" });
+      delete (missingOpeningMarker.reversalInput.sourceSnapshot as Record<string, unknown>).openingTreatment;
+      await expect(
+        new OperatingLedgerService(missingOpeningMarker.prisma as never).appendConfirmedSourceInTransaction(
+          missingOpeningMarker.prisma as never,
+          missingOpeningMarker.reversalInput,
+          "u-comp",
+          "reversal"
+        )
+      ).rejects.toThrow("公共现金经营后果必须关联同一正式实付及无公司资金容器");
+    });
+
+    it("accepts original public_cash expense payment when costBearingCompanySpecified=true & costBearingCompanyEntityId=null despite stale companyEntityId", async () => {
+      const paidAt = new Date("2026-12-10T00:00:00.000Z");
+      const createdAt = new Date("2026-12-10T01:00:00.000Z");
+      const { prisma } = makePublicCashReversalMocks({
+        originalDebtorCompanyId: null,
+        claimCompanyEntityId: "co-stale-a",
+        costBearingCompanySpecified: true,
+        costBearingCompanyEntityId: null
+      });
+      const originalInput = {
+        ...baseInput(),
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exec-cash-1",
+        sourceBusinessCode: "BX-001/实付/exec-cash-1",
+        sourceVersion: 1,
+        idempotencyKey: "expense_claim_payment_execution:exec-cash-1",
+        occurredAt: paidAt,
+        confirmedAt: createdAt,
+        confirmedByUserId: "u-comp",
+        factKind: "downstream_payment" as const,
+        operatingLevel: "project" as const,
+        evidenceLevel: "A" as const,
+        amountCents: 15000n,
+        direction: "outflow" as const,
+        subjects: {
+          actualPayer: { kind: "public_cash" as const, id: "public_cash" },
+          payee: { kind: "employee" as const, id: "emp-1" }
+        },
+        impacts: [
+          {
+            idempotencyKey: "expense_claim_payment_execution:exec-cash-1:payable",
+            sourceImpactKey: "payable:claim-1",
+            impactKind: "payable_decrease" as const,
+            amountCents: 15000n,
+            direction: "decrease" as const,
+            subjectRole: "payee" as const,
+            subject: { kind: "employee" as const, id: "emp-1" }
+          },
+          {
+            idempotencyKey: "expense_claim_payment_execution:exec-cash-1:funds",
+            sourceImpactKey: "public_cash_funds_decrease",
+            impactKind: "public_cash_funds_decrease" as const,
+            amountCents: 15000n,
+            direction: "decrease" as const,
+            subjectRole: "actual_payer" as const,
+            subject: { kind: "public_cash" as const, id: "public_cash" }
+          }
+        ]
+      };
+
+      await expect(
+        new OperatingLedgerService(prisma as never).appendConfirmedSourceInTransaction(
+          prisma as never,
+          originalInput,
+          "u-comp",
+          "original"
+        )
+      ).resolves.toEqual(expect.objectContaining({ created: true }));
+    });
+  });
 });
 
 function baseInput(projectId = "project-1") {

@@ -45,7 +45,8 @@ import {
 } from "../payment/payment-execution-authority";
 import {
   EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
-  EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE
+  EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
+  resolveExpenseClaimDebtorCompanyId
 } from "./expense-claim-operating-source.adapter";
 import { ExpenseClaimService } from "./expense-claim.service";
 import { expenseCashCostBudgetCents } from "./expense-public-cash-cost-link";
@@ -64,6 +65,8 @@ type LockedClaimRow = {
   projectId: string | null;
   companyEntityId: string | null;
   companyEntityNameSnapshot: string | null;
+  costBearingCompanySpecified?: boolean;
+  costBearingCompanyEntityId?: string | null;
   applicantUserId: string | null;
   applicantNameSnapshot: string;
   applicantPhoneSnapshot: string | null;
@@ -216,6 +219,8 @@ export class ExpenseClaimPaymentBatchService {
         reason: true,
         companyEntityId: true,
         companyEntityNameSnapshot: true,
+        costBearingCompanySpecified: true,
+        costBearingCompanyEntityId: true,
         applicantUserId: true,
         applicantNameSnapshot: true,
         applicantPhoneSnapshot: true,
@@ -245,7 +250,7 @@ export class ExpenseClaimPaymentBatchService {
       if (!["approved_pending_payment", "partially_paid"].includes(claim.status) || !claim.approvedAt || claim.voidedAt) {
         throw new BadRequestException(`报销单 ${claim.code} 当前状态不可登记实付，请刷新后重试`);
       }
-      if (claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
+      if (!claim.costBearingCompanySpecified && claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
         throw new ConflictException(`报销单 ${claim.code} 归属待核对，不能使用登记资金账户付款`);
       }
     }
@@ -371,7 +376,11 @@ export class ExpenseClaimPaymentBatchService {
         reason: claim.reason,
         companyEntityId: claim.companyEntityId,
         companyEntityNameSnapshot: claim.companyEntityNameSnapshot,
-        originalDebtorCompanyId: claim.companyEntityNameSnapshot?.trim() ? claim.companyEntityId : null,
+        originalDebtorCompanyId: claim.costBearingCompanySpecified
+          ? resolveExpenseClaimDebtorCompanyId(claim)
+          : claim.companyEntityNameSnapshot?.trim()
+            ? claim.companyEntityId
+            : null,
         applicantUserId: claim.applicantUserId,
         applicantNameSnapshot: claim.applicantNameSnapshot,
         applicantPhoneSnapshot: claim.applicantPhoneSnapshot,
@@ -712,6 +721,7 @@ export class ExpenseClaimPaymentBatchService {
           SELECT
             "id", "code", "claimType", "status", "projectId",
             "companyEntityId", "companyEntityNameSnapshot",
+            "costBearingCompanySpecified", "costBearingCompanyEntityId",
             "applicantUserId", "applicantNameSnapshot", "applicantPhoneSnapshot",
             "payeeNameSnapshot", "payeeAccountNameSnapshot",
             "payeeBankNameSnapshot", "payeeBankAccountSnapshot",
@@ -793,7 +803,7 @@ export class ExpenseClaimPaymentBatchService {
           ) {
             throw new BadRequestException(`报销单 ${claim.code} 当前状态不可登记实付，请刷新后重试`);
           }
-          if (claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
+          if (!claim.costBearingCompanySpecified && claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
             throw new ConflictException(`报销单 ${claim.code} 归属待核对，不能使用登记公司资金付款`);
           }
         }
@@ -1000,7 +1010,7 @@ export class ExpenseClaimPaymentBatchService {
               return {
                 executionId: exec.id,
                 projectId: claim.projectId,
-                originalDebtorCompanyId: claim.companyEntityId,
+                originalDebtorCompanyId: resolveExpenseClaimDebtorCompanyId(claim),
                 amountCents: item.amountCents,
                 sourceAllocations: item.sourceAllocations,
                 autoAllocateSources: item.autoAllocateSources,

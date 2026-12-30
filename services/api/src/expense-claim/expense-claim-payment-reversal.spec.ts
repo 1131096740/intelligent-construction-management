@@ -476,6 +476,256 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
       "u-fd",
       "reversal"
     );
+  });
+
+  it("P0-8: preserves originalFact debtor/actualPayer/payee subjects and inherits included_in_opening openingTreatment on bank & public_cash reversals", async () => {
+    // 1. Bank reversal preserves originalFact debtorSubject (cross-company proxy payment: company B paid for company A)
+    const bankProxy = buildExpenseReversalFixture({
+      actorRoles: ["finance_director"],
+      accountKind: "company",
+      openingTreatment: "not_included",
+      existingOperatingFact: true
+    });
+    bankProxy.tx.operatingFact.findUnique.mockImplementation(
+      async ({ where }: { where: { sourceType_sourceBusinessId: { sourceBusinessId: string } } }) => {
+        if (where.sourceType_sourceBusinessId.sourceBusinessId === "exec-1") {
+          return {
+            id: "fact-orig-bank-proxy",
+            amountCents: 15000n,
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1",
+            affiliateNameSnapshot: "施工企业甲",
+            affiliateCreditCodeSnapshot: "91000000000000001X",
+            operatingLedgerEffectiveDateSnapshot: new Date("2026-01-01T00:00:00Z"),
+            debtorSubjectKind: "participating_company",
+            debtorSubjectId: "co-debtor-a",
+            actualPayerSubjectKind: "participating_company",
+            actualPayerSubjectId: "co-payer-b",
+            payeeSubjectKind: "employee",
+            payeeSubjectId: "emp-1",
+            sourceSnapshot: { formalStatus: "confirmed", expenseClaimId: "claim-1" },
+            impacts: [
+              {
+                sourceImpactKey: "payable:claim-1",
+                impactKind: "payable_decrease",
+                amountCents: 15000n,
+                direction: "decrease",
+                subjectRole: "payee",
+                subjectKind: "employee",
+                subjectId: "emp-1"
+              },
+              {
+                sourceImpactKey: "company_project_funds_decrease",
+                impactKind: "company_project_funds_decrease",
+                amountCents: 15000n,
+                direction: "decrease",
+                subjectRole: "actual_payer",
+                subjectKind: "participating_company",
+                subjectId: "co-payer-b"
+              }
+            ]
+          };
+        }
+        return null;
+      }
+    );
+
+    await bankProxy.service.reversePaymentExecution("claim-1", "exec-1", "u-fd", {
+      reason: "跨公司代付退票冲销",
+      confirmationPassword: "secret",
+      expectedRegistrationId: "reg-3",
+      idempotencyKey: "11111111-1111-4111-8111-111111111191"
+    });
+
+    expect(bankProxy.operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledWith(
+      bankProxy.tx,
+      expect.objectContaining({
+        sourceVersion: 2,
+        adjustsFactId: "fact-orig-bank-proxy",
+        direction: "inflow",
+        subjects: {
+          debtor: { kind: "participating_company", id: "co-debtor-a" },
+          actualPayer: { kind: "participating_company", id: "co-payer-b" },
+          payee: { kind: "employee", id: "emp-1" }
+        },
+        sourceSnapshot: expect.objectContaining({
+          claimId: "claim-1",
+          expenseClaimId: "claim-1",
+          executionId: "exec-1",
+          originalOperatingFactId: "fact-orig-bank-proxy"
+        })
+      }),
+      "u-fd",
+      "reversal"
+    );
+    const bankSnapshot = bankProxy.operatingLedger.appendConfirmedSourceInTransaction.mock.calls[0]![1].sourceSnapshot;
+    expect(bankSnapshot).not.toHaveProperty("openingTreatment");
+
+    // 2. included_in_opening bank reversal inherits openingTreatment and preserves subjects even when originalFact only has payable_decrease impact
+    const bankOpening = buildExpenseReversalFixture({
+      actorRoles: ["finance_director"],
+      accountKind: "company",
+      openingTreatment: "included_in_opening",
+      existingOperatingFact: true
+    });
+    bankOpening.tx.operatingFact.findUnique.mockImplementation(
+      async ({ where }: { where: { sourceType_sourceBusinessId: { sourceBusinessId: string } } }) => {
+        if (where.sourceType_sourceBusinessId.sourceBusinessId === "exec-1") {
+          return {
+            id: "fact-orig-opening-bank",
+            amountCents: 15000n,
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1",
+            affiliateNameSnapshot: "施工企业甲",
+            affiliateCreditCodeSnapshot: "91000000000000001X",
+            operatingLedgerEffectiveDateSnapshot: new Date("2026-01-01T00:00:00Z"),
+            debtorSubjectKind: "participating_company",
+            debtorSubjectId: "co-a",
+            actualPayerSubjectKind: "participating_company",
+            actualPayerSubjectId: "co-a",
+            payeeSubjectKind: "employee",
+            payeeSubjectId: "emp-1",
+            sourceSnapshot: {
+              formalStatus: "confirmed",
+              expenseClaimId: "claim-1",
+              openingTreatment: "included_in_opening"
+            },
+            impacts: [
+              {
+                sourceImpactKey: "payable:claim-1",
+                impactKind: "payable_decrease",
+                amountCents: 15000n,
+                direction: "decrease",
+                subjectRole: "payee",
+                subjectKind: "employee",
+                subjectId: "emp-1"
+              }
+            ]
+          };
+        }
+        return null;
+      }
+    );
+
+    await bankOpening.service.reversePaymentExecution("claim-1", "exec-1", "u-fd", {
+      reason: "期初已含对公实付重复冲销",
+      confirmationPassword: "secret",
+      idempotencyKey: "11111111-1111-4111-8111-111111111192"
+    });
+
+    expect(bankOpening.operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledWith(
+      bankOpening.tx,
+      expect.objectContaining({
+        sourceVersion: 2,
+        adjustsFactId: "fact-orig-opening-bank",
+        subjects: {
+          debtor: { kind: "participating_company", id: "co-a" },
+          actualPayer: { kind: "participating_company", id: "co-a" },
+          payee: { kind: "employee", id: "emp-1" }
+        },
+        sourceSnapshot: expect.objectContaining({
+          claimId: "claim-1",
+          expenseClaimId: "claim-1",
+          openingTreatment: "included_in_opening"
+        }),
+        impacts: [
+          expect.objectContaining({
+            impactKind: "payable_decrease",
+            direction: "increase",
+            amountCents: 15000n
+          })
+        ]
+      }),
+      "u-fd",
+      "reversal"
+    );
+
+    // 3. included_in_opening public_cash reversal preserves actualPayer=public_cash & inherits openingTreatment without funds impact
+    const cashOpening = buildExpenseReversalFixture({
+      actorRoles: ["comprehensive_director"],
+      accountKind: "public_cash",
+      custodianId: "u-comp",
+      openingTreatment: "included_in_opening",
+      existingOperatingFact: true
+    });
+    cashOpening.tx.operatingFact.findUnique.mockImplementation(
+      async ({ where }: { where: { sourceType_sourceBusinessId: { sourceBusinessId: string } } }) => {
+        if (where.sourceType_sourceBusinessId.sourceBusinessId === "exec-1") {
+          return {
+            id: "fact-orig-opening-cash",
+            amountCents: 15000n,
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1",
+            affiliateNameSnapshot: "施工企业甲",
+            affiliateCreditCodeSnapshot: "91000000000000001X",
+            operatingLedgerEffectiveDateSnapshot: new Date("2026-01-01T00:00:00Z"),
+            debtorSubjectKind: null,
+            debtorSubjectId: null,
+            actualPayerSubjectKind: "public_cash",
+            actualPayerSubjectId: "public_cash",
+            payeeSubjectKind: "employee",
+            payeeSubjectId: "emp-1",
+            sourceSnapshot: {
+              formalStatus: "confirmed",
+              expenseClaimId: "claim-1",
+              openingTreatment: "included_in_opening"
+            },
+            impacts: [
+              {
+                sourceImpactKey: "payable:claim-1",
+                impactKind: "payable_decrease",
+                amountCents: 15000n,
+                direction: "decrease",
+                subjectRole: "payee",
+                subjectKind: "employee",
+                subjectId: "emp-1"
+              }
+            ]
+          };
+        }
+        return null;
+      }
+    );
+
+    await cashOpening.service.reversePaymentExecution("claim-1", "exec-1", "u-comp", {
+      reason: "期初已含公共现金实付重复冲销",
+      confirmationPassword: "secret",
+      idempotencyKey: "11111111-1111-4111-8111-111111111193"
+    });
+
+    expect(cashOpening.operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledWith(
+      cashOpening.tx,
+      expect.objectContaining({
+        sourceVersion: 2,
+        adjustsFactId: "fact-orig-opening-cash",
+        subjects: {
+          actualPayer: { kind: "public_cash", id: "public_cash" },
+          payee: { kind: "employee", id: "emp-1" }
+        },
+        sourceSnapshot: expect.objectContaining({
+          claimId: "claim-1",
+          expenseClaimId: "claim-1",
+          openingTreatment: "included_in_opening"
+        })
+      }),
+      "u-comp",
+      "reversal"
+    );
+  });
+
+  it("checks audit and pdf retention on standard company reversal", async () => {
+    const fixture = buildExpenseReversalFixture({
+      actorRoles: ["finance_director"],
+      accountKind: "company",
+      openingTreatment: "not_included",
+      existingOperatingFact: true
+    });
+    await fixture.service.reversePaymentExecution("claim-1", "exec-1", "u-fd", {
+      reason: "付款账户录错需重新付款",
+      confirmationPassword: "secret",
+      expectedRegistrationId: "reg-3",
+      idempotencyKey: "11111111-1111-4111-8111-111111111199"
+    });
     expect(fixture.audit.record).toHaveBeenCalledWith(
       fixture.tx,
       expect.objectContaining({

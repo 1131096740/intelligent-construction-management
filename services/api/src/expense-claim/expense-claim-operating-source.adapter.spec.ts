@@ -1091,6 +1091,147 @@ describe("POL-06 expense operating source adapters", () => {
       payee: { kind: "employee", id: "employee-1" }
     });
   });
+
+  it("P0-9: prioritizes explicit costBearingCompanyEntityId (including null) over stale claim.companyEntityId in payment execution adapter and matches approval replay", () => {
+    const approvalAdapter = new ExpenseClaimApprovalOperatingSourceAdapter();
+    const paymentAdapter = new ExpenseClaimPaymentExecutionOperatingSourceAdapter();
+
+    // Case 1: Project-borne claim (costBearingCompanyEntityId: null) with stale companyEntityId: "company-a"
+    const projectApproval = approvalAdapter.toOperatingFactInput(
+      snapshot("expense_claim_approval", "claim-p09-proj", {
+        claimType: "reimbursement",
+        companyEntityId: "company-a",
+        costBearingCompanyEntityId: null,
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        requestedAmountCents: "5000",
+        companyPayableAmountCents: "5000",
+        approvedAt: "2026-12-01T00:00:00.000Z",
+        confirmedAt: "2026-12-01T01:00:00.000Z",
+        confirmedByUserId: "gm-1",
+        reimbursementLines: [
+          {
+            id: "line-p09-1",
+            sortOrder: "1",
+            expenseCategory: "交通费",
+            occurredOn: "2026-12-01T00:00:00.000Z",
+            purpose: "项目公共现金报销",
+            amountCents: "5000"
+          }
+        ]
+      })
+    );
+    const projectPublicCashPayment = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-p09-cash", {
+        expenseClaimId: "claim-p09-proj",
+        claimType: "reimbursement",
+        companyEntityId: "company-a",
+        costBearingCompanyEntityId: null,
+        registeredFunding: {
+          actualPayerCompanyId: null,
+          actualPayerName: "公共现金",
+          originalDebtorCompanyId: null
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "5000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "custodian-1",
+        voucherFileId: "voucher-p09-1"
+      })
+    );
+    const projectBankPayment = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-p09-bank-on-proj", {
+        expenseClaimId: "claim-p09-proj",
+        claimType: "reimbursement",
+        companyEntityId: "company-a",
+        costBearingCompanyEntityId: null,
+        registeredFunding: {
+          actualPayerCompanyId: "company-b",
+          actualPayerName: "乙公司",
+          // Even if a legacy funding row mistakenly stored company-a, explicit costBearingCompanyEntityId=null wins!
+          originalDebtorCompanyId: "company-a"
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "5000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "cashier-1",
+        voucherFileId: "voucher-p09-2"
+      })
+    );
+    expect(projectApproval.input.subjects.debtor).toBeUndefined();
+    expect(projectPublicCashPayment.input.subjects.debtor).toBeUndefined();
+    expect(projectPublicCashPayment.input.subjects.actualPayer).toEqual({
+      kind: "public_cash",
+      id: "public_cash"
+    });
+    expect(projectBankPayment.input.subjects.debtor).toBeUndefined();
+    expect(projectBankPayment.input.subjects.actualPayer).toEqual({
+      kind: "participating_company",
+      id: "company-b"
+    });
+
+    // Case 2: Claim switched to company B (costBearingCompanyEntityId: "company-b") with stale companyEntityId: "company-a"
+    const switchedCompanyApproval = approvalAdapter.toOperatingFactInput(
+      snapshot("expense_claim_approval", "claim-p09-co-b", {
+        claimType: "reimbursement",
+        companyEntityId: "company-a",
+        costBearingCompanyEntityId: "company-b",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        requestedAmountCents: "6000",
+        companyPayableAmountCents: "6000",
+        approvedAt: "2026-12-01T00:00:00.000Z",
+        confirmedAt: "2026-12-01T01:00:00.000Z",
+        confirmedByUserId: "gm-1",
+        reimbursementLines: [
+          {
+            id: "line-p09-2",
+            sortOrder: "1",
+            expenseCategory: "交通费",
+            occurredOn: "2026-12-01T00:00:00.000Z",
+            purpose: "改由乙公司承担",
+            amountCents: "6000"
+          }
+        ]
+      })
+    );
+    const switchedCompanyPayment = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-p09-co-b", {
+        expenseClaimId: "claim-p09-co-b",
+        claimType: "reimbursement",
+        companyEntityId: "company-a",
+        costBearingCompanyEntityId: "company-b",
+        registeredFunding: {
+          actualPayerCompanyId: "company-b",
+          actualPayerName: "乙公司",
+          originalDebtorCompanyId: "company-b"
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "6000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "cashier-1",
+        voucherFileId: "voucher-p09-3"
+      })
+    );
+    expect(switchedCompanyApproval.input.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-b"
+    });
+    expect(switchedCompanyPayment.input.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-b"
+    });
+    expect(switchedCompanyPayment.input.subjects.actualPayer).toEqual({
+      kind: "participating_company",
+      id: "company-b"
+    });
+  });
 })
 
 function snapshot(

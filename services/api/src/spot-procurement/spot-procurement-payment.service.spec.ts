@@ -5065,4 +5065,198 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
       "gm-1"
     );
   });
+
+  it("P0-10a: voidPayment on approved_pending_payment direct_v2 writes canceled/closedShort fields and appends :void_remaining operating cost decrease matching replay", async () => {
+    const current = harness();
+    const operatingLedger = {
+      appendConfirmedSourceInTransaction: jest
+        .fn()
+        .mockResolvedValue({ id: "fact-spot-void-1" })
+    };
+    Reflect.set(current.service, "operatingLedger", operatingLedger);
+
+    const approvedDirectV2 = {
+      ...draftPayment,
+      status: "approved_pending_payment",
+      draftOrigin: "direct_v2",
+      actualPurchaseBatchId: null,
+      paymentType: "company_direct",
+      settlementAmountCents: 12_000n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 12_000n,
+      approvalAmountCents: 12_000n,
+      paidAmountCents: 0n,
+      executedSupplierBalanceAmountCents: 0n,
+      canceledAmountCents: 0n,
+      canceledCompanyPaymentAmountCents: 0n,
+      submittedAt: new Date("2026-12-20T00:00:00.000Z"),
+      approvedAt: new Date("2026-12-20T01:00:00.000Z")
+    };
+    current.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
+      .mockResolvedValueOnce([approvedDirectV2]);
+    role(current.tx, "finance_director");
+    current.tx.spotProcurementPayment.updateMany.mockResolvedValue({ count: 1 });
+    Reflect.set(current.tx, "operatingFact", {
+      findUnique: jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: "fact-spot-orig-1",
+          projectId: "project-1",
+          operatingLedgerEffectiveDateSnapshot: new Date("2026-01-01T00:00:00.000Z"),
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: "91530000000000001A",
+          costBearingCompanySubjectKind: "construction_enterprise",
+          costBearingCompanySubjectId: "bpv-1"
+        })
+        .mockResolvedValueOnce(null)
+    });
+
+    const result = await current.service.voidPayment(
+      "payment-1",
+      "finance-1",
+      "零采整单取消作废"
+    );
+
+    expect(result.status).toBe("voided");
+    expect(current.tx.spotProcurementPayment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "payment-1",
+        status: "approved_pending_payment"
+      },
+      data: expect.objectContaining({
+        status: "voided",
+        invalidatedByUserId: "finance-1",
+        invalidatedReason: "零采整单取消作废",
+        canceledAmountCents: 12_000n,
+        canceledCompanyPaymentAmountCents: 12_000n,
+        closedShortAt: expect.any(Date),
+        closedShortByUserId: "finance-1",
+        closedShortReason: "零采整单取消作废"
+      })
+    });
+    expect(operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledTimes(1);
+    expect(operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledWith(
+      current.tx,
+      expect.objectContaining({
+        projectId: "project-1",
+        sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+        sourceBusinessId: "payment-1:void_remaining",
+        adjustsFactId: "fact-spot-orig-1",
+        amountCents: 12_000n,
+        direction: "inflow",
+        subjects: {
+          costBearingCompany: { kind: "construction_enterprise", id: "bpv-1" }
+        },
+        impacts: [
+          expect.objectContaining({
+            impactKind: "confirmed_cost",
+            direction: "decrease",
+            costCategoryCode: "material",
+            amountCents: 12_000n
+          })
+        ]
+      }),
+      "finance-1",
+      "correction"
+    );
+    expect(current.closure.recalculateAndClose).not.toHaveBeenCalled();
+
+    // Rejects voidPayment on approved_pending_payment if paidAmountCents > 0
+    const paidGuard = harness();
+    paidGuard.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
+      .mockResolvedValueOnce([
+        { ...approvedDirectV2, paidAmountCents: 100n }
+      ]);
+    role(paidGuard.tx, "finance_director");
+    await expect(
+      paidGuard.service.voidPayment("payment-1", "finance-1", "已付款不能作废")
+    ).rejects.toThrow("付款申请已发生执行事实，不能直接作废");
+    expect(paidGuard.tx.spotProcurementPayment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("P0-10b: recordExecution freezes NULL originalDebtorCompanyId atomically for post-approval company switch and blocks if freeze fails", async () => {
+    const stuckPayment = approvedExecutionPayment({
+      paymentType: "company_direct",
+      payerAccountKind: "company",
+      payerCompanyEntityId: "company-1",
+      payerCompanyNameSnapshot: "云南建工集团",
+      payeeNameSnapshot: "昆明建材商行",
+      originalDebtorCompanyId: null,
+      factsFrozenAt: new Date("2026-12-20T00:00:00.000Z")
+    });
+    const current = executionHarness({ payment: stuckPayment, requestProtocolVersion: 2 });
+    current.tx.spotProcurementPayment.update.mockResolvedValue({
+      originalDebtorCompanyId: "company-1"
+    });
+    current.tx.fileObject.findMany.mockResolvedValue([
+      { id: "file-voucher-a", storageStatus: "active", uploadedByUserId: "finance-1" }
+    ]);
+    current.tx.spotProcurementPaymentMethodOption.findMany.mockResolvedValue([
+      { paymentMethod: "bank_transfer" }
+    ]);
+    current.tx.spotProcurementPaymentChannel.findMany.mockResolvedValue([
+      { id: "channel-bank", channelType: "bank_transfer" }
+    ]);
+    current.tx.spotProcurementPaymentExecution.create.mockResolvedValue({
+      id: "execution-frozen-1",
+      paymentId: "payment-1",
+      amountCents: 4_000n,
+      paidAt: new Date(),
+      paymentMethod: "bank_transfer",
+      paymentChannelId: "channel-bank",
+      executedByUserId: "finance-1",
+      voucherFileId: null,
+      idempotencyKey: "spot-exec-1"
+    });
+
+    const result = await current.service.recordExecution(
+      "payment-1",
+      "finance-1",
+      validExecutionInput({
+        idempotencyKey: "spot-exec-1",
+        voucherFileId: undefined,
+        voucherFileIds: ["file-voucher-a"],
+        paymentChannelId: "channel-bank"
+      })
+    );
+    expect(result.payment.status).toBe("partially_paid");
+    expect(current.tx.spotProcurementPayment.update).toHaveBeenCalledWith({
+      where: { id: "payment-1" },
+      data: {
+        payerAccountKind: "company",
+        payerCompanyEntityId: "company-1",
+        payerCompanyNameSnapshot: "云南建工集团"
+      },
+      select: { originalDebtorCompanyId: true }
+    });
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
+      current.tx,
+      expect.objectContaining({
+        originalDebtorCompanyId: "company-1"
+      })
+    );
+
+    // If trigger still leaves originalDebtorCompanyId NULL, fail closed with 409 ConflictException
+    const stillNull = executionHarness({ payment: stuckPayment, requestProtocolVersion: 2 });
+    stillNull.tx.spotProcurementPayment.update.mockResolvedValue({
+      originalDebtorCompanyId: null
+    });
+    await expect(
+      stillNull.service.recordExecution(
+        "payment-1",
+        "finance-1",
+        validExecutionInput({
+          idempotencyKey: "spot-exec-2",
+          voucherFileId: undefined,
+          voucherFileIds: ["file-voucher-a"],
+          paymentChannelId: "channel-bank"
+        })
+      )
+    ).rejects.toThrow("原付款首次批准的债务公司未明确，请先核对原单");
+    expect(stillNull.tx.spotProcurementPaymentExecution.create).not.toHaveBeenCalled();
+  });
 });

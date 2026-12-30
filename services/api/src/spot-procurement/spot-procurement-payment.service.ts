@@ -623,11 +623,38 @@ export class SpotProcurementPaymentService {
           });
         }
 
+        let effectiveOriginalDebtorCompanyId =
+          payment.originalDebtorCompanyId ?? null;
+        if (
+          effectiveOriginalDebtorCompanyId === null &&
+          payment.status === "approved_pending_payment" &&
+          payment.paidAmountCents === 0n &&
+          payment.payerAccountKind === "company" &&
+          payment.payerCompanyEntityId &&
+          payment.payerCompanyNameSnapshot?.trim() &&
+          payment.paymentType &&
+          payment.factsFrozenAt &&
+          typeof (tx.spotProcurementPayment as { update?: unknown })?.update === "function"
+        ) {
+          // 历史存量「待定/公共现金过审后改公司主体」单据若在迁移前未初始化 originalDebtorCompanyId，
+          // 在首笔实付前经由 jg_spot_freeze_original_debtor 触发器一次性原子冻结。
+          const frozen = await tx.spotProcurementPayment.update({
+            where: { id: payment.id },
+            data: {
+              payerAccountKind: "company",
+              payerCompanyEntityId: payment.payerCompanyEntityId,
+              payerCompanyNameSnapshot: payment.payerCompanyNameSnapshot
+            },
+            select: { originalDebtorCompanyId: true }
+          });
+          effectiveOriginalDebtorCompanyId =
+            frozen?.originalDebtorCompanyId ?? null;
+        }
         const registeredOperation = {
           sourceType: "spot_procurement_payment_execution" as const,
           actorUserId,
           projectId: version.projectId,
-          originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null,
+          originalDebtorCompanyId: effectiveOriginalDebtorCompanyId,
           amountCents,
           paidAt,
           directorProxyReason: input.directorProxyReason,
@@ -3140,7 +3167,36 @@ export class SpotProcurementPaymentService {
             );
           }
         }
+        const paidAmountCents = payment.paidAmountCents ?? 0n;
+        const executedSupplierBalanceCents =
+          payment.executedSupplierBalanceAmountCents ?? 0n;
+        if (
+          payment.status === "approved_pending_payment" &&
+          (paidAmountCents > 0n || executedSupplierBalanceCents > 0n)
+        ) {
+          throw new ConflictException(
+            "付款申请已发生执行事实，不能直接作废"
+          );
+        }
         const now = new Date();
+        const isApprovedVoid = payment.status === "approved_pending_payment";
+        const remainingCompanyCents = isApprovedVoid
+          ? this.effectiveCompanyPaymentAmount(payment) - paidAmountCents
+          : 0n;
+        const operatingVoidedCents = isApprovedVoid
+          ? remainingCompanyCents > 0n
+            ? remainingCompanyCents
+            : payment.draftOrigin === "direct_v2" &&
+                payment.actualPurchaseBatchId == null &&
+                (payment.approvalAmountCents ?? 0n) > 0n
+              ? payment.approvalAmountCents!
+              : 0n
+          : 0n;
+        const nextCanceledTotal =
+          (payment.canceledAmountCents ?? 0n) + operatingVoidedCents;
+        const nextCanceledCompany =
+          (payment.canceledCompanyPaymentAmountCents ?? 0n) +
+          operatingVoidedCents;
         const paymentVoided =
           await tx.spotProcurementPayment.updateMany({
           where: {
@@ -3151,13 +3207,44 @@ export class SpotProcurementPaymentService {
             status: "voided",
             invalidatedAt: now,
             invalidatedByUserId: actorUserId,
-            invalidatedReason: reason
+            invalidatedReason: reason,
+            ...(isApprovedVoid && operatingVoidedCents > 0n
+              ? {
+                  canceledAmountCents: nextCanceledTotal,
+                  canceledCompanyPaymentAmountCents: nextCanceledCompany,
+                  closedShortAt: now,
+                  closedShortByUserId: actorUserId,
+                  closedShortReason: reason
+                }
+              : {})
           }
         });
         if (paymentVoided.count !== 1) {
           throw new ConflictException(
             "付款状态已变化，请重试付款作废"
           );
+        }
+        if (isApprovedVoid && operatingVoidedCents > 0n) {
+          await this.appendVoidRemainingOperatingCorrection(
+            tx,
+            payment,
+            operatingVoidedCents,
+            actorUserId,
+            reason,
+            now
+          );
+          if (
+            version.requestProtocolVersion !== 2 &&
+            payment.draftOrigin !== "direct_v2" &&
+            typeof this.closure?.recalculateAndClose === "function"
+          ) {
+            await this.closure.recalculateAndClose(
+              tx,
+              version.procurementId,
+              "payment.void",
+              actorUserId
+            );
+          }
         }
         if (approval) {
           await tx.approvalActionLog.create({
@@ -3178,12 +3265,21 @@ export class SpotProcurementPaymentService {
             procurementId: version.procurementId,
             procurementVersionId: version.id,
             fromStatus: payment.status,
+            ...(isApprovedVoid && operatingVoidedCents > 0n
+              ? { voidedRemainingAmountCents: operatingVoidedCents.toString() }
+              : {}),
             reason
           }
         });
         return this.paymentReadModel({
           ...payment,
-          status: "voided"
+          status: "voided",
+          ...(isApprovedVoid && operatingVoidedCents > 0n
+            ? {
+                canceledAmountCents: nextCanceledTotal,
+                canceledCompanyPaymentAmountCents: nextCanceledCompany
+              }
+            : {})
         });
       });
       if (shouldRefreshApprovalForm) {
