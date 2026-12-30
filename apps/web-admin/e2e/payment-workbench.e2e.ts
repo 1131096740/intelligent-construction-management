@@ -847,6 +847,9 @@ async function exercisePaymentExecution(
   await coverageSection.getByRole("button", { name: "补充电子凭证", exact: true }).first().click();
   const voucherSection = page.getByRole("region", { name: "后补电子付款凭证" });
   await expect(voucherSection).toBeVisible();
+  await expect(
+    voucherSection.getByRole("button", { name: "选择电子付款凭证", exact: true })
+  ).toBeEnabled();
   await voucherSection.locator('input[type="file"]').first().setInputFiles({
     name: "付款凭证.pdf",
     mimeType: "application/pdf",
