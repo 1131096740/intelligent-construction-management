@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 import { readLegacyTransferDebt } from "./company-transfer-legacy";
+import { resolveOriginalTransferDebtSides } from "./company-transfer.domain";
 
 /** Resolve historical ownership only from an approved repayment and its persisted original debt. */
 export async function repaymentOwnershipDate(
@@ -28,10 +29,41 @@ export async function repaymentOwnershipDate(
     let occurredAt: Date | undefined;
     if (transfer.originalTransferId) {
       const original = await tx.companyTransfer.findUniqueOrThrow({ where: { id: transfer.originalTransferId } });
-      if (original.kind !== "loan" || original.status !== "approved" || original.sourceCompanyId !== transfer.destinationCompanyId || original.destinationCompanyId !== debtorCompanyId || original.sourceProjectId !== transfer.destinationProjectId || original.destinationProjectId !== transfer.sourceProjectId) {
+      const sides = original.id !== transfer.id ? resolveOriginalTransferDebtSides(original) : null;
+      if (
+        !sides ||
+        sides.creditorCompanyId !== transfer.destinationCompanyId ||
+        sides.debtorCompanyId !== debtorCompanyId ||
+        sides.creditorProjectId !== transfer.destinationProjectId ||
+        sides.debtorProjectId !== transfer.sourceProjectId
+      ) {
         throw new BadRequestException("归还主体与原借款不一致");
       }
-      const v1First = (await tx.companyTransferEvent.findFirst({ where: { transferId: original.id, kind: incoming ? "outgoing" : "incoming" }, orderBy: { occurredAt: "asc" } }))?.occurredAt;
+      let v1First: Date | undefined;
+      if (sides.isThirdPartyRepayment) {
+        const v1Events = await tx.companyTransferEvent.findMany({
+          where: { transferId: original.id, kind: { in: ["incoming", "returned"] } },
+          orderBy: { occurredAt: "asc" },
+          select: { id: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true }
+        });
+        const returnedByIncomingId = new Map<string, bigint>();
+        for (const ev of v1Events) {
+          if (ev.kind === "returned" && ev.returnedIncomingEventId) {
+            returnedByIncomingId.set(
+              ev.returnedIncomingEventId,
+              (returnedByIncomingId.get(ev.returnedIncomingEventId) ?? 0n) + ev.amountCents
+            );
+          }
+        }
+        v1First = v1Events.find(
+          (ev) =>
+            ev.kind === "incoming" &&
+            chinaDateOnly(ev.occurredAt) <= exec.paidOn &&
+            ev.amountCents > (returnedByIncomingId.get(ev.id) ?? 0n)
+        )?.occurredAt;
+      } else {
+        v1First = (await tx.companyTransferEvent.findFirst({ where: { transferId: original.id, kind: incoming ? "outgoing" : "incoming" }, orderBy: { occurredAt: "asc" } }))?.occurredAt;
+      }
       const v2FirstPaidOn = (await tx.registeredCompanyTransferExecution.findFirst({ where: { transferId: original.id, status: "confirmed", paidOn: { lte: exec.paidOn } }, orderBy: { paidOn: "asc" } }))?.paidOn;
       const v2First = v2FirstPaidOn ? new Date(`${v2FirstPaidOn}T00:00:00.000Z`) : undefined;
       if (v1First && chinaDateOnly(v1First) <= exec.paidOn && v2First) {
@@ -89,8 +121,65 @@ export async function repaymentOwnershipDate(
   let occurredAt: Date | undefined;
   if (transfer.originalTransferId) {
     const original = await tx.companyTransfer.findUniqueOrThrow({ where: { id: transfer.originalTransferId } });
-    if (original.kind !== "loan" || original.status !== "approved" || original.sourceCompanyId !== transfer.destinationCompanyId || original.destinationCompanyId !== debtorCompanyId || original.sourceProjectId !== transfer.destinationProjectId || original.destinationProjectId !== transfer.sourceProjectId) throw new BadRequestException("归还主体与原借款不一致");
-    occurredAt = (await tx.companyTransferEvent.findFirst({ where: { transferId: original.id, kind: incoming ? "outgoing" : "incoming", occurredAt: { lte: event.occurredAt } }, orderBy: { occurredAt: "asc" } }))?.occurredAt;
+    const sides = original.id !== transfer.id ? resolveOriginalTransferDebtSides(original) : null;
+    if (
+      !sides ||
+      sides.creditorCompanyId !== transfer.destinationCompanyId ||
+      sides.debtorCompanyId !== debtorCompanyId ||
+      sides.creditorProjectId !== transfer.destinationProjectId ||
+      sides.debtorProjectId !== transfer.sourceProjectId
+    ) {
+      throw new BadRequestException("归还主体与原借款不一致");
+    }
+    let v1First: Date | undefined;
+    if (sides.isThirdPartyRepayment) {
+      const v1Events = await tx.companyTransferEvent.findMany({
+        where: { transferId: original.id, kind: { in: ["incoming", "returned"] } },
+        orderBy: { occurredAt: "asc" },
+        select: { id: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true }
+      });
+      const returnedByIncomingId = new Map<string, bigint>();
+      for (const ev of v1Events) {
+        if (ev.kind === "returned" && ev.returnedIncomingEventId) {
+          returnedByIncomingId.set(
+            ev.returnedIncomingEventId,
+            (returnedByIncomingId.get(ev.returnedIncomingEventId) ?? 0n) + ev.amountCents
+          );
+        }
+      }
+      v1First = v1Events.find(
+        (ev) =>
+          ev.kind === "incoming" &&
+          ev.occurredAt <= event.occurredAt &&
+          ev.amountCents > (returnedByIncomingId.get(ev.id) ?? 0n)
+      )?.occurredAt;
+    } else {
+      v1First = (await tx.companyTransferEvent.findFirst({ where: { transferId: original.id, kind: incoming ? "outgoing" : "incoming", occurredAt: { lte: event.occurredAt } }, orderBy: { occurredAt: "asc" } }))?.occurredAt;
+    }
+    const v2ExecDelegate = (tx as unknown as {
+      registeredCompanyTransferExecution?: {
+        findFirst?: (args: Record<string, unknown>) => Promise<{ paidOn: string } | null>;
+      };
+    }).registeredCompanyTransferExecution;
+    const v2FirstPaidOn = v2ExecDelegate?.findFirst
+      ? (
+          await v2ExecDelegate.findFirst({
+            where: {
+              transferId: original.id,
+              status: "confirmed",
+              paidOn: { lte: event.occurredAt.toISOString().slice(0, 10) }
+            },
+            orderBy: { paidOn: "asc" }
+          })
+        )?.paidOn
+      : undefined;
+    const v2First = v2FirstPaidOn ? new Date(`${v2FirstPaidOn}T00:00:00.000Z`) : undefined;
+    const validV2First = v2First && v2First <= event.occurredAt ? v2First : undefined;
+    if (v1First && validV2First) {
+      occurredAt = v1First <= validV2First ? v1First : validV2First;
+    } else {
+      occurredAt = v1First ?? validV2First;
+    }
   } else if (transfer.originalProxyId) {
     const original = await tx.contractProxyExecution.findUniqueOrThrow({ where: { id: transfer.originalProxyId } });
     const parties = original.frozenSource as unknown as { debtor: { id: string }; actualPayer: { id: string } };

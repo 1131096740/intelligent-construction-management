@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException
 } from "@nestjs/common";
 import {
+  chinaDateOnly,
   requiredPastChinaDate,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -54,7 +55,12 @@ import {
 import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
 import { assertPersistedProjectOwnCashNonNegative } from "../project/project-own-cash-coverage";
 import { companyTransferRoles } from "./company-transfer.access";
-import { lockCompanyTransfers, registeredExecutionTotals, transferTotals } from "./company-transfer.domain";
+import {
+  lockCompanyTransfers,
+  registeredExecutionTotals,
+  resolveOriginalTransferDebtSides,
+  transferTotals
+} from "./company-transfer.domain";
 import { readLegacyTransferDebt, transferRepaymentUsage } from "./company-transfer-legacy";
 import type {
   ExecuteRegisteredCompanyTransferDto,
@@ -576,7 +582,7 @@ export class CompanyTransferRegisteredExecutionService {
 
         // Re-verify original debt is still active and has sufficient remaining repayable balance
         if (transfer.kind === "repayment") {
-          await this.assertOriginalDebtRepayableInTransaction(tx, transfer, amountCents);
+          await this.assertOriginalDebtRepayableInTransaction(tx, transfer, amountCents, input.paidOn);
         }
 
         // Check available balance & source batch occupancy
@@ -1576,28 +1582,43 @@ export class CompanyTransferRegisteredExecutionService {
       sourceProjectId: string | null;
       destinationProjectId: string | null;
     },
-    amountCents: bigint
+    amountCents: bigint,
+    paidOn?: string
   ): Promise<void> {
     if (transfer.originalTransferId) {
       if (typeof tx.companyTransfer?.findUnique !== "function") return;
       const original = await tx.companyTransfer.findUnique({
         where: { id: transfer.originalTransferId }
       });
-      if (!original || original.status !== "approved") {
-        throw new ConflictException("原公司借款记录已失效或未生效，不能继续登记归还实付");
+      const debtor = transfer.repaymentDebtorCompanyId ?? transfer.sourceCompanyId;
+      const sides =
+        original && original.id !== transfer.id
+          ? resolveOriginalTransferDebtSides(original)
+          : null;
+      if (!original || !sides) {
+        throw new ConflictException("原公司借款或第三方代还记录已失效或未生效，不能继续登记归还实付");
+      }
+      if (
+        original.sourceCompanyId !== undefined &&
+        (sides.creditorCompanyId !== transfer.destinationCompanyId ||
+          sides.debtorCompanyId !== debtor ||
+          sides.creditorProjectId !== transfer.destinationProjectId ||
+          sides.debtorProjectId !== transfer.sourceProjectId)
+      ) {
+        throw new ConflictException("原公司借款或第三方代还主体与归还方向不一致，不能继续登记归还实付");
       }
       const v1Events =
         typeof tx.companyTransferEvent?.findMany === "function"
           ? await tx.companyTransferEvent.findMany({
               where: { transferId: original.id },
-              select: { kind: true, amountCents: true, returnedIncomingEventId: true }
+              select: { kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true }
             })
           : [];
       const v2ConfirmedExecs =
         typeof tx.registeredCompanyTransferExecution?.findMany === "function"
           ? await tx.registeredCompanyTransferExecution.findMany({
               where: { transferId: original.id, status: "confirmed" },
-              select: { amountCents: true }
+              select: { amountCents: true, paidOn: true }
             })
           : [];
       const origReceived =
@@ -1609,8 +1630,40 @@ export class CompanyTransferRegisteredExecutionService {
           : { received: 0n, reserved: 0n };
       if (origReceived <= 0n || usage.received + amountCents > origReceived) {
         throw new ConflictException(
-          "原公司借款已被冲销或剩余可归还余额不足，请核对原借款记录后再办理归还实付"
+          sides.isThirdPartyRepayment
+            ? "原第三方代还已被冲销或剩余可归还余额不足，请核对原代还记录后再办理归还实付"
+            : "原公司借款已被冲销或剩余可归还余额不足，请核对原借款记录后再办理归还实付"
         );
+      }
+      if (paidOn) {
+        const datedV1Events = v1Events.filter(
+          (ev) => !ev.occurredAt || chinaDateOnly(ev.occurredAt) <= paidOn
+        );
+        const datedV2Execs = v2ConfirmedExecs.filter(
+          (ev) => !ev.paidOn || ev.paidOn <= paidOn
+        );
+        const origReceivedOnPaidOn =
+          transferTotals(datedV1Events).netReceived +
+          datedV2Execs.reduce((sum, item) => sum + item.amountCents, 0n);
+        if (origReceivedOnPaidOn <= 0n) {
+          throw new ConflictException(
+            sides.isThirdPartyRepayment
+              ? "归还日期早于原第三方代还到账/实付日期，不能登记归还实付"
+              : "归还日期早于原公司借款到账/实付日期，不能登记归还实付"
+          );
+        }
+        const paidOnCutoff = new Date(`${paidOn}T23:59:59.999+08:00`);
+        const datedUsage =
+          typeof tx.companyTransfer?.findMany === "function"
+            ? await transferRepaymentUsage(tx, { originalTransferId: original.id }, paidOnCutoff)
+            : { received: 0n, reserved: 0n };
+        if (datedUsage.received + amountCents > origReceivedOnPaidOn) {
+          throw new ConflictException(
+            sides.isThirdPartyRepayment
+              ? "截至本次归还日期，原第三方代还已生效可归还余额不足，不能倒签登记归还实付"
+              : "截至本次归还日期，原公司借款已生效可归还余额不足，不能倒签登记归还实付"
+          );
+        }
       }
       return;
     }
@@ -1701,7 +1754,7 @@ export class CompanyTransferRegisteredExecutionService {
       usage.reserved > usage.received ? usage.reserved : usage.received;
     if (remainingExecutedAfterReversal < requiredFloor) {
       throw new ConflictException(
-        "该笔公司借款已存在在途或已执行的关联归还单，冲销后原借款实收额将低于归还占用/已还金额，请先撤回、作废或冲销对应归还单后再操作"
+        "该笔公司借款或第三方代还已存在在途或已执行的关联归还单，冲销后原债实收额将低于归还占用/已还金额，请先撤回、作废或冲销对应归还单后再操作"
       );
     }
   }
