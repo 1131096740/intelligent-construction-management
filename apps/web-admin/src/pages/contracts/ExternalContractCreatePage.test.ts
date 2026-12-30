@@ -71,12 +71,19 @@ vi.mock("../../api/project-operating-profile.api", () => ({
 
 type CreateBindings = {
   applicationType: Ref<"outside" | "upward">;
+  projectId: Ref<string>;
   contractTypeKey: Ref<string>;
+  contractTypePickerResetKey: Ref<number>;
   contractName: Ref<string>;
-  contractTypeOptions: Ref<Array<{ label: string; value: string }>>;
+  counterpartyName: Ref<string>;
+  amountYuan: Ref<string>;
+  summary: Ref<string>;
+  missingRequiredItems: Ref<string[]>;
   advanceAllowed: Ref<boolean>;
   advanceLimitYuan: Ref<string>;
   advanceTermsSummary: Ref<string>;
+  buildPayload: () => unknown;
+  handleCreateAnother: () => void;
   loadInitialData: () => Promise<void>;
 };
 
@@ -104,26 +111,38 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
     mocks.fetchOperatingProfile.mockResolvedValue(null);
   });
 
-  it("exposes 6 options for outside and first 5 for upward, coercing direct-payment to other and clearing advance fields", async () => {
+  it("Handfeel B: starts with empty contractTypeKey in create mode, blocks blank submit, clears advance on direct-payment, and coerces direct-payment to other on upward", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const createSrc = fs.readFileSync(
+      path.resolve(__dirname, "./ExternalContractCreatePage.vue"),
+      "utf8"
+    );
+    expect(createSrc).toContain("<JgContractTypeSettlementPicker");
+    expect(createSrc).toContain(':relationship="applicationType === \'upward\' ? \'upward\' : \'outside\'"');
+    expect(createSrc).not.toContain('v-model="contractTypeKey"');
+
     const { scope, bindings } = setupCreatePage();
     try {
       expect(bindings.applicationType.value).toBe("outside");
-      expect(bindings.contractTypeOptions.value.map((o) => o.value)).toEqual([
-        "material_purchase",
-        "equipment_rental",
-        "labor_subcontract",
-        "professional_subcontract",
-        "other",
-        "general_direct_payment"
-      ]);
-      expect(bindings.contractTypeOptions.value.map((o) => o.label)).toEqual([
-        "材料采购合同",
-        "设备租赁合同",
-        "劳务分包合同",
-        "专业分包合同",
-        "其他合同",
-        "直接付款合同"
-      ]);
+      expect(bindings.contractTypeKey.value).toBe("");
+      expect(bindings.missingRequiredItems.value).toContain("合同类型与结算方式");
+
+      // Switching between outside and upward while blank must not silently prefill a type
+      bindings.applicationType.value = "upward";
+      await nextTick();
+      expect(bindings.contractTypeKey.value).toBe("");
+      bindings.applicationType.value = "outside";
+      await nextTick();
+      expect(bindings.contractTypeKey.value).toBe("");
+
+      // Attempting to build payload with empty contractTypeKey throws an explicit prompt
+      bindings.projectId.value = "proj-1";
+      bindings.contractName.value = "待选类型合同";
+      bindings.counterpartyName.value = "协作单位A";
+      bindings.amountYuan.value = "10000";
+      bindings.summary.value = "摘要";
+      expect(() => bindings.buildPayload()).toThrow("请先选择合同类型");
 
       // Advance allowed on "other", cleared on "general_direct_payment"
       bindings.contractTypeKey.value = "other";
@@ -139,16 +158,9 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
       expect(bindings.advanceLimitYuan.value).toBe("");
       expect(bindings.advanceTermsSummary.value).toBe("");
 
-      // Switching to upward drops direct-payment and coerces to "other"
+      // Switching to upward coerces direct-payment to "other"
       bindings.applicationType.value = "upward";
       await nextTick();
-      expect(bindings.contractTypeOptions.value.map((o) => o.value)).toEqual([
-        "material_purchase",
-        "equipment_rental",
-        "labor_subcontract",
-        "professional_subcontract",
-        "other"
-      ]);
       expect(bindings.contractTypeKey.value).toBe("other");
     } finally {
       scope.stop();
@@ -300,11 +312,20 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
       });
       expect(mocks.getDetail).toHaveBeenCalledWith("app-B");
 
-      // Switch from ?editId=app-B back to create mode (no editId)
+      // Switch from ?editId=app-B back to create mode (no editId) -> increments picker resetKey
+      const resetKeyBeforeClear = bindings.contractTypePickerResetKey.value;
       routeState.query = {};
       await vi.waitFor(() => {
         expect(bindings.contractName.value).toBe("");
+        expect(bindings.contractTypeKey.value).toBe("");
       });
+      expect(bindings.contractTypePickerResetKey.value).toBeGreaterThan(resetKeyBeforeClear);
+
+      // Clicking "继续新建下一份" also clears contractTypeKey and increments picker resetKey
+      const resetKeyBeforeAnother = bindings.contractTypePickerResetKey.value;
+      bindings.handleCreateAnother();
+      expect(bindings.contractTypeKey.value).toBe("");
+      expect(bindings.contractTypePickerResetKey.value).toBe(resetKeyBeforeAnother + 1);
     } finally {
       scope.stop();
     }

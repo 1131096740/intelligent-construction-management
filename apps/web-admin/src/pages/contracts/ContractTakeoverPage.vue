@@ -96,7 +96,15 @@
               />
             </template>
             <template #contractTypeKey="{ row }">
-              {{ contractTypeLabel(row.contractTypeKey) }}
+              <t-space size="small" align="center" break-line>
+                <span>{{ takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).categoryLabel }}</span>
+                <JgStatusTag
+                  v-if="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge"
+                  :label="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge!.shortLabel"
+                  :tone="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge!.tone"
+                  size="small"
+                />
+              </t-space>
             </template>
             <template #contractRelationship="{ row }">
               <t-tag
@@ -274,7 +282,13 @@
               >
                 {{ relationshipShortLabel(row.contractRelationship) }}
               </t-tag>
-              <span class="takeover-mobile-card__meta">{{ contractTypeLabel(row.contractTypeKey) }}</span>
+              <span class="takeover-mobile-card__meta">{{ takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).categoryLabel }}</span>
+              <JgStatusTag
+                v-if="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge"
+                :label="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge!.shortLabel"
+                :tone="takeoverTypeBadges(row.contractTypeKey, row.contractRelationship).settlementBadge!.tone"
+                size="small"
+              />
             </div>
             <dl class="takeover-mobile-card__facts">
               <div>
@@ -622,6 +636,7 @@
           :version-id="snapshot?.version.id ?? ''"
           :project-locked="Boolean(snapshot && snapshot.version.versionNo > 1)"
           :contract-type-locked="false"
+          :contract-type-reset-key="contractTypeResetKey"
           :bill-export-disabled="false"
           :party-a-options="partyAOptions"
           :is-self-operated-project="isSelfOperatedProject"
@@ -736,6 +751,32 @@
                 @click="step = 1"
               >
                 返回第 1 步补充
+              </t-button>
+            </li>
+            <li data-testid="takeover-checklist-contract-type">
+              <JgStatusTag
+                :label="hasContractType ? '已就绪' : '待补充'"
+                :tone="hasContractType ? 'success' : 'warning'"
+                size="small"
+              />
+              <span>合同类型与结算口径：</span>
+              <t-space size="small" align="center" break-line>
+                <strong>{{ currentTakeoverTypeBadges.categoryLabel }}</strong>
+                <JgStatusTag
+                  v-if="currentTakeoverTypeBadges.settlementBadge"
+                  :label="currentTakeoverTypeBadges.settlementBadge.label"
+                  :tone="currentTakeoverTypeBadges.settlementBadge.tone"
+                  size="small"
+                />
+              </t-space>
+              <t-button
+                v-if="editable"
+                size="small"
+                variant="text"
+                theme="primary"
+                @click="step = 1"
+              >
+                {{ hasContractType ? "返回第 1 步修改" : "返回第 1 步选择" }}
               </t-button>
             </li>
           </ul>
@@ -872,9 +913,19 @@
               <dt>合同分类</dt>
               <dd>{{ relationshipFullLabel(form.contractRelationship) }}</dd>
             </div>
-            <div>
-              <dt>合同类型</dt>
-              <dd>{{ contractTypeLabel(form.contractTypeKey) }}</dd>
+            <div data-testid="takeover-summary-contract-type">
+              <dt>合同类型与结算口径</dt>
+              <dd>
+                <t-space size="small" align="center" break-line>
+                  <span>{{ currentTakeoverTypeBadges.categoryLabel }}</span>
+                  <JgStatusTag
+                    v-if="currentTakeoverTypeBadges.settlementBadge"
+                    :label="currentTakeoverTypeBadges.settlementBadge.label"
+                    :tone="currentTakeoverTypeBadges.settlementBadge.tone"
+                    size="small"
+                  />
+                </t-space>
+              </dd>
             </div>
             <div>
               <dt>甲方单位</dt>
@@ -1330,7 +1381,6 @@ import {
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   canPerform,
-  canonicalContractTypeLabel,
   formatNotionBillMoney,
   hasBillPrice,
   isDirectPaymentContract,
@@ -1393,6 +1443,11 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import {
+  resolveContractTypeDisplayBadges,
+  type ContractPickerRelationship
+} from "../../components/contract-type-picker.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -1406,7 +1461,7 @@ function emptyTakeoverForm(): SimpleContractForm {
   return {
     contractName: "",
     contractNo: "",
-    contractTypeKey: "material_purchase",
+    contractTypeKey: "",
     contractRelationship: "in_ledger",
     partyA: { name: "" },
     partyB: { name: "" },
@@ -1647,6 +1702,7 @@ const takeoverId = ref("");
 const projectId = ref("");
 const snapshot = ref<SimpleTakeoverSnapshot | null>(null);
 const form = ref<SimpleContractForm>(emptyTakeoverForm());
+const contractTypeResetKey = ref(0);
 const notionBill = ref<NotionBillDocument>(emptyNotionBill());
 const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
@@ -1983,7 +2039,7 @@ const listColumns: JgLedgerColumnDefinition<TakeoverTableRow>[] = [
   { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
   { key: "projectName", label: "所属项目", defaultWidth: 200, minWidth: 180, cellRole: "full-name", sortable: true },
   { key: "contractRelationship", label: "合同分类", defaultWidth: 100, minWidth: 92, cellRole: "short" },
-  { key: "contractTypeKey", label: "合同类型", defaultWidth: 112, minWidth: 100, cellRole: "short" },
+  { key: "contractTypeKey", label: "合同类型", defaultWidth: 196, minWidth: 168, cellRole: "short" },
   { key: "partyAName", label: "甲方单位", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
   { key: "counterparty", label: "乙方单位", defaultWidth: 180, minWidth: 150, cellRole: "full-name" },
   { key: "amountYuan", label: "合同金额（含税）", defaultWidth: 156, minWidth: 145, align: "right", cellRole: "money", sortable: true },
@@ -2113,9 +2169,11 @@ const historicalInvoicedParsed = computed<ParsedOpeningYuanResult>(() =>
 );
 const projectContractingMode = ref<ProjectContractingMode>("unconfigured");
 const isSelfOperatedProject = computed(() => projectContractingMode.value === "self_operated");
-const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
+const hasContractType = computed(() => Boolean(form.value.contractTypeKey.trim()));
+const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim() && hasContractType.value));
 const hasCore = computed(() => Boolean(
   projectId.value &&
+  hasContractType.value &&
   form.value.contractName.trim() &&
   form.value.partyA.name.trim() &&
   form.value.partyB.name.trim() &&
@@ -2135,7 +2193,7 @@ const projectName = computed(() =>
   "—"
 );
 const checks = computed(() => [
-  { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
+  { label: "核心信息完整（项目、合同类型、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
   { label: `已签合同扫描件已上传（当前 ${signedScans.value.length} 份，需 1~20 份）`, ready: hasScans.value && pendingScans.value.length === 0 },
   {
     label: historicalSettledParsed.value.valid
@@ -2178,9 +2236,26 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
   return "default";
 }
 
-function contractTypeLabel(key: string | null | undefined) {
-  return canonicalContractTypeLabel(key, undefined, { short: true, fallback: "其他合同" });
+function mapTakeoverRelationship(
+  relationship: string | null | undefined
+): ContractPickerRelationship {
+  if (relationship === "upward") return "upward";
+  if (relationship === "affiliate") return "outside";
+  return "inside";
 }
+
+function takeoverTypeBadges(
+  key: string | null | undefined,
+  relationship: string | null | undefined
+) {
+  return resolveContractTypeDisplayBadges(key, {
+    relationship: mapTakeoverRelationship(relationship)
+  });
+}
+
+const currentTakeoverTypeBadges = computed(() =>
+  takeoverTypeBadges(form.value.contractTypeKey, form.value.contractRelationship)
+);
 
 function relationshipShortLabel(relationship: string | null | undefined) {
   if (relationship === "upward") return "对上合同";
@@ -2373,6 +2448,7 @@ function startCreate(initialRelationship?: SimpleContractForm["contractRelations
   takeoverId.value = "";
   projectId.value = filterProjectId.value || (projects.value.length === 1 ? projects.value[0].value : "");
   form.value = emptyTakeoverForm();
+  contractTypeResetKey.value += 1;
   if (initialRelationship === "in_ledger" || initialRelationship === "affiliate" || initialRelationship === "upward") {
     form.value.contractRelationship = initialRelationship;
   }
@@ -2507,6 +2583,10 @@ watch(() => route.query.takeoverId, rawNext => {
 });
 
 async function ensureSavedDraft(): Promise<string | null> {
+  if (!hasContractType.value) {
+    error.value = "请先选择合同类型；若已选「其他合同」，请明确下方结算与付款方式";
+    return null;
+  }
   if (!canSave.value) {
     error.value = "请先选择所属项目并填写合同名称";
     return null;

@@ -225,6 +225,8 @@
         v-if="step === 3"
         ref="submitStep"
         :version-id="id"
+        :contract-type-key="form.contractTypeKey"
+        :contract-relationship="form.contractRelationship"
         :has-core="hasCore"
         :has-saved-body="hasSavedBody"
         :scans="counterpartyScans"

@@ -112,6 +112,7 @@ type PanelBindings = {
   notice: MutableValue<string>;
   openConfirm: (contract: AffiliateContractReadModel) => void;
   openRecord: () => void;
+  onUpwardContractTypeChange: (value: string) => void;
   recordBusy: MutableValue<boolean>;
   recordError: MutableValue<string>;
   recordVisible: MutableValue<boolean>;
@@ -1144,17 +1145,22 @@ describe("affiliate-company offline contract panel", () => {
     }
   });
 
-  it("exposes 5 upward contract types (without direct-payment) in form, desktop table, and mobile facts", () => {
-    expect(source).toContain("UPWARD_CONTRACT_TYPE_KEYS");
-    expect(source).toContain('v-model="form.contractType"');
-    expect(source).toContain(':options="upwardContractTypeOptions"');
+  it("exposes 5 upward contract types via JgContractTypeSettlementPicker (without direct-payment) and displays dual badges in table and mobile facts", () => {
+    expect(source).toContain("<JgContractTypeSettlementPicker");
+    expect(source).toContain('relationship="upward"');
+    expect(source).toContain("resolveContractTypeDisplayBadges");
     expect(source).toContain('{ key: "contractType", label: "合同类型"');
     expect(source).toContain("schemaVersion: 2");
-    expect(source).toContain('key: "contractType", label: "合同类型", value: contractTypeLabel(row.contractType)');
+    expect(source).toContain('key: "contractType", label: "合同类型", value: contractTypeBadges(row.contractType).combinedLabel');
 
     const { bindings, scope } = setupPanel();
     try {
       expect((bindings.form.value as Record<string, unknown>).contractType).toBe("other");
+      bindings.onUpwardContractTypeChange("material_purchase");
+      expect((bindings.form.value as Record<string, unknown>).contractType).toBe("material_purchase");
+      // Direct-payment is strictly ignored on upward contracts
+      bindings.onUpwardContractTypeChange("general_direct_payment");
+      expect((bindings.form.value as Record<string, unknown>).contractType).toBe("material_purchase");
     } finally {
       scope.stop();
     }

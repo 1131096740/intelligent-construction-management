@@ -6,7 +6,8 @@ import {
   createSimpleContractDraft, deleteSimpleContractFile, exportSimpleBillXlsx, fetchSimpleContractWorkbench, generateRichBody,
   getRichBody, importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
   submitRichContractForApproval, uploadSimpleContractFile,
-  type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave,
+  type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm,
+  type SimpleContractFormContractTypeKey, type SimpleContractSave,
   type SimpleContractTypeKey, type SimpleContractWorkbench, type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
@@ -144,10 +145,19 @@ function normalizeFormContractTypeKey(
   return normalizeContractTypeKey(typeKey, { relationship: mappedRelationship }) ?? "other";
 }
 
+function normalizeInitialContractTypeKey(
+  typeKey: string | null | undefined,
+  change: boolean
+): SimpleContractFormContractTypeKey {
+  if (change) return "change_supplement";
+  const clean = text(typeKey);
+  if (!clean) return "";
+  if (clean === "change_supplement") return "change_supplement";
+  return normalizeContractTypeKey(clean, { relationship: "inside" }) ?? "";
+}
+
 function newForm(typeKey: string, change: boolean): SimpleContractForm {
-  const contractTypeKey: SimpleContractTypeKey = change
-    ? "change_supplement"
-    : normalizeFormContractTypeKey(typeKey, "in_ledger");
+  const contractTypeKey: SimpleContractFormContractTypeKey = normalizeInitialContractTypeKey(typeKey, change);
   return {
     contractName: "", contractNo: "", contractTypeKey,
     contractRelationship: "in_ledger",
@@ -198,7 +208,8 @@ export function useSimpleContractWorkbench() {
   const originalContractId = computed(() => text(route.query.originalContractId));
   const atNewRoute = computed(() => !text(route.params.contractId));
   const editable = computed(() => snapshot.value ? editableDraftStates.includes(snapshot.value.version.status) && snapshot.value.readiness.canSaveDraft : atNewRoute.value && !loading.value);
-  const canSave = computed(() => editable.value && Boolean(projectId.value && form.value.contractName.trim()));
+  const hasContractType = computed(() => Boolean(form.value.contractTypeKey.trim()));
+  const canSave = computed(() => editable.value && Boolean(projectId.value && form.value.contractName.trim() && hasContractType.value));
   const hasValidPartyA = computed(() => {
     const name = form.value.partyA.name.trim();
     if (!name) return false;
@@ -228,7 +239,7 @@ export function useSimpleContractWorkbench() {
     if (form.value.amountNature === "uncapped") return true;
     return Math.round((form.value.amountYuan ?? 0) * 100) > 0;
   });
-  const hasCore = computed(() => Boolean(projectId.value && form.value.contractName.trim() && hasValidPartyA.value &&
+  const hasCore = computed(() => Boolean(projectId.value && hasContractType.value && form.value.contractName.trim() && hasValidPartyA.value &&
     form.value.partyB.name.trim() && hasCoreAmount.value));
   const hasSavedBody = computed(() => Boolean(richBody.value?.html.trim() && !wordDirty.value));
   const status = computed(() => snapshot.value?.version.status ?? "draft");
@@ -510,12 +521,16 @@ export function useSimpleContractWorkbench() {
   }
 
   async function persist() {
-    if (!canSave.value) throw new Error("请先选择所属项目并填写合同名称");
+    const resolvedContractTypeKey = form.value.contractTypeKey.trim() as SimpleContractTypeKey | "";
+    if (!resolvedContractTypeKey) {
+      throw new Error("请先选择合同类型；若已选「其他合同」，请明确下方结算与付款方式");
+    }
+    if (!canSave.value) throw new Error("请先选择所属项目、合同类型并填写合同名称");
     if (id.value && signature.value === savedSignature.value && status.value === "draft") return;
     const current = form.value;
     const payload: SimpleContractSave = {
       projectId: projectId.value,
-      form: { ...current },
+      form: { ...current, contractTypeKey: resolvedContractTypeKey },
       notionBill: notionBill.value
     };
     const version = id.value;
@@ -609,7 +624,7 @@ export function useSimpleContractWorkbench() {
   function importBill(file: File) {
     return run("bill", async () => {
       if (!id.value && /\.xlsx$/iu.test(file.name)) {
-        if (!canSave.value) throw new Error("请先选择项目并填写合同名称以导入 XLSX，或直接导入 CSV");
+        if (!canSave.value) throw new Error("请先选择项目、合同类型并填写合同名称以导入 XLSX，或直接导入 CSV");
         await persist();
       }
       if (id.value) notionBill.value = (await importBillWithCapability(id.value, file)).notionBill;

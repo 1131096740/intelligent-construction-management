@@ -252,4 +252,23 @@ describe("payment workbench structure", () => {
     expect(detail).toContain('path: "/审计日志"');
     expect(detail).not.toContain("openChainLink('/audit')");
   });
+
+  it("Handfeel B: displays payment contract mode summary strip and DingTalk-style blocked settlement guidance without dead links for off-book contracts", () => {
+    expect(workbench).toContain("resolveContractTypeDisplayBadges");
+    expect(workbench).toContain('data-testid="payment-contract-mode-strip"');
+    expect(workbench).toContain("<JgStatusTag");
+    expect(workbench).toContain('data-testid="payment-settlement-blocked-alert"');
+    expect(workbench).toContain("当前合同为${categoryLabel}（需先结算后付款），暂不可直接付款");
+    expect(workbench).toContain("如需先款后货可切换上方「合同预付款」；若本协议无需结算、属建档误选，请联系合同部主管核对。");
+    expect(workbench).toContain("前往结算工作台登记结算");
+    expect(workbench).toContain("canOpenSignedSettlementRegistration");
+    expect(workbench).toContain("canOpenAffiliateSettlementRegistration");
+    expect(workbench).toContain('canPerform("project.affiliate_settlement_fact.record"');
+    expect(workbench).toContain("请联系合同员或合同部主管在结算工作台补录已签结算");
+    expect(workbench).toContain('path: "/结算工作台/已签登记"');
+    expect(workbench).toContain("query.contractId = contractId");
+    expect(workbench).toContain("查看合同详情");
+    expect(workbench).toContain("canViewSelectedContractDetail");
+    expect(workbench).toContain("contract.contractSourceKind === \"affiliate_contract_fact\"");
+  });
 });

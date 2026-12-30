@@ -10,7 +10,12 @@ import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { formatRmbUppercaseFromTenThousandths } from "../../lib/rmb-uppercase";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
-import type { BusinessStatusSummaryItem } from "../../components/business-status-summary.config";
+import type { BusinessStatusSummaryItem, BusinessSummaryTone } from "../../components/business-status-summary.config";
+import {
+  resolveContractTypeDisplayBadges,
+  type ContractPickerRelationship,
+  type ContractTypeDisplayBadges
+} from "../../components/contract-type-picker.config";
 import type { SimpleContractForm, SimpleContractParty } from "../../api/contract-detail.api";
 
 export type DetailTone = "default" | "primary" | "warning" | "danger" | "success";
@@ -210,6 +215,83 @@ export const richContractTypeLabels: Record<SimpleContractForm["contractTypeKey"
   change_supplement: "变更与补充协议"
 };
 
+export function toContractPickerRelationship(
+  relationship: SimpleContractForm["contractRelationship"]
+): ContractPickerRelationship | null {
+  if (relationship === "in_ledger") return "inside";
+  if (relationship === "upward") return "upward";
+  if (relationship === "affiliate") return "outside";
+  return null;
+}
+
+function inferRelationshipFromLabel(label: string | undefined): ContractPickerRelationship | null {
+  const clean = label?.trim() ?? "";
+  if (!clean) return null;
+  if (clean.includes("对上") || clean.includes("业主")) return "upward";
+  if (clean.includes("表外")) return "outside";
+  if (clean.includes("表内")) return "inside";
+  return null;
+}
+
+function resolveContractTypeKeyFromBaseLabel(baseLabel: string): string | null {
+  const clean = baseLabel.trim();
+  if (!clean) return null;
+  if (
+    [
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "other",
+      "general_direct_payment",
+      "direct_payment",
+      "generic",
+      "generic_contract",
+      "general_settlement",
+      "change_supplement"
+    ].includes(clean)
+  ) {
+    return clean;
+  }
+  if (/变更|补充协议/u.test(clean)) return "change_supplement";
+  if (/直接付款/u.test(clean)) return "general_direct_payment";
+  if (/材料采购/u.test(clean)) return "material_purchase";
+  if (/设备租赁/u.test(clean)) return "equipment_rental";
+  if (/劳务分包/u.test(clean)) return "labor_subcontract";
+  if (/专业分包/u.test(clean)) return "professional_subcontract";
+  if (/其他合同|通用/u.test(clean)) return "other";
+  return null;
+}
+
+export function resolveContractDetailTypeBadges(input: {
+  simpleForm?: Pick<SimpleContractForm, "contractTypeKey" | "contractRelationship"> | null;
+  baseInfo?: readonly DetailMetaItem[];
+  meta?: readonly DetailMetaItem[];
+}): ContractTypeDisplayBadges | null {
+  const relationship =
+    toContractPickerRelationship(input.simpleForm?.contractRelationship) ??
+    inferRelationshipFromLabel(input.meta?.find((item) => item.label === "合同分类")?.value) ??
+    "inside";
+
+  if (input.simpleForm?.contractTypeKey) {
+    return resolveContractTypeDisplayBadges(input.simpleForm.contractTypeKey, { relationship });
+  }
+
+  const baseLabel = input.baseInfo?.find((item) => item.label === "合同类型")?.value?.trim();
+  if (!baseLabel || baseLabel === "-" || baseLabel === "—") {
+    return null;
+  }
+  const resolvedKey = resolveContractTypeKeyFromBaseLabel(baseLabel);
+  if (resolvedKey) {
+    return resolveContractTypeDisplayBadges(resolvedKey, { relationship });
+  }
+  return {
+    categoryLabel: baseLabel,
+    settlementBadge: null,
+    combinedLabel: baseLabel
+  };
+}
+
 export function simpleContractRelationshipLabel(relationship: SimpleContractForm["contractRelationship"]) {
   const keys = { in_ledger: "inside", upward: "upward", affiliate: "outside" } as const;
   return relationship ? CONTRACT_RELATIONSHIP_LABELS[keys[relationship]] : "";
@@ -295,6 +377,14 @@ export function simpleContractSummary(
       isUncapped || amountCents === null ? "—" : uppercaseContractTenThousandths(BigInt(amountCents) * 100n);
   }
 
+  const typeBadges = resolveContractTypeDisplayBadges(form.contractTypeKey, {
+    relationship: toContractPickerRelationship(form.contractRelationship)
+  });
+  const systemSettlementModeValue =
+    typeBadges.settlementBadge?.label ??
+    (form.contractTypeKey === "change_supplement" ? "沿用原合同口径" : "—");
+  const systemSettlementModeBadgeTone: BusinessSummaryTone | undefined =
+    typeBadges.settlementBadge?.tone;
   const partyFacts = (party: SimpleContractParty) => [
     { label: "名称", value: party.name || "—" },
     { label: "联系人", value: party.contactName },
@@ -322,7 +412,12 @@ export function simpleContractSummary(
       { label: "结束日期", value: form.endDate || "—" },
       { label: "交付地点", value: form.deliveryLocation || "—" },
       { label: "质量要求", value: form.qualityRequirement || "—" },
-      { label: "结算方式", value: form.settlementMethod || "—" },
+      {
+        label: "系统结算口径",
+        value: systemSettlementModeValue,
+        ...(systemSettlementModeBadgeTone ? { badgeTone: systemSettlementModeBadgeTone } : {})
+      },
+      { label: "合同约定结算条款", value: form.settlementMethod || "—" },
       { label: "付款条款", value: form.paymentTermsText || "—" }
     ]
   };

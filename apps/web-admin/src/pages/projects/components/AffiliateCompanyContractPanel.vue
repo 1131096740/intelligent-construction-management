@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import {
-  CANONICAL_CONTRACT_TYPE_LABELS,
-  UPWARD_CONTRACT_TYPE_KEYS,
-  canonicalContractTypeLabel,
+  isUpwardContractTypeKey,
   type UpwardContractTypeKey
 } from "@jiangkong/shared-domain";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
@@ -50,6 +48,8 @@ import {
   fetchActiveCompanyEntities,
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
+import JgContractTypeSettlementPicker from "../../../components/JgContractTypeSettlementPicker.vue";
+import { resolveContractTypeDisplayBadges } from "../../../components/contract-type-picker.config";
 import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -216,21 +216,21 @@ const DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT: PersonalTableSort = {
   direction: "desc"
 };
 
-const upwardContractTypeOptions = UPWARD_CONTRACT_TYPE_KEYS.map((value) => ({
-  label: CANONICAL_CONTRACT_TYPE_LABELS[value],
-  value
-}));
-
-function contractTypeLabel(value: string | null | undefined): string {
-  return canonicalContractTypeLabel(value, undefined, {
-    relationship: "upward",
-    fallback: "其他合同"
+function contractTypeBadges(value: string | null | undefined) {
+  return resolveContractTypeDisplayBadges(value, {
+    relationship: "upward"
   });
+}
+
+function onUpwardContractTypeChange(value: string) {
+  if (isUpwardContractTypeKey(value)) {
+    form.value.contractType = value;
+  }
 }
 
 const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateCompanyContractReadModel>[] = [
   { key: "contractReference", label: "线下合同编号", required: true, fixed: "left", defaultWidth: 164, minWidth: 140, cellRole: "code" },
-  { key: "contractType", label: "合同类型", defaultWidth: 160, minWidth: 132, cellRole: "short" },
+  { key: "contractType", label: "合同类型", defaultWidth: 196, minWidth: 160, cellRole: "short" },
   { key: "contractName", label: "合同名称", defaultWidth: 188, minWidth: 150, cellRole: "full-name" },
   { key: "affiliateNameSnapshot", label: "施工企业", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
   { key: "companyEntityNameSnapshot", label: "我方主体", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
@@ -300,7 +300,7 @@ function formatContractAmount(row: ProjectAffiliateCompanyContractReadModel): st
 
 function mobileContractFacts(row: ProjectAffiliateCompanyContractReadModel): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [
-    { key: "contractType", label: "合同类型", value: contractTypeLabel(row.contractType) },
+    { key: "contractType", label: "合同类型", value: contractTypeBadges(row.contractType).combinedLabel },
     { key: "affiliateNameSnapshot", label: "施工企业", value: row.affiliateNameSnapshot || "—", fullWidth: true },
     { key: "companyEntityNameSnapshot", label: "我方主体", value: row.companyEntityNameSnapshot || "—", fullWidth: true },
     { key: "signedAt", label: "签订日期", value: formatBeijingDate(row.signedAt), mono: true }
@@ -951,7 +951,15 @@ function errorMessage(error: unknown, fallback: string) {
         @reset-preferences="handleResetContractPreferences"
       >
         <template #contractType="{ row }">
-          {{ contractTypeLabel(row.contractType) }}
+          <div class="affiliate-company-contract__type-badges">
+            <span>{{ contractTypeBadges(row.contractType).categoryLabel }}</span>
+            <JgStatusTag
+              v-if="contractTypeBadges(row.contractType).settlementBadge"
+              :label="contractTypeBadges(row.contractType).settlementBadge!.shortLabel"
+              :tone="contractTypeBadges(row.contractType).settlementBadge!.tone"
+              size="small"
+            />
+          </div>
         </template>
         <template #amountCents="{ row }">
           <span class="jg-money">{{ formatContractAmount(row) }}</span>
@@ -1018,12 +1026,16 @@ function errorMessage(error: unknown, fallback: string) {
           theme="warning"
           message="这里只登记双方已经线下签完的正式文件，不发起我方审批、用章、结算或付款。"
         />
-        <t-select
-          v-model="form.contractType"
-          label="合同类型"
-          :options="upwardContractTypeOptions"
-          :disabled="recordAttempted"
-        />
+        <div class="affiliate-company-contract__field">
+          <span class="jg-field-label">合同类型</span>
+          <JgContractTypeSettlementPicker
+            :model-value="form.contractType"
+            relationship="upward"
+            :disabled="recordAttempted"
+            test-id-prefix="affiliate-company-contract-type-picker"
+            @update:model-value="onUpwardContractTypeChange"
+          />
+        </div>
         <t-input
           v-model="form.contractReference"
           label="线下合同编号"
@@ -1172,6 +1184,13 @@ function errorMessage(error: unknown, fallback: string) {
   display: grid;
   gap: var(--jg-space-xs);
   min-width: 0;
+}
+
+.affiliate-company-contract__type-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .affiliate-company-contract__mobile-cards {
