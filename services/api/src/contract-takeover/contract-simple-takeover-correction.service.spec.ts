@@ -5,6 +5,10 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  extractCoveredTakeoverIdFromFact,
+  loadUncoveredHistoricalAdvanceTakeovers
+} from "../operating-projection/historical-advance-takeover-fallback";
+import {
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
   ContractTakeoverHistoricalPaymentOperatingSourceAdapter,
   simpleTakeoverOpeningPaidCorrectionSourceBusinessId,
@@ -744,7 +748,23 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
     expect(state.appendedOperatingCalls).toHaveLength(1);
     expect(state.appendedOperatingCalls[0]).toMatchObject({
       entryKind: "correction",
-      actorUserId: "finance-director-1"
+      actorUserId: "finance-director-1",
+      input: expect.objectContaining({
+        amountCents: 30_000_00n,
+        direction: "outflow",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "payable_decrease",
+            amountCents: 10_000_00n,
+            direction: "decrease"
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          normalDeltaCents: "1000000",
+          advanceDeltaCents: "2000000",
+          bookingDeltaCents: "3000000"
+        })
+      })
     });
 
     // 2. 模拟后续结算抵扣了 15k 历史预付（剩余 balanceCents = 5k）
@@ -779,8 +799,29 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
       entryKind: "correction",
       amountCents: 5_000_00n // 满足 DB CHECK amountCents > 0
     });
-    // normalDelta 为 0，不新增经营应付分录
-    expect(state.appendedOperatingCalls).toHaveLength(1);
+    // P1-B #1: normalDelta 为 0 但 advanceDelta = -5k 时必须补写 advance_opening_paid_notice 经营更正事实，防历史已付漂移
+    expect(state.appendedOperatingCalls).toHaveLength(2);
+    expect(state.appendedOperatingCalls[1]).toMatchObject({
+      entryKind: "correction",
+      actorUserId: "finance-director-1",
+      input: expect.objectContaining({
+        amountCents: 5_000_00n,
+        direction: "inflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 5_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          normalDeltaCents: "0",
+          advanceDeltaCents: "-500000",
+          bookingDeltaCents: "-500000"
+        })
+      })
+    });
   });
 
   it("历史直接付款合同（legacy other + settlementMode=direct_payment）归档期初为 0 时首次调增写入 original 经营成本事实，二次调减写入 decrease 成本更正并保持重放一致", async () => {
@@ -977,5 +1018,191 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
         confirmationPassword: "correct-pass"
       })
     ).rejects.toThrow(ConflictException);
+  });
+
+  it("P1-B #1: 零结算纯预付合同（historicalSettledCents=0）首次更正与二次调增均写入 advance_opening_paid 经营事实", async () => {
+    const { service, state } = createHarness({
+      historicalSettledCents: 0n,
+      historicalPaidCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      existingOriginalOperatingFactId: null,
+      operatingLedgerEnabled: true
+    });
+
+    const sub1 = await service.submit(TAKEOVER_ID, "finance-staff-1", {
+      correctedHistoricalPaidCents: "2000000",
+      reason: "补录零结算历史纯预付 2 万",
+      attachmentFileId: FILE_ID_1,
+      applicationIdempotencyKey: "idem-zero-settle-adv-1"
+    });
+    await service.review(TAKEOVER_ID, sub1.id, "finance-director-1", {
+      decision: "approve",
+      confirmationPassword: "correct-pass"
+    });
+    expect(state.takeover.historicalPaidCents).toBe(0n);
+    expect(state.takeover.historicalAdvancePaidCents).toBe(20_000_00n);
+    expect(state.appendedOperatingCalls).toHaveLength(1);
+    expect(state.appendedOperatingCalls[0]).toMatchObject({
+      entryKind: "original",
+      input: expect.objectContaining({
+        amountCents: 20_000_00n,
+        direction: "outflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 20_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          simpleOpeningPaidCorrectionMode: "advance_opening_paid",
+          bookingDeltaCents: "2000000"
+        })
+      })
+    });
+
+    const sub2 = await service.submit(TAKEOVER_ID, "finance-staff-1", {
+      correctedHistoricalPaidCents: "3500000",
+      reason: "调增零结算历史纯预付至 3.5 万",
+      attachmentFileId: FILE_ID_2,
+      applicationIdempotencyKey: "idem-zero-settle-adv-2"
+    });
+    await service.review(TAKEOVER_ID, sub2.id, "finance-director-1", {
+      decision: "approve",
+      confirmationPassword: "correct-pass"
+    });
+    expect(state.takeover.historicalAdvancePaidCents).toBe(35_000_00n);
+    expect(state.appendedOperatingCalls).toHaveLength(2);
+    expect(state.appendedOperatingCalls[1]).toMatchObject({
+      entryKind: "correction",
+      input: expect.objectContaining({
+        amountCents: 15_000_00n,
+        direction: "outflow",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 15_000_00n
+          })
+        ]
+      })
+    });
+  });
+
+  it("P1-B #1 / Pre-Wave-3A 实库兜底：更正存量零结算纯预付合同（has_of=false, 102k->80k）时先幂等补写原事实再追加更正事实，且只读兜底自动让位不双算", async () => {
+    const { service, state, tx } = createHarness({
+      amountCents: 200_000_00n,
+      historicalSettledCents: 0n,
+      historicalPaidCents: 0n,
+      historicalAdvancePaidCents: 102_000_00n,
+      existingOriginalOperatingFactId: null,
+      operatingLedgerEnabled: true
+    });
+
+    // 模拟线上 CHYB-材-2026-025（102,000 -> 80,000，原 OperatingFact 不存在）
+    const sub = await service.submit(TAKEOVER_ID, "finance-staff-1", {
+      correctedHistoricalPaidCents: "8000000",
+      reason: "核对银行回单调减存量零结算纯预付",
+      attachmentFileId: FILE_ID_1,
+      applicationIdempotencyKey: "idem-pre-w3a-pure-adv-102k-to-80k"
+    });
+    await service.review(TAKEOVER_ID, sub.id, "finance-director-1", {
+      decision: "approve",
+      confirmationPassword: "correct-pass"
+    });
+
+    expect(state.takeover.historicalPaidCents).toBe(0n);
+    expect(state.takeover.historicalAdvancePaidCents).toBe(80_000_00n);
+    expect(state.advanceAccount?.balanceCents).toBe(80_000_00n);
+
+    // 必须按顺序先后写入 2 条经营事实：1) 补齐缺失的 original (102,000)；2) 追加本次 correction (-22,000)
+    expect(state.appendedOperatingCalls).toHaveLength(2);
+    expect(state.appendedOperatingCalls[0]).toMatchObject({
+      entryKind: "original",
+      input: expect.objectContaining({
+        sourceBusinessId: simpleTakeoverOpeningPaidSourceBusinessId(TAKEOVER_ID),
+        amountCents: 102_000_00n,
+        direction: "outflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 102_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          simpleOpeningPaidMode: "advance_opening_paid",
+          advancePaidCents: "10200000",
+          totalHistoricalPaidCents: "10200000"
+        })
+      })
+    });
+    expect(state.appendedOperatingCalls[1]).toMatchObject({
+      entryKind: "correction",
+      input: expect.objectContaining({
+        sourceBusinessId: simpleTakeoverOpeningPaidCorrectionSourceBusinessId(sub.id),
+        adjustsFactId: "op-fact-1",
+        amountCents: 22_000_00n,
+        direction: "inflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 22_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          simpleOpeningPaidCorrectionMode: "advance_opening_paid",
+          bookingDeltaCents: "-2200000"
+        })
+      })
+    });
+
+    // 验证只读兜底在 original 事实补齐后自动让位（extractCoveredTakeoverIdFromFact 命中 -> 返回空数组，绝不双算）
+    const originalFactInput = state.appendedOperatingCalls[0].input as {
+      sourceType: string;
+      sourceBusinessId: string;
+      sourceSnapshot: unknown;
+    };
+    const coveredId = extractCoveredTakeoverIdFromFact({
+      sourceType: originalFactInput.sourceType,
+      sourceBusinessId: originalFactInput.sourceBusinessId,
+      entryKind: "original",
+      evidenceLevel: "A",
+      sourceSnapshot: originalFactInput.sourceSnapshot
+    });
+    expect(coveredId).toBe(TAKEOVER_ID);
+    const fallbackRows = await loadUncoveredHistoricalAdvanceTakeovers(
+      {
+        contractTakeover: { findMany: jest.fn(async () => [state.takeover]) },
+        contractVersion: { findMany: jest.fn(async () => [state.version]) },
+        contract: { findMany: jest.fn(async () => [state.contract]) }
+      } as never,
+      [PROJECT_ID],
+      new Date("2026-12-30T00:00:00.000Z"),
+      new Date("2026-12-30T00:00:00.000Z"),
+      new Set(coveredId ? [coveredId] : [])
+    );
+    expect(fallbackRows).toEqual([]);
+
+    // 验证 Layer 5 重放适配器对原事实与更正事实均无漂移
+    const adapter = new ContractTakeoverHistoricalPaymentOperatingSourceAdapter();
+    const replayedOriginal = await adapter.readSourceSnapshot(tx as never, {
+      projectId: PROJECT_ID,
+      sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+      sourceBusinessId: simpleTakeoverOpeningPaidSourceBusinessId(TAKEOVER_ID)
+    });
+    expect(replayedOriginal).not.toBeNull();
+    expect(adapter.toOperatingFactInput(replayedOriginal!).input.amountCents).toBe(102_000_00n);
+    const replayedCorrection = await adapter.readSourceSnapshot(tx as never, {
+      projectId: PROJECT_ID,
+      sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+      sourceBusinessId: simpleTakeoverOpeningPaidCorrectionSourceBusinessId(sub.id)
+    });
+    expect(replayedCorrection).not.toBeNull();
+    expect(adapter.toOperatingFactInput(replayedCorrection!).input.amountCents).toBe(22_000_00n);
   });
 });

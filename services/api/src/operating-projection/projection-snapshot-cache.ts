@@ -222,7 +222,7 @@ export function buildProjectionCacheSlotKey(input: ProjectionCacheSlotKeyInput):
       ])
     : null;
   const payload = {
-    v: 1,
+    v: 2,
     scopeKind: input.scopeKind,
     projectIds: sortedProjectIds,
     filters: canonicalFilters(input.filters),
@@ -345,7 +345,7 @@ async function tryReadFastProjectionWatermark(
   const projectMetadataDigest = createHash("sha256")
     .update(
       JSON.stringify({
-        v: 2,
+        v: 3,
         metadataParts,
         nonOperatingIncomeWm: row.nonOperatingIncomeWm ?? ""
       }),

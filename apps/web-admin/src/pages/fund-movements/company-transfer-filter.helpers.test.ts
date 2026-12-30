@@ -38,21 +38,30 @@ describe("company-transfer-filter.helpers", () => {
       "approved",
       "in_progress",
       "completed",
+      "returned_funds",
       "rejected",
       "abandoned"
     ]);
     expect(classifyCompanyTransferStatus("draft")).toBe("draft");
     expect(classifyCompanyTransferStatus("pending_approval")).toBe("pending");
     expect(classifyCompanyTransferStatus("approved_pending_execution")).toBe("approved");
+    expect(classifyCompanyTransferStatus("approved", "已批待执行")).toBe("approved");
     expect(classifyCompanyTransferStatus("partially_executed")).toBe("in_progress");
+    expect(classifyCompanyTransferStatus("approved", "部分执行")).toBe("in_progress");
+    expect(classifyCompanyTransferStatus("approved", "已出款待到账")).toBe("in_progress");
     expect(classifyCompanyTransferStatus("completed")).toBe("completed");
+    expect(classifyCompanyTransferStatus("approved", "执行完成")).toBe("completed");
     expect(classifyCompanyTransferStatus("approved", "已按实结清（余款已作废）")).toBe("completed");
+    expect(classifyCompanyTransferStatus("approved", "款项已退回")).toBe("returned_funds");
     expect(classifyCompanyTransferStatus("abandoned", "已整单作废")).toBe("abandoned");
     expect(classifyCompanyTransferStatus("returned_for_revision")).toBe("rejected");
     expect(classifyCompanyTransferStatus("withdrawn")).toBe("abandoned");
 
     expect(resolveCompanyTransferStatusTone("completed")).toBe("success");
+    expect(resolveCompanyTransferStatusTone("approved", "执行完成")).toBe("success");
     expect(resolveCompanyTransferStatusTone("approved", "已按实结清（余款已作废）")).toBe("success");
+    expect(resolveCompanyTransferStatusTone("approved", "已出款待到账")).toBe("primary");
+    expect(resolveCompanyTransferStatusTone("approved", "款项已退回")).toBe("warning");
     expect(resolveCompanyTransferStatusTone("abandoned", "已整单作废")).toBe("default");
     expect(resolveCompanyTransferStatusTone("approved_pending_payment")).toBe("primary");
     expect(resolveCompanyTransferStatusTone("pending_approval")).toBe("warning");
@@ -115,6 +124,30 @@ describe("company-transfer-filter.helpers", () => {
     ]);
     expect(filterCompanyTransferRows(rows, { keyword: "王五", status: "rejected" }).map((r) => r.id)).toEqual([
       "tr-3"
+    ]);
+  });
+
+  it("P1-D: isolates approved + 执行完成 / 已出款待到账 / 款项已退回 into accurate buckets without leaking into approved filter", () => {
+    const prodLikeRows = [
+      makeTransfer({ id: "tr-exec-done", status: "approved", statusLabel: "执行完成" }),
+      makeTransfer({ id: "tr-in-transit", status: "approved", statusLabel: "已出款待到账" }),
+      makeTransfer({ id: "tr-returned-funds", status: "approved", statusLabel: "款项已退回" }),
+      makeTransfer({ id: "tr-pending-exec", status: "approved", statusLabel: "已批待执行" }),
+      makeTransfer({ id: "tr-short-closed", status: "approved", statusLabel: "已按实结清（余款已作废）" })
+    ];
+
+    expect(filterCompanyTransferRows(prodLikeRows, { keyword: "", status: "completed" }).map((r) => r.id)).toEqual([
+      "tr-exec-done",
+      "tr-short-closed"
+    ]);
+    expect(filterCompanyTransferRows(prodLikeRows, { keyword: "", status: "in_progress" }).map((r) => r.id)).toEqual([
+      "tr-in-transit"
+    ]);
+    expect(filterCompanyTransferRows(prodLikeRows, { keyword: "", status: "returned_funds" }).map((r) => r.id)).toEqual([
+      "tr-returned-funds"
+    ]);
+    expect(filterCompanyTransferRows(prodLikeRows, { keyword: "", status: "approved" }).map((r) => r.id)).toEqual([
+      "tr-pending-exec"
     ]);
   });
 

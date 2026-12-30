@@ -2734,15 +2734,16 @@ describe("退款经营投影按实际账户收付", () => {
         : partialImpacts
     );
 
-    // 1) Project view succeeds without 409: corrected total 10000 -> cash paid = 10000 - 4000 = 6000, refund 2000 -> externalPaid = 4000
+    // 1) Project view succeeds without 409: corrected total 10000 (cash 6000 + outboundLoanOffset 4000), refund 2000 -> externalPaid = 8000 (matching payable -8000), cumulativePaid = 10000
     const projectView = await data.service.getProjectView("finance", { projectId: project.id });
     expect(projectView.actualFunds.confirmedProjectOutflowsCents).toBe("6000");
     expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("2000");
-    expect(projectView.actualFunds.projectExternalPaidCents).toBe("4000");
+    expect(projectView.actualFunds.cumulativePaidCents).toBe("10000");
+    expect(projectView.actualFunds.projectExternalPaidCents).toBe("8000");
 
     // 2) Detail page also succeeds without 409, and cash correction rows reflect cash leg (+8000 / -6000)
     const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
-    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("4000");
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("8000");
     expect(detail.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ sourceTypeLabel: "付款退款", signedImpactCents: "2000" }),
       expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原付款", signedImpactCents: "8000" }),
@@ -2807,6 +2808,8 @@ describe("退款经营投影按实际账户收付", () => {
     // Date-corrected from 11-23 -> 11-20; reading asOf 11-21 moves the 0-cash payable_decrease into cutoff without 409!
     const view = await data.service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-21" });
     expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(view.actualFunds.cumulativePaidCents).toBe("12000");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("12000");
     expect(view.operating.payableCents).toBe("-12000");
 
     const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, asOf: "2026-11-21" });
@@ -3099,8 +3102,132 @@ describe("退款经营投影按实际账户收付", () => {
     );
     const view = await service.getProjectView("finance-1", { projectId: project.id });
 
-    // Total receivable & cash outflow must be 100,000 + 50,000 + 20,000 = 170,000 (NOT 320,000 double-counted!)
+    // Total receivable & cash pool decrease must be 100,000 + 50,000 + 20,000 = 170,000 (NOT 320,000 double-counted!),
+    // while employee loan disbursements do not inflate confirmedProjectOutflowsCents (P0-2).
     expect(view.operating.receivableCents).toBe("170000");
-    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("170000");
+    expect(view.actualFunds.companyProjectFundsCents).toBe("-170000");
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(view.actualFunds.cumulativePaidCents).toBe("0");
+  });
+
+  it("P0-2: projects uncovered Pre-Wave-3A zero-settlement pure-advance ContractTakeover read-side fallback and skips takeovers already covered by OperatingFact", async () => {
+    const proj = { id: "project-w3a-adv", code: "XM-ADV", name: "纯预付兜底测试项目" };
+    const readAt = new Date("2026-12-30T00:00:00.000Z");
+    const coveredFact = {
+      id: "fact-tk-covered",
+      projectId: proj.id,
+      sourceType: "contract_takeover_historical_payment",
+      sourceBusinessId: "simple-opening-paid:tk-covered",
+      sourceVersion: 1,
+      sourceBusinessCode: "HT-COV/历史期初已付",
+      occurredAt: new Date("2026-08-01T00:00:00.000Z"),
+      confirmedAt: new Date("2026-08-01T00:00:00.000Z"),
+      createdAt: new Date("2026-08-01T00:00:00.000Z"),
+      affiliateBusinessPartyVersionId: "aff-v1",
+      affiliateNameSnapshot: "施工企业甲",
+      factKind: "downstream_payment",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: 20_000n,
+      amountYuan: null,
+      numericProtocolVersion: 1,
+      direction: "outflow",
+      entryKind: "original",
+      sourceSnapshot: {
+        simpleOpeningPaidMode: "advance_opening_paid",
+        takeoverId: "tk-covered",
+        contractRelationship: "inside"
+      },
+      subjectSnapshot: {},
+      status: "confirmed"
+    };
+    const coveredImpact = {
+      id: "imp-tk-covered",
+      factId: coveredFact.id,
+      sourceType: coveredFact.sourceType,
+      sourceBusinessId: coveredFact.sourceBusinessId,
+      impactKind: "evidence_gap_notice",
+      amountCents: 20_000n,
+      amountYuan: null,
+      numericProtocolVersion: 1,
+      direction: "notice",
+      subjectRole: "payee",
+      subjectKind: "downstream_counterparty",
+      subjectId: "party-1",
+      costCategoryCode: null,
+      fundPurpose: null,
+      description: "历史纯预付已落盘"
+    };
+    const tx = {
+      ...emptyProjectionTx(readAt, [proj]),
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-covered",
+            projectId: proj.id,
+            contractId: "con-cov",
+            contractVersionId: "cv-cov",
+            historicalAdvancePaidCents: 20_000n,
+            historicalPaidCents: 0n,
+            historicalSettledCents: 0n,
+            activatedAt: new Date("2026-08-01T00:00:00.000Z"),
+            historicalBalanceConfirmedAt: new Date("2026-08-01T00:00:00.000Z")
+          },
+          {
+            id: "tk-uncovered-pre-w3a",
+            projectId: proj.id,
+            contractId: "con-uncov",
+            contractVersionId: "cv-uncov",
+            historicalAdvancePaidCents: 10_200_000n,
+            historicalPaidCents: 0n,
+            historicalSettledCents: 0n,
+            activatedAt: new Date("2026-08-01T00:00:00.000Z"),
+            historicalBalanceConfirmedAt: new Date("2026-08-01T00:00:00.000Z")
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "con-uncov", code: "CHYB-材-2026-025", name: "纯预付材料合同", counterparty: "供应商甲", contractTypeKey: "material_purchase" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-uncov",
+            signingSubjectType: "our_company",
+            settlementMode: "settlement_required",
+            companyEntityIdSnapshot: "co-1",
+            companyEntityVersionId: "co-v1",
+            affiliateAssignmentId: null,
+            affiliateBusinessPartyVersionId: null,
+            draftData: { historicalTakeover: true, relationship: "inside", simpleTakeover: { entry: "simple_takeover" } }
+          }
+        ])
+      }
+    };
+    tx.operatingFact.findMany.mockImplementation(
+      async (query: { where?: { sourceType?: unknown } }) => {
+        if (query?.where?.sourceType) return [];
+        return [coveredFact];
+      }
+    );
+    tx.operatingImpactEntry.findMany.mockResolvedValue([coveredImpact]);
+    const visibility = overviewVisibility([proj.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([[proj.id, ["finance_director"]]])
+    );
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)) } as never,
+      visibility as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const view = await service.getProjectView("finance-1", { projectId: proj.id });
+    // Covered (20,000) + uncovered fallback (10,200,000) = 10,220,000 (covered NOT double-counted!)
+    expect(view.actualFunds.historicalOpeningPaidCents).toBe("10220000");
+    expect(view.actualFunds.cumulativePaidCents).toBe("10220000");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10220000");
   });
 });

@@ -79,6 +79,14 @@ import {
   offlinePaidBackfillProjectionFacts
 } from "./offline-paid-backfill-projection";
 import {
+  extractCoveredTakeoverIdFromFact,
+  loadUncoveredHistoricalAdvanceTakeovers,
+  uncoveredHistoricalAdvanceProjectionFact
+} from "./historical-advance-takeover-fallback";
+import {
+  SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX
+} from "../contract-takeover/contract-takeover-operating-source.adapter";
+import {
   type OperatingProjectionExportKind
 } from "./dto/operating-projection-export.dto";
 import {
@@ -1501,10 +1509,25 @@ export class OperatingProjectionService {
       });
       const coveredOfflineBackfillKeys = new Set<string>();
       const coveredEmployeeLoanEntryKeys = new Set<string>();
+      const coveredSimpleTakeoverOpeningPaidIds = new Set<string>();
+      const coveredSimpleTakeoverCorrectionIds = new Set<string>();
       await readOperatingFactsInBatches(tx, projectIds, cutoffAt, readAt, {
         startFacts: (facts) => {
           for (const fact of facts) {
             if (fact.evidenceLevel === "C") continue;
+            const coveredTakeoverId = extractCoveredTakeoverIdFromFact(fact);
+            if (coveredTakeoverId) {
+              coveredSimpleTakeoverOpeningPaidIds.add(coveredTakeoverId);
+            }
+            if (
+              fact.sourceType === "contract_takeover_historical_payment" &&
+              fact.sourceBusinessId.startsWith(SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX)
+            ) {
+              const corrId = fact.sourceBusinessId
+                .slice(SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX.length)
+                .trim();
+              if (corrId) coveredSimpleTakeoverCorrectionIds.add(corrId);
+            }
             if (fact.sourceType === "offline_paid_backfill" && fact.sourceBusinessId) {
               coveredOfflineBackfillKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
             } else if (fact.sourceType === "employee_project_loan_entry") {
@@ -1818,6 +1841,22 @@ export class OperatingProjectionService {
             }
           }
         }
+      }
+      const uncoveredHistoricalAdvanceTakeovers = await loadUncoveredHistoricalAdvanceTakeovers(
+        tx,
+        projectIds,
+        cutoffAt,
+        readAt,
+        coveredSimpleTakeoverOpeningPaidIds,
+        coveredSimpleTakeoverCorrectionIds
+      );
+      for (const takeover of uncoveredHistoricalAdvanceTakeovers) {
+        const project = projectById.get(takeover.projectId);
+        if (!project) continue;
+        const fact = uncoveredHistoricalAdvanceProjectionFact(takeover, project);
+        accumulator.startFacts([{ ...fact, impacts: [] }]);
+        accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
+        accumulator.finishFacts();
       }
       const streamed = accumulator.result();
       const includedExecutions = collectProjectIncludedExecutions && scope.filters?.sourceType !== "payment_execution_refund"

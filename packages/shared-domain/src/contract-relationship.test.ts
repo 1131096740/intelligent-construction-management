@@ -105,4 +105,14 @@ describe("签约关系独立于付款主体", () => {
   expect(operatingContractRelationship("signed_contract_settlement", { relationship: "inside" })).toBe("inside");
   });
 
+  it("将历史费用批次与历史费用更正归入非合同业务而非待确认分类", () => {
+    expect(operatingContractRelationship("history_expense_batch", {})).toBe("non_contract");
+    expect(operatingContractRelationship("history_expense_correction", {})).toBe("non_contract");
+    expect(
+      operatingContractRelationship("history_expense_batch", {
+        fact: { paymentStatus: "paid", paidAmountCents: "30000" }
+      })
+    ).toBe("non_contract");
+  });
+
 });

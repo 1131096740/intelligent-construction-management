@@ -572,10 +572,21 @@ export class FundsWorkbenchService {
             ? await collectFundsInBatches(spotPaymentIds, queryBudget, (ids, _index, remaining) =>
               tx.spotProcurementPaymentExecution.findMany({
                 where: { paymentId: { in: ids }, voidedAt: null },
-                select: { id: true, paymentId: true, voucherFileId: true },
+                select: { id: true, paymentId: true, amountCents: true, voucherFileId: true },
                 take: remaining + 1
               }))
             : [];
+          const spotExecutionIds = executions.map((execution) => execution.id);
+          const spotExecutionRefunds =
+            spotExecutionIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
+              ? await collectFundsInBatches(spotExecutionIds, queryBudget, (ids, _index, remaining) =>
+                  tx.paymentExecutionRefund.findMany({
+                    where: { spotProcurementPaymentExecutionId: { in: ids } },
+                    select: { spotProcurementPaymentExecutionId: true, amountCents: true },
+                    take: remaining + 1
+                  })
+                )
+              : [];
           const executionVouchers = executions.length
             ? await collectFundsInBatches(executions.map((execution) => execution.id), queryBudget, (ids, _index, remaining) =>
               tx.spotProcurementPaymentExecutionVoucher.findMany({
@@ -779,6 +790,37 @@ export class FundsWorkbenchService {
                 )
               : [];
           const expenseIds = expenses.map((expense) => expense.id);
+          const expenseClaimExecutions =
+            expenseIds.length &&
+            typeof (tx as unknown as { expenseClaimPaymentExecution?: { findMany?: unknown } })
+              .expenseClaimPaymentExecution?.findMany === "function"
+              ? await collectFundsInBatches(expenseIds, queryBudget, (ids, _index, remaining) =>
+                  tx.expenseClaimPaymentExecution.findMany({
+                    where: {
+                      expenseClaimId: { in: ids },
+                      status: "confirmed",
+                      reversedAt: null
+                    },
+                    select: { id: true, expenseClaimId: true, amountCents: true },
+                    take: remaining + 1
+                  })
+                )
+              : [];
+          const expenseClaimExecutionIds = expenseClaimExecutions.map((exec) => exec.id);
+          const expenseExecutionRefunds =
+            expenseClaimExecutionIds.length &&
+            typeof tx.paymentExecutionRefund?.findMany === "function"
+              ? await collectFundsInBatches(
+                  expenseClaimExecutionIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.paymentExecutionRefund.findMany({
+                      where: { expenseClaimPaymentExecutionId: { in: ids } },
+                      select: { expenseClaimPaymentExecutionId: true, amountCents: true },
+                      take: remaining + 1
+                    })
+                )
+              : [];
           const expenseClaimLines =
             expenseIds.length &&
             typeof spotSummaryClient.expenseClaimLine?.findMany === "function"
@@ -961,7 +1003,10 @@ export class FundsWorkbenchService {
             expenseClaimLines,
             awaitingRefundDiscrepancies,
             executions,
+            spotExecutionRefunds,
             executionVouchers,
+            expenseClaimExecutions,
+            expenseExecutionRefunds,
             contractExecutions,
             registeredContractVouchers,
             contractExecutionRefunds,
@@ -1005,7 +1050,10 @@ export class FundsWorkbenchService {
       expenseClaimLines,
       awaitingRefundDiscrepancies,
       executions,
+      spotExecutionRefunds,
       executionVouchers,
+      expenseClaimExecutions,
+      expenseExecutionRefunds,
       contractExecutions,
       registeredContractVouchers,
       contractExecutionRefunds,
@@ -1045,6 +1093,53 @@ export class FundsWorkbenchService {
         .filter((execution) => !executionHasActiveVoucher(execution, activeVoucherFileIds, vouchersByExecutionId))
         .map((execution) => execution.paymentId)
     ]);
+    const spotRefundByExecId = new Map<string, bigint>();
+    for (const refund of spotExecutionRefunds) {
+      if (!refund.spotProcurementPaymentExecutionId) continue;
+      spotRefundByExecId.set(
+        refund.spotProcurementPaymentExecutionId,
+        (spotRefundByExecId.get(refund.spotProcurementPaymentExecutionId) ?? 0n) +
+          refund.amountCents
+      );
+    }
+    const spotExecNetByPaymentId = new Map<string, bigint>();
+    for (const execution of executions) {
+      if (typeof (execution as { amountCents?: unknown }).amountCents !== "bigint") continue;
+      const grossCents = (execution as { amountCents: bigint }).amountCents;
+      const refundedCents = spotRefundByExecId.get(execution.id) ?? 0n;
+      const netCents = grossCents > refundedCents ? grossCents - refundedCents : 0n;
+      spotExecNetByPaymentId.set(
+        execution.paymentId,
+        (spotExecNetByPaymentId.get(execution.paymentId) ?? 0n) + netCents
+      );
+    }
+    const expenseRefundByExecId = new Map<string, bigint>();
+    for (const refund of expenseExecutionRefunds) {
+      if (!refund.expenseClaimPaymentExecutionId) continue;
+      expenseRefundByExecId.set(
+        refund.expenseClaimPaymentExecutionId,
+        (expenseRefundByExecId.get(refund.expenseClaimPaymentExecutionId) ?? 0n) +
+          refund.amountCents
+      );
+    }
+    const expenseExecNetByClaimId = new Map<string, bigint>();
+    const expenseRefundByClaimId = new Map<string, bigint>();
+    for (const execution of expenseClaimExecutions) {
+      if (typeof execution.amountCents !== "bigint") continue;
+      const refundedCents = expenseRefundByExecId.get(execution.id) ?? 0n;
+      if (refundedCents > 0n) {
+        expenseRefundByClaimId.set(
+          execution.expenseClaimId,
+          (expenseRefundByClaimId.get(execution.expenseClaimId) ?? 0n) + refundedCents
+        );
+      }
+      const netCents =
+        execution.amountCents > refundedCents ? execution.amountCents - refundedCents : 0n;
+      expenseExecNetByClaimId.set(
+        execution.expenseClaimId,
+        (expenseExecNetByClaimId.get(execution.expenseClaimId) ?? 0n) + netCents
+      );
+    }
     const registeredContractVoucherByExecId = new Map(
       registeredContractVouchers.map((voucher) => [voucher.executionId, voucher.fileId])
     );
@@ -1218,7 +1313,9 @@ export class FundsWorkbenchService {
         };
       }),
       ...spotPayments.map((payment) => {
-        const paid = projectedPaid(payment.id, payment.projectId);
+        const paid = spotExecNetByPaymentId.has(payment.id)
+          ? spotExecNetByPaymentId.get(payment.id)!
+          : projectedPaid(payment.id, payment.projectId);
         const pendingRefund = pendingRefundSpotPaymentIds.has(payment.id);
         const effectivePayableCents = effectiveSpotPaymentPayableCents(payment);
         const remainingCents = effectivePayableCents <= 0n
@@ -1282,11 +1379,24 @@ export class FundsWorkbenchService {
         };
       }),
       ...expenses.flatMap((expense) => {
-        const paid =
-          (expense.projectId === null && (expense.claimType === "reimbursement" || expense.claimType === "loan")) ||
-          (expense.claimType === "loan" && expense.loanFundingChannel === "public_cash")
+        const isNonProjectExpense =
+          expense.projectId === null &&
+          (expense.claimType === "reimbursement" ||
+            expense.claimType === "incidental_expense" ||
+            expense.claimType === "loan");
+        const nonProjectRefundCents =
+          expense.claimType === "loan" ? 0n : (expenseRefundByClaimId.get(expense.id) ?? 0n);
+        const nonProjectNetFunded =
+          expense.fundedAmountCents > nonProjectRefundCents
+            ? expense.fundedAmountCents - nonProjectRefundCents
+            : 0n;
+        const paid = isNonProjectExpense
+          ? nonProjectNetFunded
+          : expense.claimType === "loan" && expense.loanFundingChannel === "public_cash"
             ? expense.fundedAmountCents
-            : projectedPaid(expense.id, expense.projectId);
+            : expenseExecNetByClaimId.has(expense.id)
+              ? expenseExecNetByClaimId.get(expense.id)!
+              : projectedPaid(expense.id, expense.projectId);
         const canFinancePay = expense.projectId
           ? financeStaffProjectIds.has(expense.projectId)
           : executionCapabilities.hasGlobalFinanceStaff;
@@ -2460,6 +2570,75 @@ async function countFundsViewsInTransaction(
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
       GROUP BY exec."paymentRequestId"
+    ), spot_exec_refunds AS (
+      SELECT
+        refund."spotProcurementPaymentExecutionId",
+        SUM(refund."amountCents")::bigint AS "refundedCents"
+      FROM "PaymentExecutionRefund" AS refund
+      JOIN "SpotProcurementPaymentExecution" AS exec
+        ON exec.id = refund."spotProcurementPaymentExecutionId"
+       AND exec."voidedAt" IS NULL
+      JOIN "SpotProcurementPayment" AS payment ON payment.id = exec."paymentId"
+      WHERE refund."spotProcurementPaymentExecutionId" IS NOT NULL
+        AND payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment."invalidatedAt" IS NULL
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY refund."spotProcurementPaymentExecutionId"
+    ), spot_exec_net AS (
+      SELECT
+        exec."paymentId",
+        GREATEST(
+          SUM(GREATEST(exec."amountCents" - COALESCE(ref."refundedCents", 0), 0)),
+          0
+        )::bigint AS "netPaidCents"
+      FROM "SpotProcurementPaymentExecution" AS exec
+      JOIN "SpotProcurementPayment" AS payment ON payment.id = exec."paymentId"
+      LEFT JOIN spot_exec_refunds AS ref ON ref."spotProcurementPaymentExecutionId" = exec.id
+      WHERE exec."voidedAt" IS NULL
+        AND payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment."invalidatedAt" IS NULL
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY exec."paymentId"
+    ), expense_exec_refunds AS (
+      SELECT
+        refund."expenseClaimPaymentExecutionId",
+        SUM(refund."amountCents")::bigint AS "refundedCents"
+      FROM "PaymentExecutionRefund" AS refund
+      JOIN "ExpenseClaimPaymentExecution" AS exec
+        ON exec.id = refund."expenseClaimPaymentExecutionId"
+       AND exec.status = 'confirmed'
+       AND exec."reversedAt" IS NULL
+      JOIN "ExpenseClaim" AS claim ON claim.id = exec."expenseClaimId"
+      WHERE refund."expenseClaimPaymentExecutionId" IS NOT NULL
+        AND ${expenseProjectScopeSql}
+        AND claim."claimType" IN ('reimbursement', 'incidental_expense', 'loan')
+        AND claim.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY refund."expenseClaimPaymentExecutionId"
+    ), expense_claim_refunds AS (
+      SELECT
+        exec."expenseClaimId",
+        SUM(ref."refundedCents")::bigint AS "refundedCents"
+      FROM "ExpenseClaimPaymentExecution" AS exec
+      JOIN expense_exec_refunds AS ref ON ref."expenseClaimPaymentExecutionId" = exec.id
+      WHERE exec.status = 'confirmed'
+        AND exec."reversedAt" IS NULL
+      GROUP BY exec."expenseClaimId"
+    ), expense_exec_net AS (
+      SELECT
+        exec."expenseClaimId",
+        GREATEST(
+          SUM(GREATEST(exec."amountCents" - COALESCE(ref."refundedCents", 0), 0)),
+          0
+        )::bigint AS "netPaidCents"
+      FROM "ExpenseClaimPaymentExecution" AS exec
+      JOIN "ExpenseClaim" AS claim ON claim.id = exec."expenseClaimId"
+      LEFT JOIN expense_exec_refunds AS ref ON ref."expenseClaimPaymentExecutionId" = exec.id
+      WHERE exec.status = 'confirmed'
+        AND exec."reversedAt" IS NULL
+        AND ${expenseProjectScopeSql}
+        AND claim."claimType" IN ('reimbursement', 'incidental_expense', 'loan')
+        AND claim.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY exec."expenseClaimId"
     ), contract_evidence_payments AS (
       SELECT DISTINCT exec."paymentRequestId" AS id
       FROM "PaymentExecution" AS exec
@@ -2510,6 +2689,12 @@ async function countFundsViewsInTransaction(
         payment.status,
         CASE
           WHEN GREATEST(payment."companyPaymentAmountCents" - COALESCE(payment."canceledCompanyPaymentAmountCents", 0), 0) = 0 THEN 0::bigint
+          WHEN spot_net."paymentId" IS NOT NULL
+            THEN GREATEST(
+              GREATEST(payment."companyPaymentAmountCents" - COALESCE(payment."canceledCompanyPaymentAmountCents", 0), 0)
+              - spot_net."netPaidCents",
+              0
+            )
           WHEN ${moneyComplete}
             THEN GREATEST(
               GREATEST(payment."companyPaymentAmountCents" - COALESCE(payment."canceledCompanyPaymentAmountCents", 0), 0)
@@ -2524,6 +2709,7 @@ async function countFundsViewsInTransaction(
         (${pendingSpotSql})
       FROM "SpotProcurementPayment" AS payment
       LEFT JOIN projected_outflows AS projected ON projected.id = payment.id
+      LEFT JOIN spot_exec_net AS spot_net ON spot_net."paymentId" = payment.id
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
         AND payment."invalidatedAt" IS NULL
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
@@ -2535,12 +2721,21 @@ async function countFundsViewsInTransaction(
           ELSE 'loan_disbursement'
         END AS source,
         claim.status,
-        CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN ('reimbursement', 'loan')
-          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
+        CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN ('reimbursement', 'incidental_expense', 'loan')
+          THEN GREATEST(
+            CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END
+            - GREATEST(
+              claim."fundedAmountCents" - CASE WHEN claim."claimType" = 'loan' THEN 0::bigint ELSE COALESCE(exp_ref."refundedCents", 0) END,
+              0
+            ),
+            0
+          )
           WHEN claim."claimType" = 'loan' AND claim."loanFundingChannel" = 'public_cash'
           THEN GREATEST(claim."requestedAmountCents" - claim."voidedRemainingAmountCents" - claim."fundedAmountCents", 0)
           WHEN (CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - COALESCE(claim."voidedRemainingAmountCents", 0) ELSE claim."companyPayableAmountCents" END) <= 0
           THEN 0::bigint
+          WHEN exp_net."expenseClaimId" IS NOT NULL
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - exp_net."netPaidCents", 0)
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
           THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,
@@ -2550,6 +2745,8 @@ async function countFundsViewsInTransaction(
         (${pendingExpenseSql})
       FROM "ExpenseClaim" AS claim
       LEFT JOIN projected_outflows AS projected ON projected.id = claim.id
+      LEFT JOIN expense_claim_refunds AS exp_ref ON exp_ref."expenseClaimId" = claim.id
+      LEFT JOIN expense_exec_net AS exp_net ON exp_net."expenseClaimId" = claim.id
       WHERE ${expenseProjectScopeSql}
         AND claim."claimType" IN ('reimbursement', 'incidental_expense', 'loan')
         AND (

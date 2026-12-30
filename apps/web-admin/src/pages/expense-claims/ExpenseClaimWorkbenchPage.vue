@@ -277,14 +277,16 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
             : item.status === "draft"
               ? "draft"
               : "voided";
-      const settledCents = item.businessType === "employee_loan"
-        ? (BigInt(item.paidAmountCents) - BigInt(item.remainingLoanAmountCents)).toString()
-        : item.paidAmountCents;
+      const settledCents = item.status === "confirmed" ? item.paidAmountCents : "0";
+      const safeRemainingLoanCents =
+        item.status === "confirmed" && item.businessType === "employee_loan"
+          ? item.remainingLoanAmountCents
+          : "0";
       return {
         id: `offline:${item.id}`,
         offlineBackfillId: item.id,
         isOfflineBackfill: true,
-        offlineRemainingLoanCents: item.remainingLoanAmountCents,
+        offlineRemainingLoanCents: safeRemainingLoanCents,
         code: item.code,
         claimType: mappedClaimType,
         claimTypeLabel: item.businessTypeLabel,
@@ -723,8 +725,20 @@ function formatLedgerMoney(amountYuan: string | null | undefined, amountCents: s
   return formatYuanDisplay(centsTextToYuanText(amountCents));
 }
 
+const ONLINE_LOAN_DISBURSABLE_STATUSES = new Set([
+  "approved_pending_disbursement",
+  "partially_disbursed"
+]);
+const ONLINE_EXPENSE_PAYABLE_STATUSES = new Set([
+  "approved_pending_payment",
+  "partially_paid"
+]);
+
 function settledAmount(row: UnifiedExpenseWorkbenchRow) {
   if (row.isOfflineBackfill) {
+    if (row.status !== "disbursed") {
+      return "¥0.00";
+    }
     return `¥${centsTextToYuanText(row.fundedAmountCents)}`;
   }
   const funded = BigInt(row.fundedAmountCents);
@@ -734,18 +748,22 @@ function settledAmount(row: UnifiedExpenseWorkbenchRow) {
 }
 
 function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
+  // 线下已付补录属于历史已付单据，公司无待付余额（员工未清借款属公司应收，不得计入公司待付金额；已冲销单据亦不得残余待付）
   if (row.isOfflineBackfill) {
-    if (row.claimType === "loan") {
-      return `¥${centsTextToYuanText(row.offlineRemainingLoanCents ?? "0")}`;
-    }
     return "¥0.00";
   }
   if (row.claimType === "loan") {
+    if (!ONLINE_LOAN_DISBURSABLE_STATUSES.has(row.status)) {
+      return "¥0.00";
+    }
     const remaining =
       BigInt(row.requestedAmountCents) -
       BigInt(row.fundedAmountCents) -
       BigInt(row.voidedRemainingAmountCents ?? "0");
     return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
+  }
+  if (!ONLINE_EXPENSE_PAYABLE_STATUSES.has(row.status)) {
+    return "¥0.00";
   }
   const funded = BigInt(row.fundedAmountCents);
   const refunded = BigInt(row.refundedAmountCents ?? "0");

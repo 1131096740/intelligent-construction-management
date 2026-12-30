@@ -2914,7 +2914,8 @@ describe("Wave 3A：全周期历史期初已付、负余额不吞没、期初对
     });
     const stream = new OperatingProjectionStreamAccumulator({
       scope: customScope,
-      cutoffAt
+      cutoffAt,
+      collectSourceReferenceTotals: true
     });
     for (const row of facts) {
       stream.startFacts([{ ...row, impacts: [] }]);
@@ -3660,5 +3661,267 @@ describe("Wave 3A：全周期历史期初已付、负余额不吞没、期初对
     const { direct } = streamAndDirect([legacyTakeoverRemit, ownerPaymentReversal]);
     // Legacy construction_enterprise_company_payment (80,000) is kept; owner_payment reversal (30,000) stays excluded
     expect(direct.actualFunds.constructionEnterprisePaidCents).toBe("80000");
+  });
+
+  it("P0-2: excludes paired same-project company_transfer_event internal transfers from project inflows/outflows/cumulativePaid while keeping cash balances and company subledgers conserved", () => {
+    const ownerReceipt = fact({
+      id: "p0-2-owner-in",
+      projectId: "jgxm-002",
+      sourceType: "project_upstream_fund_fact",
+      sourceBusinessId: "upf-1",
+      factKind: "owner_payment",
+      amountCents: 2_000_000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-p0-2-owner-in",
+        impactKind: "company_project_funds_increase",
+        amountCents: 2_000_000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-a"
+      }]
+    });
+    const transferOut = fact({
+      id: "p0-2-tr-out",
+      projectId: "jgxm-002",
+      sourceType: "company_transfer_event",
+      sourceBusinessId: "v2:exec-1:out",
+      factKind: "fund_movement",
+      amountCents: 84_550_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        contractRelationship: "non_contract",
+        transferId: "tr-jgxm-002-1",
+        eventKind: "outgoing"
+      },
+      impacts: [{
+        id: "imp-p0-2-tr-out",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 84_550_000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "co-a",
+        impactSnapshot: { internalTransfer: true }
+      }]
+    });
+    const transferIn = fact({
+      id: "p0-2-tr-in",
+      projectId: "jgxm-002",
+      sourceType: "company_transfer_event",
+      sourceBusinessId: "v2:exec-1:in",
+      factKind: "fund_movement",
+      amountCents: 84_550_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        contractRelationship: "non_contract",
+        transferId: "tr-jgxm-002-1",
+        eventKind: "incoming"
+      },
+      impacts: [{
+        id: "imp-p0-2-tr-in",
+        impactKind: "company_project_funds_increase",
+        amountCents: 84_550_000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-b",
+        impactSnapshot: { internalTransfer: true }
+      }]
+    });
+    const realPay = fact({
+      id: "p0-2-real-pay",
+      projectId: "jgxm-002",
+      sourceType: "payment_execution",
+      sourceBusinessId: "pay-exec-1",
+      factKind: "downstream_payment",
+      amountCents: 500_000n,
+      direction: "outflow",
+      sourceSnapshot: { contractRelationship: "inside" },
+      impacts: [{
+        id: "imp-p0-2-real-pay",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 500_000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "co-b"
+      }]
+    });
+
+    const jgxm002Scope = { kind: "project" as const, projectId: "jgxm-002", projectIds: ["jgxm-002"] };
+    const { direct, paged: streamed } = streamAndDirect([ownerReceipt, transferOut, transferIn, realPay], jgxm002Scope);
+    expect(streamed.actualFunds).toEqual(direct.actualFunds);
+    // Same-project ¥845,500 transfer MUST NOT inflate inflows/outflows/cumulativePaid
+    expect(direct.actualFunds.confirmedProjectInflowsCents).toBe("2000000");
+    expect(direct.actualFunds.confirmedProjectOutflowsCents).toBe("500000");
+    expect(direct.actualFunds.cumulativePaidCents).toBe("500000");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("500000");
+    // Cash balance conserved: 2,000,000 - 84,550,000 + 84,550,000 - 500,000 = 1,500,000
+    expect(direct.actualFunds.companyProjectFundsCents).toBe("1500000");
+    expect(direct.actualFunds.netProjectCashPositionCents).toBe("1500000");
+
+    // Company A subledger still sees its real transfer outflow
+    const companyA = reduceOperatingProjection({
+      scope: { kind: "project", projectId: "jgxm-002", projectIds: ["jgxm-002"], filters: { companyEntityId: "co-a" } },
+      readAt: "2026-12-30T00:00:00.000Z",
+      cutoffAt: "2026-12-30T00:00:00.000Z",
+      facts: [ownerReceipt, transferOut, transferIn, realPay],
+      riskByProject: []
+    });
+    expect(companyA.actualFunds.confirmedProjectOutflowsCents).toBe("84550000");
+    expect(companyA.actualFunds.confirmedProjectInflowsCents).toBe("2000000");
+  });
+
+  it("P0-2: excludes employee_project_loan_entry disbursement/repayment from project inflows/outflows/cumulativePaid while keeping cash and receivable conserved", () => {
+    const loanOut = fact({
+      id: "p0-2-loan-out",
+      projectId: "jgxm-002",
+      sourceType: "employee_project_loan_entry",
+      sourceBusinessId: "loan-1",
+      factKind: "employee_loan",
+      amountCents: 600_000n,
+      direction: "outflow",
+      sourceSnapshot: { entryType: "disbursement", expenseClaimId: "claim-loan-1" },
+      impacts: [
+        {
+          id: "imp-loan-out-cash",
+          impactKind: "company_project_funds_decrease",
+          amountCents: 600_000n,
+          direction: "decrease",
+          subjectKind: "participating_company",
+          subjectId: "co-a"
+        },
+        {
+          id: "imp-loan-out-rec",
+          impactKind: "receivable_increase",
+          amountCents: 600_000n,
+          direction: "increase",
+          subjectKind: "participating_company",
+          subjectId: "co-a"
+        }
+      ]
+    });
+    const loanRepay = fact({
+      id: "p0-2-loan-repay",
+      projectId: "jgxm-002",
+      sourceType: "employee_project_loan_entry",
+      sourceBusinessId: "loan-1-repay",
+      factKind: "employee_loan",
+      amountCents: 200_000n,
+      direction: "inflow",
+      sourceSnapshot: { entryType: "repayment", expenseClaimId: "claim-loan-1" },
+      impacts: [
+        {
+          id: "imp-loan-repay-cash",
+          impactKind: "company_project_funds_increase",
+          amountCents: 200_000n,
+          direction: "increase",
+          subjectKind: "participating_company",
+          subjectId: "co-a"
+        },
+        {
+          id: "imp-loan-repay-rec",
+          impactKind: "receivable_decrease",
+          amountCents: 200_000n,
+          direction: "decrease",
+          subjectKind: "participating_company",
+          subjectId: "co-a"
+        }
+      ]
+    });
+
+    const jgxm002Scope = { kind: "project" as const, projectId: "jgxm-002", projectIds: ["jgxm-002"] };
+    const { direct, paged: streamed } = streamAndDirect([loanOut, loanRepay], jgxm002Scope);
+    expect(streamed.actualFunds).toEqual(direct.actualFunds);
+    expect(direct.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(direct.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(direct.actualFunds.cumulativePaidCents).toBe("0");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("0");
+    // Cash & receivable strictly conserved: -600,000 + 200,000 = -400,000 cash, +400,000 receivable
+    expect(direct.actualFunds.companyProjectFundsCents).toBe("-400000");
+    expect(direct.operating.receivableCents).toBe("400000");
+    expect(direct.sourceReferenceTotals.find((row) => row.sourceReferenceId === "claim-loan-1")?.confirmedProjectOutflowCents).toBe("600000");
+  });
+
+  it("P0-2 + P1 #2: aligns Pre-Wave-3A totalHistoricalPaidCents, outboundLoanOffset paid, and included_in_opening sourceReferenceTotals identically across direct and streaming", () => {
+    const preWave3aOverSettled = fact({
+      id: "pre-w3a-1",
+      projectId: "jgxm-001",
+      sourceType: "contract_takeover_historical_payment",
+      sourceBusinessId: "simple-opening-paid:tk-1",
+      factKind: "downstream_payment",
+      entryKind: "original",
+      amountCents: 100_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        simpleOpeningPaidMode: "settlement_payable_offset",
+        totalHistoricalPaidCents: "152740",
+        contractRelationship: "inside"
+      },
+      impacts: [{
+        id: "imp-pre-w3a-pay",
+        impactKind: "payable_decrease",
+        amountCents: 100_000n,
+        direction: "decrease"
+      }]
+    });
+    const fullOffsetPay = fact({
+      id: "full-offset-1",
+      projectId: "jgxm-001",
+      sourceType: "payment_execution",
+      sourceBusinessId: "pe-full-1",
+      factKind: "downstream_payment",
+      entryKind: "original",
+      amountCents: 30_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        paymentRequestId: "pr-full-1",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-1",
+          offsetAmountCents: "30000",
+          cashPaidCents: "0",
+          status: "confirmed"
+        }
+      },
+      impacts: [{
+        id: "imp-full-offset-pay",
+        impactKind: "payable_decrease",
+        amountCents: 30_000n,
+        direction: "decrease"
+      }]
+    });
+    const spotOpening = fact({
+      id: "spot-opening-1",
+      projectId: "jgxm-001",
+      sourceType: "spot_procurement_payment_execution",
+      sourceBusinessId: "spe-open-1",
+      factKind: "downstream_payment",
+      entryKind: "original",
+      amountCents: 8_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        paymentId: "sp-open-1",
+        openingTreatment: "included_in_opening"
+      },
+      impacts: [{
+        id: "imp-spot-opening",
+        impactKind: "evidence_gap_notice",
+        amountCents: 8_000n,
+        direction: "notice"
+      }]
+    });
+
+    const { direct, paged: streamed } = streamAndDirect([preWave3aOverSettled, fullOffsetPay, spotOpening]);
+    expect(streamed.actualFunds).toEqual(direct.actualFunds);
+    expect(streamed.sourceReferenceTotals).toEqual(direct.sourceReferenceTotals);
+    // historicalOpeningPaid = 152,740 + 8,000 = 160,740
+    expect(direct.actualFunds.historicalOpeningPaidCents).toBe("160740");
+    // confirmedProjectOutflows stays cash-only = 0
+    expect(direct.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    // cumulativePaid & projectExternalPaid include outboundLoanOffset (+30,000) -> 190,740
+    expect(direct.actualFunds.cumulativePaidCents).toBe("190740");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("190740");
+    // sourceReferenceTotals covers both outboundLoanOffset and included_in_opening spot procurement
+    expect(direct.sourceReferenceTotals.find((r) => r.sourceReferenceId === "pr-full-1")?.confirmedProjectOutflowCents).toBe("30000");
+    expect(direct.sourceReferenceTotals.find((r) => r.sourceReferenceId === "sp-open-1")?.confirmedProjectOutflowCents).toBe("8000");
   });
 });

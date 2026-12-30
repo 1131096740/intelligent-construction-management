@@ -5,7 +5,7 @@ import type {
   OperatingProjectionV2ReadModel
 } from "./operating-projection.reducer";
 
-const PERSISTED_SNAPSHOT_SCHEMA = "jg_proj_persisted_v1";
+export const PERSISTED_SNAPSHOT_SCHEMA = "jg_proj_persisted_v2";
 const logger = new Logger("OperatingProjectionPersistedSnapshot");
 
 type PersistedEnvelope<TProjection> = {
@@ -223,7 +223,8 @@ export async function persistProjectSnapshot(
         "projectionPayload" = EXCLUDED."projectionPayload",
         "computedAt" = EXCLUDED."computedAt",
         "updatedAt" = CURRENT_TIMESTAMP
-      WHERE public."ProjectOperatingProjectionSnapshot"."businessDate" < EXCLUDED."businessDate"
+      WHERE public."ProjectOperatingProjectionSnapshot"."projectionPayload"->>'_schema' IS DISTINCT FROM ${PERSISTED_SNAPSHOT_SCHEMA}
+         OR public."ProjectOperatingProjectionSnapshot"."businessDate" < EXCLUDED."businessDate"
          OR (
            public."ProjectOperatingProjectionSnapshot"."businessDate" = EXCLUDED."businessDate"
            AND (

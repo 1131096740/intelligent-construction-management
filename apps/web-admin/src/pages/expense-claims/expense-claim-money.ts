@@ -46,8 +46,18 @@ export interface ExpenseClaimFundsSummary {
   remainingPayableCents: string;
 }
 
+const NON_DISBURSABLE_LOAN_STATUSES = new Set([
+  "draft",
+  "approval_pending",
+  "rejected",
+  "withdrawn",
+  "voided",
+  "abandoned"
+]);
+
 export function computeExpenseClaimFundsSummary(claim: {
   claimType?: string;
+  status?: string;
   requestedAmountCents?: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
@@ -67,7 +77,12 @@ export function computeExpenseClaimFundsSummary(claim: {
     const voided = parseNonNegativeBigInt(claim.voidedRemainingAmountCents);
     const payable = requested > voided ? requested - voided : 0n;
     const funded = parseNonNegativeBigInt(claim.fundedAmountCents);
-    const remaining = payable > funded ? payable - funded : 0n;
+    const remaining =
+      claim.status && NON_DISBURSABLE_LOAN_STATUSES.has(claim.status)
+        ? 0n
+        : payable > funded
+          ? payable - funded
+          : 0n;
     return {
       payableCents: payable.toString(),
       grossFundedCents: funded.toString(),

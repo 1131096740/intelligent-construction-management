@@ -252,13 +252,23 @@ function resolveOperatingCostCents(
   );
 }
 
+function resolveEffectivePaidCents(
+  overview: Pick<ProjectOperatingMetricsSource, "cash" | "business"> | null | undefined
+): bigint {
+  const externalRaw = overview?.business?.projectExternalPaidCents;
+  if (typeof externalRaw === "string" && /^-?\d+$/u.test(externalRaw.trim())) {
+    return parsePositiveCentsBigInt(externalRaw);
+  }
+  return parsePositiveCentsBigInt(overview?.cash?.actualPaidCents);
+}
+
 export function isHistoricalPaidSuspectIncomplete(
   overview: Pick<ProjectOperatingMetricsSource, "cash" | "business" | "operatingProjection"> | null | undefined
 ): boolean {
   if (!overview) return false;
   const operatingCost = resolveOperatingCostCents(overview);
   if (operatingCost <= 10000n) return false;
-  const actualPaid = parsePositiveCentsBigInt(overview.cash?.actualPaidCents);
+  const actualPaid = resolveEffectivePaidCents(overview);
   const payable = parsePositiveCentsBigInt(overview.operatingProjection?.operating?.payableCents);
   const accountedCost = actualPaid + payable;
   return accountedCost < operatingCost && (operatingCost - accountedCost) * 5n > operatingCost;
@@ -786,7 +796,7 @@ export function buildProfitAndLossItems(
   const currentProfitYuan = profit?.currentOperatingProfitYuan;
   const knownCurrentProfit = currentProfitCents !== null || currentProfitYuan != null;
   const currentProfit =
-    currentProfitCents === null && currentProfitYuan
+    currentProfitYuan != null
       ? formatOperatingYuan(currentProfitYuan)
       : formatOperatingCents(currentProfitCents);
   return [

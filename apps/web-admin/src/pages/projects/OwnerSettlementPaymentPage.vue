@@ -183,12 +183,13 @@ const paymentControlCard = computed(() => {
   if (!summary) return null;
   const isOver = summary.isOverPaid;
   const varianceAbs = formatYuanDisplay(absYuanText(summary.paymentVarianceYuan));
+  const nonContractPaidYuan = summary.downstreamNonContractPaidYuan ?? "0.0000";
   return {
     ownerTotal: formatYuanDisplay(summary.ownerPaidTotalYuan),
     downstreamTotal: formatYuanDisplay(summary.downstreamTotalPaidYuan),
     downstreamBreakdown: isSelfOperated.value
-      ? `表内下游合同合计 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)}`
-      : `含表内 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)} + 表外 ${formatYuanDisplay(summary.downstreamOffBookPaidYuan)}`,
+      ? `含表内合同 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)} + 非合同费用 ${formatYuanDisplay(nonContractPaidYuan)}`
+      : `含表内合同 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)} + 表外合同 ${formatYuanDisplay(summary.downstreamOffBookPaidYuan)} + 非合同费用 ${formatYuanDisplay(nonContractPaidYuan)}`,
     isOver,
     badgeTheme: isOver ? ("danger" as const) : ("success" as const),
     badgeVariant: isOver ? ("dark" as const) : ("light" as const),
@@ -207,11 +208,16 @@ const receivableProgressCard = computed(() => {
   let collectionRateText = "暂无结算";
   let collectionRateTheme: "success" | "primary" | "warning" | "default" = "default";
   if (settledMicro > 0n) {
-    const tenths = (paidMicro * 1000n) / settledMicro;
-    const whole = tenths / 10n;
-    const dec = (tenths < 0n ? -tenths : tenths) % 10n;
-    collectionRateText = `已回款 ${whole.toString()}.${dec.toString()}%`;
-    collectionRateTheme = tenths >= 1000n ? "success" : tenths > 0n ? "primary" : "warning";
+    const isNegative = paidMicro < 0n;
+    const absPaid = isNegative ? -paidMicro : paidMicro;
+    const absTenths = (absPaid * 1000n + settledMicro / 2n) / settledMicro;
+    const sign = isNegative && absTenths > 0n ? "-" : "";
+    const whole = absTenths / 10n;
+    const dec = absTenths % 10n;
+    const signedTenths = isNegative ? -absTenths : absTenths;
+    collectionRateText = `已回款 ${sign}${whole.toString()}.${dec.toString()}%`;
+    collectionRateTheme =
+      signedTenths >= 1000n ? "success" : signedTenths > 0n ? "primary" : "warning";
   } else if (paidMicro > 0n) {
     collectionRateText = "已预收款";
     collectionRateTheme = "primary";
@@ -1146,7 +1152,7 @@ defineExpose({
             </t-tag>
           </div>
           <p class="owner-control-card__subtitle">
-            业主累计付款与下游累计实付对比
+            业主累计付款与下游全周期累计实付对比
           </p>
           <dl class="owner-control-card__metrics">
             <div class="owner-control-card__metric-row">

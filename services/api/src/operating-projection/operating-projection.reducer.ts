@@ -248,6 +248,7 @@ export interface ProjectionAggregateSeed {
   historicalOpeningExternalPaidCents?: bigint;
   historicalOpeningOwnerReceiptsCents?: bigint;
   historicalOpeningAffiliateRemittanceOffsetCents?: bigint;
+  outboundLoanOffsetPaidCents?: bigint;
   constructionEnterprisePaidCents: bigint;
   projectExternalPaidCents: bigint;
   paymentExecutionOutflows?: Array<[string, { projectId: string; amountCents: bigint }]>;
@@ -1085,6 +1086,98 @@ function signedOpeningFactAmount(
     : fact.amountCents;
 }
 
+function isEmployeeProjectLoanFact(
+  fact: Pick<ProjectionFactInput, "sourceType" | "factKind">
+): boolean {
+  return (
+    fact.sourceType === "employee_project_loan_entry" ||
+    fact.factKind === "employee_loan"
+  );
+}
+
+function isInternalTransferCashImpact(
+  fact: Pick<ProjectionFactInput, "sourceType">,
+  impact: Pick<ProjectionImpactInput, "impactKind" | "impactSnapshot">
+): boolean {
+  return (
+    fact.sourceType === "company_transfer_event" &&
+    CASH_IMPACT_KINDS.has(impact.impactKind as OperatingImpactKind) &&
+    jsonRecord(impact.impactSnapshot).internalTransfer === true
+  );
+}
+
+function internalTransferPairingKey(
+  fact: Pick<ProjectionFactInput, "projectId" | "sourceSnapshot">
+): string {
+  const source = jsonRecord(fact.sourceSnapshot);
+  const group = jsonText(source.executionId) ?? jsonText(source.transferId) ?? "";
+  return `${fact.projectId}\u0000${group}`;
+}
+
+function isProjectConsolidatedScope(scope: ProjectionScopeInput): boolean {
+  return (
+    scope.kind !== "company" &&
+    !scope.filters?.companyEntityId &&
+    !scope.filters?.constructionEnterpriseId
+  );
+}
+
+function pairedInternalTransferOffset(
+  flowsByKey: ReadonlyMap<string, { inflowCents: bigint; outflowCents: bigint }>
+): bigint {
+  let paired = 0n;
+  for (const entry of flowsByKey.values()) {
+    const inflow = nonNegative(entry.inflowCents);
+    const outflow = nonNegative(entry.outflowCents);
+    paired += inflow < outflow ? inflow : outflow;
+  }
+  return paired;
+}
+
+function outboundLoanOffsetPaidDelta(params: {
+  fact: Pick<
+    ProjectionFactInput,
+    "sourceType" | "factKind" | "evidenceLevel" | "entryKind" | "amountCents" | "sourceSnapshot"
+  >;
+  payableImpactCount: number;
+}): bigint {
+  const { fact, payableImpactCount } = params;
+  if (
+    fact.evidenceLevel === "C" ||
+    fact.sourceType !== "payment_execution" ||
+    fact.factKind !== "downstream_payment" ||
+    payableImpactCount <= 0
+  ) {
+    return 0n;
+  }
+  const source = jsonRecord(fact.sourceSnapshot);
+  if (jsonText(jsonRecord(source.registeredFunding).openingTreatment) === "included") {
+    return 0n;
+  }
+  const offset = jsonRecord(source.outboundLoanOffset);
+  if (jsonText(offset.status) === "reversed") {
+    return 0n;
+  }
+  const offsetAmountCents = jsonMoney(offset.offsetAmountCents);
+  if (
+    offsetAmountCents === null ||
+    offsetAmountCents <= 0n ||
+    offsetAmountCents > fact.amountCents
+  ) {
+    return 0n;
+  }
+  return fact.entryKind === "reversal" ? -offsetAmountCents : offsetAmountCents;
+}
+
+function includesOpeningPaidInSourceReferenceOutflow(sourceType: string): boolean {
+  return (
+    sourceType === "expense_claim_payment_execution" ||
+    sourceType === "expense_claim_execution" ||
+    sourceType === "spot_procurement_payment_execution" ||
+    sourceType === "payment_execution"
+  );
+}
+
 function classifyFactOpeningAdjustments(params: {
   fact: ProjectionFactInput;
   scope: ProjectionScopeInput;
@@ -1171,7 +1264,17 @@ function classifyFactOpeningAdjustments(params: {
     if (!isUpward) {
       if (fact.factKind === "downstream_payment") {
         if (simpleMode === "settlement_payable_offset") {
-          openingPaid = signedOpeningFactAmount(fact);
+          let effectiveFact = fact;
+          if (fact.entryKind === "original") {
+            const totalHistoricalPaidCents = jsonMoney(source.totalHistoricalPaidCents);
+            if (
+              totalHistoricalPaidCents !== null &&
+              totalHistoricalPaidCents > fact.amountCents
+            ) {
+              effectiveFact = { ...fact, amountCents: totalHistoricalPaidCents };
+            }
+          }
+          openingPaid = signedOpeningFactAmount(effectiveFact);
         } else if (params.payableImpactCount > 0) {
           openingPaid = -params.payableSignedCents;
         } else {
@@ -1926,6 +2029,7 @@ type StreamingFactState = {
   integritySelected: boolean;
   factHasCashImpact: boolean;
   factHasCompanyFundsImpact: boolean;
+  hasInternalTransferCashImpact: boolean;
   matchingImpactCount: number;
   matchingSignedImpactCents: bigint;
   cashNetCents: bigint;
@@ -2170,6 +2274,8 @@ export class OperatingProjectionStreamAccumulator {
   private historicalOpeningExternalPaidCents = 0n;
   private historicalOpeningOwnerReceiptsCents = 0n;
   private historicalOpeningAffiliateRemittanceOffsetCents = 0n;
+  private outboundLoanOffsetPaidCents = 0n;
+  private readonly internalTransferFlows = new Map<string, { inflowCents: bigint; outflowCents: bigint }>();
   private constructionEnterprisePaidCents = 0n;
   private projectExternalPaidCents = 0n;
   private frozenFundsCents = 0n;
@@ -2255,6 +2361,7 @@ export class OperatingProjectionStreamAccumulator {
         integritySelected,
         factHasCashImpact: false,
         factHasCompanyFundsImpact: false,
+        hasInternalTransferCashImpact: false,
         matchingImpactCount: 0,
         matchingSignedImpactCents: 0n,
         cashNetCents: 0n,
@@ -2363,6 +2470,9 @@ export class OperatingProjectionStreamAccumulator {
       }
       if (CASH_IMPACT_KINDS.has(kind as OperatingImpactKind)) {
         state.cashNetCents += projectionSigned;
+        if (isInternalTransferCashImpact(fact, impact)) {
+          state.hasInternalTransferCashImpact = true;
+        }
         const holder = this.canonicalHolder(fact, impact, cashHolderKind(kind as OperatingImpactKind));
         if (holder) {
           this.addBoundedCoordinate(
@@ -2476,14 +2586,34 @@ export class OperatingProjectionStreamAccumulator {
         this.historicalOpeningOwnerReceiptsCents += openingAdjustments.historicalOpeningOwnerReceiptsCents;
         this.historicalOpeningAffiliateRemittanceOffsetCents +=
           openingAdjustments.historicalOpeningAffiliateRemittanceOffsetCents;
+        const outboundLoanOffsetDelta = outboundLoanOffsetPaidDelta({
+          fact,
+          payableImpactCount: state.payableImpactCount
+        });
+        this.outboundLoanOffsetPaidCents += outboundLoanOffsetDelta;
         const cashDelta = openingAdjustments.suppressOpeningRemittanceCashOutflow
           ? { inflowCents: 0n, outflowCents: 0n }
           : signedCashFlowDelta(state.cashNetCents, fact.entryKind);
         const publicCashDelta = signedCashFlowDelta(state.publicCashNetCents, fact.entryKind);
-        this.confirmedProjectInflowsCents +=
-          cashDelta.inflowCents + publicCashDelta.inflowCents;
-        this.confirmedProjectOutflowsCents +=
-          cashDelta.outflowCents + publicCashDelta.outflowCents;
+        if (!isEmployeeProjectLoanFact(fact)) {
+          this.confirmedProjectInflowsCents +=
+            cashDelta.inflowCents + publicCashDelta.inflowCents;
+          this.confirmedProjectOutflowsCents +=
+            cashDelta.outflowCents + publicCashDelta.outflowCents;
+          if (
+            state.hasInternalTransferCashImpact &&
+            isProjectConsolidatedScope(this.context.scope)
+          ) {
+            const pairKey = internalTransferPairingKey(fact);
+            const current = this.internalTransferFlows.get(pairKey) ?? {
+              inflowCents: 0n,
+              outflowCents: 0n
+            };
+            current.inflowCents += cashDelta.inflowCents;
+            current.outflowCents += cashDelta.outflowCents;
+            this.internalTransferFlows.set(pairKey, current);
+          }
+        }
         if (!isExcludedFromConstructionEnterprisePaid(fact)) {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
@@ -2499,11 +2629,19 @@ export class OperatingProjectionStreamAccumulator {
           }
         }
         if (this.context.collectSourceReferenceTotals) {
+          const openingSourceOutflow = includesOpeningPaidInSourceReferenceOutflow(fact.sourceType)
+            ? openingAdjustments.historicalOpeningPaidCents
+            : 0n;
+          const sourceOutflowDelta =
+            nonNegative(-state.cashNetCents) +
+            nonNegative(-state.publicCashNetCents) +
+            openingSourceOutflow +
+            outboundLoanOffsetDelta;
           for (const sourceReferenceId of sourceReferenceIds(fact.sourceSnapshot)) {
             this.addBoundedCoordinate(
               this.sourceReferenceOutflows,
               sourceReferenceId,
-              nonNegative(-state.cashNetCents) + nonNegative(-state.publicCashNetCents),
+              sourceOutflowDelta,
               this.context.maxSourceReferenceTotals
             );
           }
@@ -2525,6 +2663,7 @@ export class OperatingProjectionStreamAccumulator {
 
   result() {
     if (this.stateByFactId.size || this.decimalFacts.size) throw new Error("经营投影事实页尚未归并完成");
+    const pairedInternalTransfer = pairedInternalTransferOffset(this.internalTransferFlows);
     return {
       aggregateSeed: {
         ...(this.context.numericProtocolVersion === 2 ? { decimalSummary: this.decimalSeed } : {}),
@@ -2536,12 +2675,13 @@ export class OperatingProjectionStreamAccumulator {
           ...group
         })),
         selectedHolderCashBalances: Array.from(this.selectedHolderCashBalances.entries()),
-        confirmedProjectInflowsCents: this.confirmedProjectInflowsCents,
-        confirmedProjectOutflowsCents: this.confirmedProjectOutflowsCents,
+        confirmedProjectInflowsCents: this.confirmedProjectInflowsCents - pairedInternalTransfer,
+        confirmedProjectOutflowsCents: this.confirmedProjectOutflowsCents - pairedInternalTransfer,
         historicalOpeningPaidCents: this.historicalOpeningPaidCents,
         historicalOpeningExternalPaidCents: this.historicalOpeningExternalPaidCents,
         historicalOpeningOwnerReceiptsCents: this.historicalOpeningOwnerReceiptsCents,
         historicalOpeningAffiliateRemittanceOffsetCents: this.historicalOpeningAffiliateRemittanceOffsetCents,
+        outboundLoanOffsetPaidCents: this.outboundLoanOffsetPaidCents,
         crossSourceDedupedFactCount: this.context.settlementDeduplication?.suppressedFactIds.size ?? 0,
         costByBearingCompany: Array.from(this.costByBearingCompany.values()),
         unattributedCostCents: this.unattributedCostCents,
@@ -3465,10 +3605,13 @@ function reduceLegacyOperatingProjection(
   const constructionEnterpriseFundsNetByFact = new Map<string, bigint>();
   const downstreamExternalCashNetByFact = new Map<string, bigint>();
   const suppressedOpeningRemittanceFactIds = new Set<string>();
+  const internalTransferCashFactIds = new Set<string>();
+  const directSourceReferenceBonusByFact = new Map<string, bigint>();
   let directHistoricalOpeningPaid = 0n;
   let directHistoricalOpeningExternalPaid = 0n;
   let directHistoricalOpeningOwnerReceipts = 0n;
   let directHistoricalOpeningAffiliateRemittanceOffset = 0n;
+  let directOutboundLoanOffsetPaid = 0n;
   const selectedHolderCashBalances = new Map<string, bigint>(
     input.aggregateSeed?.selectedHolderCashBalances ?? []
   );
@@ -3579,6 +3722,9 @@ function reduceLegacyOperatingProjection(
         }
         if (CASH_IMPACT_KINDS.has(kind as OperatingImpactKind)) {
           cashNetByFact.set(fact.id, (cashNetByFact.get(fact.id) ?? 0n) + projectionSigned);
+          if (isInternalTransferCashImpact(fact, impact)) {
+            internalTransferCashFactIds.add(fact.id);
+          }
           const holder = restrictionIntegrity.holderByImpactId.get(impact.id);
           if (holder) {
             selectedHolderCashBalances.set(
@@ -3688,6 +3834,18 @@ function reduceLegacyOperatingProjection(
     directHistoricalOpeningOwnerReceipts += openingAdjustments.historicalOpeningOwnerReceiptsCents;
     directHistoricalOpeningAffiliateRemittanceOffset +=
       openingAdjustments.historicalOpeningAffiliateRemittanceOffsetCents;
+    const factOutboundLoanOffsetDelta = outboundLoanOffsetPaidDelta({
+      fact,
+      payableImpactCount: factPayableImpactCount
+    });
+    directOutboundLoanOffsetPaid += factOutboundLoanOffsetDelta;
+    const sourceRefBonus =
+      (includesOpeningPaidInSourceReferenceOutflow(fact.sourceType)
+        ? openingAdjustments.historicalOpeningPaidCents
+        : 0n) + factOutboundLoanOffsetDelta;
+    if (sourceRefBonus !== 0n) {
+      directSourceReferenceBonusByFact.set(fact.id, sourceRefBonus);
+    }
     if (openingAdjustments.suppressOpeningRemittanceCashOutflow) {
       suppressedOpeningRemittanceFactIds.add(fact.id);
     }
@@ -3851,18 +4009,40 @@ function reduceLegacyOperatingProjection(
   let directCashInflows = 0n;
   let directCashOutflows = 0n;
   if (!input.aggregateSeed) {
-    const factEntryKindById = new Map(input.facts.map((row) => [row.id, row.entryKind]));
+    const factById = new Map(input.facts.map((row) => [row.id, row]));
+    const directInternalTransferFlows = new Map<
+      string,
+      { inflowCents: bigint; outflowCents: bigint }
+    >();
+    const consolidatedScope = isProjectConsolidatedScope(input.scope);
     for (const [factId, value] of cashNetByFact.entries()) {
       if (suppressedOpeningRemittanceFactIds.has(factId)) continue;
-      const delta = signedCashFlowDelta(value, factEntryKindById.get(factId) ?? "original");
+      const fact = factById.get(factId);
+      if (fact && isEmployeeProjectLoanFact(fact)) continue;
+      const delta = signedCashFlowDelta(value, fact?.entryKind ?? "original");
       directCashInflows += delta.inflowCents;
       directCashOutflows += delta.outflowCents;
+      if (fact && consolidatedScope && internalTransferCashFactIds.has(factId)) {
+        const pairKey = internalTransferPairingKey(fact);
+        const current = directInternalTransferFlows.get(pairKey) ?? {
+          inflowCents: 0n,
+          outflowCents: 0n
+        };
+        current.inflowCents += delta.inflowCents;
+        current.outflowCents += delta.outflowCents;
+        directInternalTransferFlows.set(pairKey, current);
+      }
     }
     for (const [factId, value] of publicCashNetByFact.entries()) {
-      const delta = signedCashFlowDelta(value, factEntryKindById.get(factId) ?? "original");
+      const fact = factById.get(factId);
+      if (fact && isEmployeeProjectLoanFact(fact)) continue;
+      const delta = signedCashFlowDelta(value, fact?.entryKind ?? "original");
       directCashInflows += delta.inflowCents;
       directCashOutflows += delta.outflowCents;
     }
+    const pairedDirectInternalTransfer = pairedInternalTransferOffset(directInternalTransferFlows);
+    directCashInflows -= pairedDirectInternalTransfer;
+    directCashOutflows -= pairedDirectInternalTransfer;
   }
   const historicalOpeningPaid =
     input.aggregateSeed?.historicalOpeningPaidCents ?? directHistoricalOpeningPaid;
@@ -3873,13 +4053,16 @@ function reduceLegacyOperatingProjection(
   const historicalOpeningAffiliateRemittanceOffset =
     input.aggregateSeed?.historicalOpeningAffiliateRemittanceOffsetCents ??
     directHistoricalOpeningAffiliateRemittanceOffset;
+  const outboundLoanOffsetPaid =
+    input.aggregateSeed?.outboundLoanOffsetPaidCents ?? directOutboundLoanOffsetPaid;
   const confirmedProjectInflows =
     (input.aggregateSeed?.confirmedProjectInflowsCents ?? directCashInflows) +
     (input.publicCashRefundInflowCents ?? 0n) +
     historicalOpeningOwnerReceipts;
   const confirmedProjectOutflows =
     input.aggregateSeed?.confirmedProjectOutflowsCents ?? directCashOutflows;
-  const cumulativePaid = confirmedProjectOutflows + historicalOpeningPaid;
+  const cumulativePaid =
+    confirmedProjectOutflows + historicalOpeningPaid + outboundLoanOffsetPaid;
   const constructionEnterprisePaid = input.aggregateSeed?.constructionEnterprisePaidCents ??
     Array.from(constructionEnterpriseFundsNetByFact.entries())
       .reduce((sum, [factId, value]) => {
@@ -3924,6 +4107,7 @@ function reduceLegacyOperatingProjection(
   const projectExternalPaid =
     grossProjectExternalPaid +
     historicalOpeningExternalPaid +
+    outboundLoanOffsetPaid +
     (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) -
     selectedRefunds -
     (input.cashReturnExternalPaidOffsetCents ?? 0n);
@@ -3950,6 +4134,14 @@ function reduceLegacyOperatingProjection(
       sourceReferenceOutflows.set(
         sourceReferenceId,
         (sourceReferenceOutflows.get(sourceReferenceId) ?? 0n) + nonNegative(-netCash)
+      );
+    }
+  }
+  for (const [factId, bonus] of directSourceReferenceBonusByFact) {
+    for (const sourceReferenceId of sourceReferencesByFact.get(factId) ?? []) {
+      sourceReferenceOutflows.set(
+        sourceReferenceId,
+        (sourceReferenceOutflows.get(sourceReferenceId) ?? 0n) + bonus
       );
     }
   }
@@ -4220,7 +4412,7 @@ function reduceLegacyOperatingProjection(
     sourceReferenceTotals: Array.from(sourceReferenceOutflows.entries())
       .map(([sourceReferenceId, amount]) => ({
         sourceReferenceId,
-        confirmedProjectOutflowCents: apiMoney(amount)
+        confirmedProjectOutflowCents: apiMoney(nonNegative(amount))
       }))
       .sort((left, right) =>
         left.sourceReferenceId.localeCompare(right.sourceReferenceId)

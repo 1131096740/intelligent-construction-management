@@ -212,4 +212,125 @@ describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径"
     });
     scope.stop();
   });
+
+  it("P1-F: never treats reversed/confirmed offline employee loan receivable or draft/rejected online loans as company pending payable", () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimWorkbenchPage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: { value: Array<Record<string, unknown>> };
+      settledAmount: (row: Record<string, unknown>) => string;
+      outstandingAmount: (row: Record<string, unknown>) => string;
+      expensePageFootData: { value: Array<Record<string, unknown>> };
+    };
+
+    // Real production bug: BL-20261130-012 reversed offline employee loan with remainingLoanAmountCents=5,000,000
+    const reversedOfflineLoan = {
+      id: "offline:bl-rev-012",
+      offlineBackfillId: "bl-rev-012",
+      isOfflineBackfill: true,
+      offlineRemainingLoanCents: "0",
+      code: "BL-20261130-012",
+      claimType: "loan",
+      claimTypeLabel: "员工借款",
+      categoryLabel: "员工借款",
+      status: "voided",
+      statusLabel: "已冲销",
+      latestRejection: null,
+      currentNodeName: "已冲销",
+      pendingApproverNames: "—",
+      returnReason: "—",
+      projectId: "proj-1",
+      projectName: "测试项目",
+      companyName: "甲公司",
+      applicantUserId: "emp-1",
+      applicantName: "张三",
+      handledByName: "张三",
+      reason: "线下补录员工借款（已冲销）",
+      payeeName: "张三",
+      requestedAmountCents: "5000000",
+      requestedAmountYuan: "50000.00",
+      loanOffsetAmountCents: "0",
+      companyPayableAmountCents: "0",
+      fundedAmountCents: "0",
+      createdAt: "2026-11-30T00:00:00.000Z",
+      submittedAt: "2026-11-30T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z"
+    };
+    // Confirmed offline employee loan: company ALREADY disbursed 50,000 -> settled = 50,000, company pending payable = 0 (remaining 30,000 is employee receivable!)
+    const confirmedOfflineLoan = {
+      ...reversedOfflineLoan,
+      id: "offline:bl-conf-013",
+      offlineBackfillId: "bl-conf-013",
+      offlineRemainingLoanCents: "3000000",
+      code: "BL-20261201-013",
+      status: "disbursed",
+      statusLabel: "已复核确认",
+      loanOffsetAmountCents: "2000000",
+      fundedAmountCents: "5000000"
+    };
+    // Online draft & rejected loans must NOT inflate pending payable
+    const draftOnlineLoan = {
+      ...reversedOfflineLoan,
+      id: "loan-draft-1",
+      offlineBackfillId: undefined,
+      isOfflineBackfill: false,
+      offlineRemainingLoanCents: undefined,
+      code: "JK-DRAFT-01",
+      status: "draft",
+      statusLabel: "草稿",
+      requestedAmountCents: "2000000",
+      requestedAmountYuan: "20000.00",
+      fundedAmountCents: "0"
+    };
+    const rejectedOnlineLoan = {
+      ...draftOnlineLoan,
+      id: "loan-rej-1",
+      code: "JK-REJ-01",
+      status: "rejected",
+      statusLabel: "已驳回"
+    };
+
+    setupResult.rows.value = [
+      reversedOfflineLoan,
+      confirmedOfflineLoan,
+      draftOnlineLoan,
+      rejectedOnlineLoan
+    ];
+
+    expect(setupResult.settledAmount(reversedOfflineLoan)).toBe("¥0.00");
+    expect(setupResult.outstandingAmount(reversedOfflineLoan)).toBe("¥0.00");
+    expect(setupResult.settledAmount(confirmedOfflineLoan)).toBe("¥50,000.00");
+    expect(setupResult.outstandingAmount(confirmedOfflineLoan)).toBe("¥0.00");
+    expect(setupResult.outstandingAmount(draftOnlineLoan)).toBe("¥0.00");
+    expect(setupResult.outstandingAmount(rejectedOnlineLoan)).toBe("¥0.00");
+    expect(setupResult.expensePageFootData.value[0]).toMatchObject({
+      settledAmount: "¥50,000.00",
+      outstandingAmount: "¥0.00"
+    });
+
+    // Helper-level check on computeExpenseClaimFundsSummary for non-disbursable loan statuses
+    expect(
+      computeExpenseClaimFundsSummary({
+        claimType: "loan",
+        status: "draft",
+        requestedAmountCents: "2000000",
+        companyPayableAmountCents: "0",
+        fundedAmountCents: "0"
+      }).remainingPayableCents
+    ).toBe("0");
+    expect(
+      computeExpenseClaimFundsSummary({
+        claimType: "loan",
+        status: "rejected",
+        requestedAmountCents: "2000000",
+        companyPayableAmountCents: "0",
+        fundedAmountCents: "0"
+      }).remainingPayableCents
+    ).toBe("0");
+    scope.stop();
+  });
 });
