@@ -111,6 +111,64 @@ describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)",
     await expect(
       assertDirectPaymentApplicationCapacity(makeTx("NONE", 500_000n, 500_000n) as never, version, stage, 500_000n, null)
     ).resolves.toBeUndefined();
+
+    // P0-5: takeoverLevel='A' historical advance deducted by legacy Settlement must NOT evaporate from contract ceiling.
+    const makeDeductedTx = (
+      takeoverLevel: string,
+      historicalPaidCents: bigint,
+      historicalAdvancePaidCents: bigint,
+      historicalAdvanceDeductedCents: bigint
+    ) => {
+      const tx = makeTx(takeoverLevel, historicalPaidCents, historicalAdvancePaidCents);
+      tx.contractTakeover.findFirst.mockResolvedValue({
+        id: "takeover-deducted",
+        contractId: "contract-1",
+        contractVersionId: "version-1",
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel,
+        takeoverStatus: "confirmed",
+        historicalBalanceConfirmedAt: confirmedAt,
+        historicalSettledCents: 0n,
+        historicalApprovalPendingPaymentCents: 0n,
+        historicalApprovedPendingPaymentCents: 0n,
+        historicalPaidCents,
+        historicalProxyPaidCents: 0n,
+        historicalAdvancePaidCents,
+        historicalAdvanceDeductedCents,
+        historicalRetentionWithheldCents: 0n,
+        historicalRetentionReleasedCents: 0n,
+        otherConfirmedOccupancyCents: 0n
+      });
+      return tx;
+    };
+    await expect(
+      assertDirectPaymentApplicationCapacity(
+        makeDeductedTx("A", 0n, 400_000n, 400_000n) as never,
+        version,
+        stage,
+        600_000n,
+        null
+      )
+    ).resolves.toBeUndefined();
+    await expect(
+      assertDirectPaymentApplicationCapacity(
+        makeDeductedTx("A", 0n, 400_000n, 400_000n) as never,
+        version,
+        stage,
+        600_001n,
+        null
+      )
+    ).rejects.toThrow("当前最多可申请 6,000.00 元");
+    // NONE level still does not double-count when historicalAdvanceDeductedCents > 0.
+    await expect(
+      assertDirectPaymentApplicationCapacity(
+        makeDeductedTx("NONE", 400_000n, 400_000n, 400_000n) as never,
+        version,
+        stage,
+        600_000n,
+        null
+      )
+    ).resolves.toBeUndefined();
   });
 
   it("blocks upward signingSubjectType from initiating outbound payment requests (#626)", () => {

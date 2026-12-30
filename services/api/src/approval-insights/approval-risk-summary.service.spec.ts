@@ -1335,10 +1335,10 @@ describe("ApprovalRiskSummaryService", () => {
     expect(summary.metrics.find((m) => m.key === "contract_total")?.valueCents).toBe("1200000");
     // Settled: 400,000 from confirmed SignedContractSettlement
     expect(summary.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("400000");
-    // Paid: 30,000(proxy) + 100,000(hist paid) + 10,000(hist proxy) + 25,000(hist net adv) + 25,000(temp conv) = 190,000
-    expect(summary.metrics.find((m) => m.key === "cumulative_paid")?.valueCents).toBe("190000");
-    // Remaining after 50,000 request = 400,000 - (190,000 + 50,000) = 160,000
-    expect(summary.metrics.find((m) => m.key === "remaining_after")?.valueCents).toBe("160000");
+    // P0-5 Paid: 30,000(proxy) + 100,000(hist paid) + 10,000(hist proxy) + 40,000(full hist adv) + 25,000(temp conv) = 205,000
+    expect(summary.metrics.find((m) => m.key === "cumulative_paid")?.valueCents).toBe("205000");
+    // Remaining after 50,000 request = 400,000 - (205,000 + 50,000) = 145,000
+    expect(summary.metrics.find((m) => m.key === "remaining_after")?.valueCents).toBe("145000");
 
     // Exact decimal multiplication for general procurement line: 3 * 19.99 = 59.97 => 5997 cents
     const gpSummary = await service.getRiskSummary("u-chair", "general_procurement", "gp-dec");
@@ -1961,5 +1961,105 @@ describe("ApprovalRiskSummaryService", () => {
       businessType: "contract",
       businessId: "c-ret-draft"
     });
+  });
+
+  it("P0-6: nets same-number SignedContractSettlement red-offset (+100k / -100k = 0) while keeping legacy Settlement mirror dedup", async () => {
+    const prisma = {
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pr-red-1",
+          projectId: "proj-1",
+          contractId: "c-red-1",
+          contractVersionId: "cv-red-1",
+          settlementId: null,
+          signedSettlementId: "scs-neg",
+          affiliateContractFactId: null,
+          code: "FK-RED-001",
+          status: "approval_pending",
+          sourceType: "signed_settlement",
+          requestedAmountCents: 10_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          paymentMatter: "红冲测试付款"
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-red-1",
+          code: "HT-RED-01",
+          name: "红冲风险摘要合同",
+          counterparty: "测试乙方",
+          contractTypeKey: "labor_subcontract",
+          source: "system"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-red-1",
+          contractId: "c-red-1",
+          versionNo: 1,
+          amountCents: 50_000_000n,
+          amountYuan: null,
+          amountLimitType: "capped",
+          numericProtocolVersion: 1,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "甲公司"
+        })
+      },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-leg-1",
+            code: "JS-MIRROR-01",
+            amountCents: 500_000n,
+            payableAmountCents: 500_000n,
+            sourceType: "system",
+            sourceTakeoverId: null
+          }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scs-mirror", number: "JS-MIRROR-01", confirmationNo: 1n, amountYuan: "5000.0000" },
+          { id: "scs-pos", number: "YSJS-SAME-1", confirmationNo: 2n, amountYuan: "100000.0000" },
+          { id: "scs-neg", number: "YSJS-SAME-1", confirmationNo: 3n, amountYuan: "-100000.0000" }
+        ])
+      },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["chairman"],
+        projectRoleKeys: []
+      })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    // 500,000 (legacy JS-MIRROR-01; mirror scs-mirror skipped) + 10,000,000 - 10,000,000 (same-number red-offset) = 500,000
+    const summaryWithMirror = await service.getRiskSummary("u-chair", "payment_request", "pr-red-1");
+    expect(summaryWithMirror.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("500000");
+
+    // Pure same-number red-offset without legacy settlement nets strictly to 0
+    prisma.settlement.findMany.mockResolvedValue([]);
+    prisma.signedContractSettlement.findMany.mockResolvedValue([
+      { id: "scs-pos", number: "YSJS-SAME-1", confirmationNo: 2n, amountYuan: "100000.0000" },
+      { id: "scs-neg", number: "YSJS-SAME-1", confirmationNo: 3n, amountYuan: "-100000.0000" }
+    ]);
+    const summaryNetZero = await service.getRiskSummary("u-chair", "payment_request", "pr-red-1");
+    expect(summaryNetZero.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("0");
   });
 });

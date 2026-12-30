@@ -347,14 +347,13 @@ export class PaymentExecutionOperatingSourceAdapter
             counterpartyKey: true;
             cashPaidCents: true;
             offsetAmountCents: true;
-            status: true;
           };
         }): Promise<{
           id: string;
           counterpartyKey: string;
           cashPaidCents: bigint;
           offsetAmountCents: bigint;
-          status: string;
+          status?: string;
         } | null>;
       };
     }).paymentExecutionOutboundLoanOffset;
@@ -366,8 +365,7 @@ export class PaymentExecutionOperatingSourceAdapter
               id: true,
               counterpartyKey: true,
               cashPaidCents: true,
-              offsetAmountCents: true,
-              status: true
+              offsetAmountCents: true
             }
           })
         : null;
@@ -434,7 +432,11 @@ export class PaymentExecutionOperatingSourceAdapter
         approvedPayerType: approvedPayer.type,
         approvedPayerId: approvedPayer.id,
         ...(registeredFunding ? { registeredFunding: { accountId: registeredFunding.accountId, balanceRegistrationId: registeredFunding.balanceRegistrationId, openingTreatment: registeredFunding.openingTreatment, actualPayerSnapshot: registeredFunding.actualPayerSnapshot } } : {}),
-        ...(outboundLoanOffset ? { outboundLoanOffset: { id: outboundLoanOffset.id, counterpartyKey: outboundLoanOffset.counterpartyKey, cashPaidCents: outboundLoanOffset.cashPaidCents.toString(), offsetAmountCents: outboundLoanOffset.offsetAmountCents.toString(), status: outboundLoanOffset.status } } : {}),
+        // P0-7：OperatingFact 记录原始实付确认时刻的不可变事实。后续 PaymentExecutionCorrection
+        // 冲销对外出借抵扣时会将 PaymentExecutionOutboundLoanOffset.status 原地改为 "reversed"，
+        // 但 cashPaidCents / offsetAmountCents 不可变；此处固定写入原始确认态 "confirmed"，
+        // 既与存量事实快照完全兼容，又杜绝 Layer 5 重放因可变 status 漂移。
+        ...(outboundLoanOffset ? { outboundLoanOffset: { id: outboundLoanOffset.id, counterpartyKey: outboundLoanOffset.counterpartyKey, cashPaidCents: outboundLoanOffset.cashPaidCents.toString(), offsetAmountCents: outboundLoanOffset.offsetAmountCents.toString(), status: "confirmed" } } : {}),
         actualPayerType: actualPayer.type,
         actualPayerId: actualPayer.id,
         payeeVersionId: resolvedPayeeVersionId,

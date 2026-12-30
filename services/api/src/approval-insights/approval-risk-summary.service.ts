@@ -8,6 +8,8 @@ import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
   historicalAdvancePaymentBasis,
+  legacySettlementStoredPayableCents,
+  loadLegacySettlementAdvanceDeductions,
   toHistoricalContractPaymentBalance,
   type ContractTakeoverBalanceRow
 } from "../payment/contract-takeover-balance";
@@ -473,24 +475,38 @@ export class ApprovalRiskSummaryService {
         (row.sourceTakeoverId ?? null) === null &&
         !row.code?.trim().startsWith("HT-OPEN-")
     );
-    const seenSettlementCodes = new Set<string>();
+    // 仅收录旧 Settlement 编号用于跨表去重；严禁写入 SignedContractSettlement 内部手填编号，
+    // 防止同号负向红冲结算被静默吞没（P0-6）。
+    const legacySettlementCodes = new Set<string>();
     for (const row of nonTakeoverSettlements) {
       const code = row.code?.trim();
-      if (code) seenSettlementCodes.add(code);
+      if (code) legacySettlementCodes.add(code);
     }
     const legacySettledCents = nonTakeoverSettlements.reduce(
       (sum, row) => sum + row.amountCents,
       0n
     );
-    const legacyPayableCents = nonTakeoverSettlements.reduce(
-      (sum, row) => sum + (row.payableAmountCents ?? row.amountCents),
+    const legacyStoredPayableCents = nonTakeoverSettlements.reduce(
+      (sum, row) => sum + legacySettlementStoredPayableCents(row),
       0n
     );
+    const legacyAdvanceDeductions = await loadLegacySettlementAdvanceDeductions(
+      this.prisma,
+      nonTakeoverSettlements,
+      historicalBalance ? (takeover as ContractTakeoverBalanceRow | null) : null
+    );
+    const legacyPayableCents =
+      legacyStoredPayableCents + legacyAdvanceDeductions.totalDeductedCents;
     const legacyRetentionWithheldCents =
       legacySettledCents > legacyPayableCents ? legacySettledCents - legacyPayableCents : 0n;
 
+    const seenSignedSettlementIds = new Set<string>();
     let signedSettledYuan = new Prisma.Decimal(0);
     for (const row of signedSettlements) {
+      if (row.id) {
+        if (seenSignedSettlementIds.has(row.id)) continue;
+        seenSignedSettlementIds.add(row.id);
+      }
       const code =
         row.number?.trim() ||
         (row.confirmationNo != null
@@ -498,8 +514,7 @@ export class ApprovalRiskSummaryService {
           : row.id
             ? `YSJS-${row.id.slice(0, 6)}`
             : null);
-      if (code && seenSettlementCodes.has(code)) continue;
-      if (code) seenSettlementCodes.add(code);
+      if (code && legacySettlementCodes.has(code)) continue;
       signedSettledYuan = signedSettledYuan.plus(
         new Prisma.Decimal(row.amountYuan == null ? 0 : row.amountYuan.toString())
       );
@@ -524,7 +539,7 @@ export class ApprovalRiskSummaryService {
       historicalBalance ? (takeover as ContractTakeoverBalanceRow | null) : null
     );
     const historicalPaidDirectCents =
-      (historicalBalance?.paidCents ?? 0n) + historicalAdvance.advanceOutsidePaidTotalCents;
+      (historicalBalance?.paidCents ?? 0n) + historicalAdvance.paidAdvanceOutsideHistoricalPaidCents;
     const historicalProxyPaidCents = historicalBalance?.proxyPaidCents ?? 0n;
     const historicalPaidTotalCents = historicalPaidDirectCents + historicalProxyPaidCents;
 

@@ -5,6 +5,8 @@ import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
   historicalAdvancePaymentBasis,
+  legacySettlementStoredPayableCents,
+  loadLegacySettlementAdvanceDeductions,
   toHistoricalContractPaymentBalance,
   type ContractTakeoverBalanceRow
 } from "./contract-takeover-balance";
@@ -222,7 +224,13 @@ export async function loadSignedSettlementPaymentBasis(
         contractId,
         status: { in: [...CONTRACT_DUE_PAYMENT_SETTLEMENT_STATUSES] }
       },
-      select: { amountCents: true, sourceType: true, sourceTakeoverId: true }
+      select: {
+        id: true,
+        amountCents: true,
+        payableAmountCents: true,
+        sourceType: true,
+        sourceTakeoverId: true
+      }
     }),
     tx.contractTakeover.findFirst({
       where: {
@@ -258,11 +266,30 @@ export async function loadSignedSettlementPaymentBasis(
   const historicalBalance = toHistoricalContractPaymentBalance(
     takeover as ContractTakeoverBalanceRow | null
   );
-  const legacyConfirmedCents = sumMoneyCents(
-    legacyRows
-      .filter((row) => row.sourceType !== "historical_takeover" && row.sourceTakeoverId === null)
-      .map((row) => row.amountCents)
+  const nonTakeoverLegacyRows = legacyRows.filter(
+    (row) => row.sourceType !== "historical_takeover" && row.sourceTakeoverId === null
   );
+  const legacyConfirmedCents = sumMoneyCents(
+    nonTakeoverLegacyRows.map((row) => row.amountCents)
+  );
+  const legacyStoredPayableCents = sumMoneyCents(
+    nonTakeoverLegacyRows.map((row) => legacySettlementStoredPayableCents(row))
+  );
+  const legacyAdvanceDeductions = await loadLegacySettlementAdvanceDeductions(
+    tx,
+    nonTakeoverLegacyRows,
+    historicalBalance ? takeover : null
+  );
+  // 恒等式：
+  //   legacyStoredPayableCents = legacyConfirmedCents - legacyRetentionWithheldCents - D_leg
+  //   => legacyPayableBeforeAdvanceCents = legacyStoredPayableCents + D_leg
+  //                                      = legacyConfirmedCents - legacyRetentionWithheldCents
+  // 这样：
+  //   1) 旧结算质保金扣留（legacyConfirmedCents - legacyPayableBeforeAdvanceCents）被严格扣留，不可提前超付；
+  //   2) 已付侧统一计入全额历史预付 paidAdvanceOutsideHistoricalPaidCents（NONE 级 = 0，非 NONE 级 = grossAdvance），
+  //      无论极简接管 'A'、分级接管 'B'/'C' 还是无等级接管 'NONE'，已抵扣历史预付既不蒸发也不双扣！
+  const legacyPayableBeforeAdvanceCents =
+    legacyStoredPayableCents + legacyAdvanceDeductions.totalDeductedCents;
   const historicalConfirmedCents = historicalBalance?.settledCents ?? 0n;
   const historicalPaidCents = historicalBalance?.paidCents ?? 0n;
   const historicalProxyPaidCents = historicalBalance?.proxyPaidCents ?? 0n;
@@ -300,11 +327,11 @@ export async function loadSignedSettlementPaymentBasis(
     .plus(new decimal(legacyConfirmedCents.toString()).div(100))
     .plus(new decimal(historicalConfirmedCents.toString()).div(100));
   const payableContractYuan = signedPayableYuan
-    .plus(new decimal(legacyConfirmedCents.toString()).div(100))
+    .plus(new decimal(legacyPayableBeforeAdvanceCents.toString()).div(100))
     .plus(new decimal(historicalConfirmedCents.toString()).div(100));
   const confirmedCents = settlementAmountYuanToCents(confirmedContractYuan);
   const payableBeforeHistoricalCents = settlementAmountYuanToCents(payableContractYuan);
-  const signedRetentionWithheldCents = confirmedCents - payableBeforeHistoricalCents;
+  const settlementRetentionWithheldCents = confirmedCents - payableBeforeHistoricalCents;
   const outstandingCents = requests.reduce(
     (total, request) => total + paymentRequestOutstandingCents(request),
     0n
@@ -317,7 +344,7 @@ export async function loadSignedSettlementPaymentBasis(
     requests.reduce((total, request) => total + request.paidAmountCents, 0n) +
     convertedTempAdvanceCents +
     historicalPaidCents +
-    historicalAdvance.advanceOutsidePaidTotalCents;
+    historicalAdvance.paidAdvanceOutsideHistoricalPaidCents;
   const systemAdvancePaidCents =
     requests.reduce(
       (total, request) =>
@@ -326,9 +353,9 @@ export async function loadSignedSettlementPaymentBasis(
     ) + convertedTempAdvanceCents;
   const capacity = calculateSignedSettlementPaymentCapacity({
     confirmedCents,
-    retentionWithheldCents: signedRetentionWithheldCents,
+    retentionWithheldCents: settlementRetentionWithheldCents,
     paidCents: recordedPaidCents,
-    advancePaidCents: systemAdvancePaidCents + historicalAdvance.netAdvanceCents,
+    advancePaidCents: systemAdvancePaidCents + historicalAdvance.grossAdvanceCents,
     outstandingCents,
     proxyPaidCents,
     historicalOutstandingCents

@@ -1478,6 +1478,12 @@ export class OperatingProjectionService {
         maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
         mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId, projectBorneExpenseClaimIds)
       });
+      const correctionsByExecutionId = new Map<string, ProjectionCorrectionFact[]>();
+      for (const correction of refundSnapshot.corrections) {
+        const list = correctionsByExecutionId.get(correction.paymentExecutionId) ?? [];
+        list.push(correction);
+        correctionsByExecutionId.set(correction.paymentExecutionId, list);
+      }
       const expenseClaimRefundSnapshot = await buildExpenseClaimRefundSnapshot(tx, {
         projectIds, readAt, cutoffAt, filters: scope.filters,
         memberships: participatingCompanies,
@@ -1542,13 +1548,19 @@ export class OperatingProjectionService {
               }
             }
           }
-          const mapped = facts.map((fact) => versionedProjectionFactFromStored(
-            input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
-            projectById,
-            input.numericProtocolVersion ?? 1,
-            costAttributionByFactId,
-            projectBorneExpenseClaimIds
-          ));
+          const mapped = facts.map((fact) =>
+            projectFactWithEffectiveOutboundLoanOffset(
+              versionedProjectionFactFromStored(
+                input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
+                projectById,
+                input.numericProtocolVersion ?? 1,
+                costAttributionByFactId,
+                projectBorneExpenseClaimIds
+              ),
+              correctionsByExecutionId,
+              refundSnapshot
+            )
+          );
           accumulator.startFacts(mapped);
         },
         addImpacts: (impacts) => accumulator.addImpacts(
@@ -1565,26 +1577,36 @@ export class OperatingProjectionService {
             const original = impact.sourceType === "payment_execution" ? refundSnapshot.originals.get(impact.sourceBusinessId) : undefined;
             const cashKind = ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(projected.impactKind);
             if (original && cashKind) {
-              const offsetCents = paymentExecutionOutboundLoanOffsetCents(original);
-              const expectedCashCents = original.amountCents - offsetCents;
+              const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(original);
+              const expectedCashCents = original.amountCents - originalOffsetCents;
               if (projected.numericProtocolVersion === 2 || projected.amountCents !== expectedCashCents || projected.direction !== "decrease") {
                 throw new ConflictException("原付款资金影响无法核对，请核对原付款记录");
               }
               const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
               if (!corrected) return [];
-              const correctedCashCents = corrected.amountCents - offsetCents;
+              // P0-7：若更正链中发生过金额更正，PaymentCorrectionService.confirm 已冲销原对外出借抵扣并转为全现金，
+              // 更正后生效抵扣额为 0n；若仅更正付款日期（未改金额），仍保留原抵扣额。
+              const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+                originalOffsetCents,
+                correctionsByExecutionId.get(impact.sourceBusinessId)
+              );
+              const correctedCashCents = corrected.amountCents - effectiveOffsetCents;
               if (correctedCashCents < 0n) {
                 throw new ConflictException("更正后付款金额低于对外出借抵扣额，请核对原付款记录");
               }
               return correctedCashCents > 0n ? [{ ...projected, amountCents: correctedCashCents, factId: impact.factId }] : [];
             }
             if (original && projected.numericProtocolVersion !== 2 && projected.impactKind === "inter_subject_balance_increase" && projected.direction === "increase") {
-              const offsetCents = paymentExecutionOutboundLoanOffsetCents(original);
-              const expectedCashCents = original.amountCents - offsetCents;
+              const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(original);
+              const expectedCashCents = original.amountCents - originalOffsetCents;
               if (projected.amountCents === expectedCashCents) {
                 const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
                 if (!corrected) return [];
-                const correctedCashCents = corrected.amountCents - offsetCents;
+                const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+                  originalOffsetCents,
+                  correctionsByExecutionId.get(impact.sourceBusinessId)
+                );
+                const correctedCashCents = corrected.amountCents - effectiveOffsetCents;
                 if (correctedCashCents < 0n) {
                   throw new ConflictException("更正后付款金额低于对外出借抵扣额，请核对原付款记录");
                 }
@@ -1627,8 +1649,8 @@ export class OperatingProjectionService {
       for (const [executionId, original] of refundSnapshot.originals) {
         const corrected = refundSnapshot.corrected.get(executionId);
         if (!corrected || Date.parse(original.occurredAt) <= projectionPaymentDateCutoff(cutoffAt).getTime()) continue;
-        const offsetCents = paymentExecutionOutboundLoanOffsetCents(original);
-        const expectedCashCents = original.amountCents - offsetCents;
+        const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(original);
+        const expectedCashCents = original.amountCents - originalOffsetCents;
         const cashImpacts = original.impacts.filter((impact) => ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(impact.impactKind));
         if (
           cashImpacts.length > 1 ||
@@ -1637,7 +1659,11 @@ export class OperatingProjectionService {
         ) {
           throw new ConflictException("原付款资金影响无法核对，请核对原付款记录");
         }
-        const correctedCashCents = corrected.amountCents - offsetCents;
+        const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+          originalOffsetCents,
+          correctionsByExecutionId.get(executionId)
+        );
+        const correctedCashCents = corrected.amountCents - effectiveOffsetCents;
         if (correctedCashCents < 0n) {
           throw new ConflictException("更正后付款金额低于对外出借抵扣额，请核对原付款记录");
         }
@@ -1667,7 +1693,11 @@ export class OperatingProjectionService {
               }))
         ];
         if (!movedImpacts.length) continue;
-        const moved = { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] };
+        const moved = projectFactWithEffectiveOutboundLoanOffset(
+          { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] },
+          correctionsByExecutionId,
+          refundSnapshot
+        );
         accumulator.startFacts([moved]);
         accumulator.addImpacts(movedImpacts);
         accumulator.finishFacts();
@@ -1921,16 +1951,30 @@ export class OperatingProjectionService {
             : sum + (refundSnapshot.corrected.get(id)?.amountCents ?? 0n),
         0n
       );
+      const correctionCashLegsById = new Map<string, { originalCashCents: bigint; correctedCashCents: bigint }>();
+      for (const [executionId, executionCorrections] of correctionsByExecutionId) {
+        const original = refundSnapshot.originals.get(executionId);
+        if (!original) continue;
+        const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(original);
+        for (const [correctionId, legs] of resolveCorrectionChainCashAmounts(originalOffsetCents, executionCorrections)) {
+          correctionCashLegsById.set(correctionId, legs);
+        }
+      }
       const correctionOnlyAdjustment = scope.filters?.sourceType === "payment_execution_correction" &&
         !scope.filters.companyEntityId && !scope.filters.constructionEnterpriseId
         ? refundSnapshot.corrections.reduce((sum, correction) => {
-            const original = refundSnapshot.originals.get(correction.paymentExecutionId);
-            const offsetCents = original ? paymentExecutionOutboundLoanOffsetCents(original) : 0n;
+            const cashLegs = correctionCashLegsById.get(correction.id);
+            const originalCashLeg = cashLegs
+              ? (cashLegs.originalCashCents > 0n ? cashLegs.originalCashCents : 0n)
+              : correction.originalAmountCents;
+            const correctedCashLeg = cashLegs
+              ? (cashLegs.correctedCashCents > 0n ? cashLegs.correctedCashCents : 0n)
+              : correction.correctedAmountCents;
             const correctedCash = chinaDateOnly(correction.correctedPaidAt) <= chinaDateOnly(cutoffAt)
-              ? (correction.correctedAmountCents > offsetCents ? correction.correctedAmountCents - offsetCents : 0n)
+              ? correctedCashLeg
               : 0n;
             const originalCash = chinaDateOnly(correction.originalPaidAt) <= chinaDateOnly(cutoffAt)
-              ? (correction.originalAmountCents > offsetCents ? correction.originalAmountCents - offsetCents : 0n)
+              ? originalCashLeg
               : 0n;
             return sum + correctedCash - originalCash;
           }, 0n)
@@ -2016,9 +2060,12 @@ export class OperatingProjectionService {
           ? [
               ...[...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => {
                 const effectiveCents = refundSnapshot.effective.get(id)?.amountCents ?? fact.amountCents;
-                const offsetCents = paymentExecutionOutboundLoanOffsetCents(fact);
-                const maxRefundableCents = effectiveCents > offsetCents ? effectiveCents - offsetCents : 0n;
-                return [id, { projectId: fact.projectId, amountCents: offsetCents > 0n ? maxRefundableCents : effectiveCents }];
+                const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+                  paymentExecutionOutboundLoanOffsetCents(fact),
+                  correctionsByExecutionId.get(id)
+                );
+                const maxRefundableCents = effectiveCents > effectiveOffsetCents ? effectiveCents - effectiveOffsetCents : 0n;
+                return [id, { projectId: fact.projectId, amountCents: effectiveOffsetCents > 0n ? maxRefundableCents : effectiveCents }];
               }),
               ...[...expenseClaimRefundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: fact.amountCents }])
             ]
@@ -2143,11 +2190,12 @@ export class OperatingProjectionService {
           [row.id, row.businessPartyId, row.businessPartyVersionId].includes(cash.subjectId ?? "")) : undefined;
         const subjectLabel = cashKind === "public_cash" ? "公共现金" : company?.companyNameSnapshot ?? enterprise?.affiliateNameSnapshot;
         if (!subjectLabel) throw new ConflictException("付款更正的实际付款主体待核对");
-        const cashAdjustedCorrection = offsetCents > 0n
+        const cashLegs = correctionCashLegsById.get(correction.id);
+        const cashAdjustedCorrection = cashLegs
           ? {
               ...correction,
-              originalAmountCents: correction.originalAmountCents - offsetCents,
-              correctedAmountCents: correction.correctedAmountCents - offsetCents
+              originalAmountCents: cashLegs.originalCashCents,
+              correctedAmountCents: cashLegs.correctedCashCents
             }
           : correction;
         if (cashAdjustedCorrection.originalAmountCents < 0n || cashAdjustedCorrection.correctedAmountCents < 0n) {
@@ -3892,6 +3940,96 @@ function paymentExecutionOutboundLoanOffsetCents(original: ProjectionFactInput):
     throw new ConflictException("原付款对外出借抵扣金额超出付款总额，请核对原付款记录");
   }
   return offsetCents;
+}
+
+/**
+ * 计算叠加实付更正后的生效对外出借抵扣额（P0-7）：
+ * - PaymentCorrectionService.confirm 仅在 `amountDeltaCents !== 0n`（即存在金额更正）时联动冲销
+ *   PaymentExecutionOutboundLoanOffset 并转为纯现金核算（实际资金账户按 correctedAmountCents - originalCashPaidCents 调整）；
+ * - 仅更正付款日期（全链 `correctedAmountCents === originalAmountCents`）不冲销出借抵扣，仍保留原抵扣额。
+ */
+function effectivePaymentExecutionOutboundLoanOffsetCents(
+  originalOffsetCents: bigint,
+  executionCorrections?: readonly ProjectionCorrectionFact[]
+): bigint {
+  if (originalOffsetCents <= 0n) return 0n;
+  const hasAmountCorrection = (executionCorrections ?? []).some(
+    (correction) => correction.correctedAmountCents !== correction.originalAmountCents
+  );
+  return hasAmountCorrection ? 0n : originalOffsetCents;
+}
+
+/**
+ * 仅在传给 accumulator/reducer 的内存事实副本中同步出借抵扣生效状态（P0-7 × 1A 跨 PR 防双算）：
+ * - 若混合出借抵扣实付经金额更正冲销抵扣（effectiveOffsetCents === 0n）或经日期更正移出截止日，
+ *   将内存副本 `sourceSnapshot.outboundLoanOffset.status` 标为 `"reversed"`（绝不改写
+ *   `refundSnapshot.originals` 或数据库原始快照），防止下游 reducer 将原 `offsetAmountCents`
+ *   与更正后的全额现金流出叠加双算；
+ * - 未改金额的纯日期更正（且仍在截止日内）保持原 `"confirmed"` 状态不变。
+ */
+function projectFactWithEffectiveOutboundLoanOffset<
+  T extends ProjectionFactInput | ProjectionV2FactInput
+>(
+  fact: T,
+  correctionsByExecutionId: ReadonlyMap<string, readonly ProjectionCorrectionFact[]>,
+  refundSnapshot: {
+    originals: ReadonlyMap<string, ProjectionFactInput>;
+    corrected: ReadonlyMap<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>;
+  }
+): T {
+  if (fact.sourceType !== "payment_execution" || fact.numericProtocolVersion === 2) return fact;
+  const originalOffsetCents = paymentExecutionOutboundLoanOffsetCents(fact);
+  if (originalOffsetCents <= 0n) return fact;
+  const movedOutOfCutoff =
+    refundSnapshot.originals.has(fact.sourceBusinessId) &&
+    !refundSnapshot.corrected.has(fact.sourceBusinessId);
+  const effectiveOffsetCents = effectivePaymentExecutionOutboundLoanOffsetCents(
+    originalOffsetCents,
+    correctionsByExecutionId.get(fact.sourceBusinessId)
+  );
+  if (!movedOutOfCutoff && effectiveOffsetCents > 0n) return fact;
+  const source = jsonRecord(fact.sourceSnapshot);
+  const offset = jsonRecord(source.outboundLoanOffset);
+  return {
+    ...fact,
+    sourceSnapshot: {
+      ...source,
+      outboundLoanOffset: {
+        ...offset,
+        status: "reversed"
+      }
+    }
+  };
+}
+
+/**
+ * 按更正确认时序拆算单笔实付更正链中每一步对应的冲回/重记现金腿（P0-7）：
+ * - 首次金额更正之前：抵扣仍生效，冲回原付款现金腿为 `originalAmountCents - originalOffsetCents`；
+ * - 该次金额更正及之后所有更正：抵扣已冲销转为纯现金，更正后现金腿为全额 `correctedAmountCents`；
+ * - 保证明细页逐行净变额与汇总层实付现金流出严格伸缩守恒。
+ */
+function resolveCorrectionChainCashAmounts(
+  originalOffsetCents: bigint,
+  executionCorrections: readonly ProjectionCorrectionFact[]
+): Map<string, { originalCashCents: bigint; correctedCashCents: bigint }> {
+  const ordered = [...executionCorrections].sort((left, right) => {
+    const timeDiff = left.confirmedAt.getTime() - right.confirmedAt.getTime();
+    return timeDiff !== 0 ? timeDiff : left.id.localeCompare(right.id);
+  });
+  let offsetActive = originalOffsetCents > 0n;
+  const result = new Map<string, { originalCashCents: bigint; correctedCashCents: bigint }>();
+  for (const correction of ordered) {
+    const offsetBefore = offsetActive ? originalOffsetCents : 0n;
+    if (correction.correctedAmountCents !== correction.originalAmountCents) {
+      offsetActive = false;
+    }
+    const offsetAfter = offsetActive ? originalOffsetCents : 0n;
+    result.set(correction.id, {
+      originalCashCents: correction.originalAmountCents - offsetBefore,
+      correctedCashCents: correction.correctedAmountCents - offsetAfter
+    });
+  }
+  return result;
 }
 
 type ProjectionCsvCell = string | { exactYuan: string };

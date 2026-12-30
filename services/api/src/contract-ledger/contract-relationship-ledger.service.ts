@@ -729,11 +729,13 @@ export class ContractRelationshipLedgerService {
           if (!version) continue;
           const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
           const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
+          // 历史预付被旧 Settlement 抵扣时不会生成新的实付流水，也不会并入 historicalPaidCents；
+          // 因此台账汇总必须按 paidAdvanceOutsideHistoricalPaidCents 计入全额历史预付（NONE 级仍为 0n）。
           const advanceOutsidePaidCents = historicalAdvancePaymentBasis({
             takeoverLevel: takeover.takeoverLevel,
             historicalAdvancePaidCents: BigInt(takeover.historicalAdvancePaidCents ?? 0n),
             historicalAdvanceDeductedCents: BigInt(takeover.historicalAdvanceDeductedCents ?? 0n)
-          }).advanceOutsidePaidTotalCents;
+          }).paidAdvanceOutsideHistoricalPaidCents;
           const totalPaidCents = paidCents + advanceOutsidePaidCents + proxyPaidCents;
           if (totalPaidCents <= 0n || !takeover.activatedAt) continue;
           const rowId = isSimpleTakeoverDraft(version.draftData)

@@ -126,6 +126,8 @@ import {
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
   historicalAdvancePaymentBasis,
+  legacySettlementStoredPayableCents,
+  loadLegacySettlementAdvanceDeductions,
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "../payment/contract-takeover-balance";
@@ -2771,6 +2773,27 @@ export class ContractReadService {
             })
           ).get(contract.id)
         : undefined;
+    const effectiveLegacySystemSettlements = settlements.filter(
+      (settlement) =>
+        settlement.sourceType !== "historical_takeover" &&
+        !settlement.sourceTakeoverId &&
+        this.isEffectiveSettlementStatus(settlement.status)
+    );
+    const legacyAdvanceDeductions =
+      !precisionDraft && !directEnded
+        ? await loadLegacySettlementAdvanceDeductions(
+            this.prisma,
+            effectiveLegacySystemSettlements,
+            historicalBalance
+              ? {
+                  takeoverId: historicalBalance.takeoverId,
+                  takeoverLevel: historicalBalance.takeoverLevel,
+                  historicalAdvancePaidCents: historicalBalance.advancePaidCents,
+                  historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents
+                }
+              : null
+          )
+        : { totalDeductedCents: 0n, bySettlementId: new Map<string, bigint>() };
     const financialReadModel = precisionDraft || directEnded ? {
       summary: [], settlementRows: [], paymentRows: [],
       calculationNote: directEnded
@@ -2783,7 +2806,9 @@ export class ContractReadService {
         signedSettlements: confirmedSignedSettlements,
         paymentExecutionRefunds,
         paymentExecutionCorrections,
-        invoicedTotalCents: contractInvoiceSummary?.totalInvoicedCents
+        invoicedTotalCents: contractInvoiceSummary?.totalInvoicedCents,
+        legacyAdvanceDeductedBySettlementId: legacyAdvanceDeductions.bySettlementId,
+        legacyAdvanceDeductedTotalCents: legacyAdvanceDeductions.totalDeductedCents
       });
     if (!precisionDraft && !directEnded && actorUserId && (!hasSensitiveLedgerReadRole("settlement", roleKeys) || !hasSensitiveLedgerReadRole("payment_request", roleKeys))) {
       financialReadModel.summary = [];
@@ -3189,6 +3214,8 @@ export class ContractReadService {
         amountDeltaCents: bigint;
       }>;
       invoicedTotalCents?: bigint;
+      legacyAdvanceDeductedBySettlementId?: ReadonlyMap<string, bigint>;
+      legacyAdvanceDeductedTotalCents?: bigint;
     }
   ): ContractSettlementPaymentReadModel {
     const historicalSettledCents = this.toBigIntCents(historicalBalance?.settledCents ?? 0n);
@@ -3280,7 +3307,9 @@ export class ContractReadService {
         !settlement.sourceTakeoverId
     );
     const settlementRows: ContractSettlementPaymentReadModel["settlementRows"] = [];
-    const seenSettlementCodes = new Set<string>();
+    // 仅用于跨表去重（旧 Settlement 与 SignedContractSettlement 双轨镜像）；
+    // 严禁写入 SignedContractSettlement 内部手填编号，以免吞掉同号负向红冲结算（P0-6）。
+    const legacySettlementCodes = new Set<string>();
     const historicalTakeoverPath =
       detailContext?.projectId && historicalBalance?.takeoverId
         ? `/历史合同接管?projectId=${encodeURIComponent(detailContext.projectId)}&takeoverId=${encodeURIComponent(historicalBalance.takeoverId)}`
@@ -3311,6 +3340,7 @@ export class ContractReadService {
       });
     }
 
+    let appliedRowAdvanceDeductionsCents = 0n;
     for (const settlement of systemSettlements) {
       const archiveFile = archiveFileBySettlementId.get(settlement.id);
       const before = runningCumulativeSettlementCents;
@@ -3318,15 +3348,25 @@ export class ContractReadService {
       let rowPayableCents: bigint | null = null;
       if (this.isEffectiveSettlementStatus(settlement.status)) {
         const amount = dbMoneyToBigInt(settlement.amountCents, "结算金额");
-        const payable = dbMoneyToBigInt(settlement.payableAmountCents, "结算应付金额");
-        rowPayableCents = payable;
-        rowRetentionCents = amount > payable ? amount - payable : 0n;
+        const storedPayable = legacySettlementStoredPayableCents({
+          id: settlement.id,
+          amountCents: amount,
+          payableAmountCents: dbMoneyToBigInt(settlement.payableAmountCents, "结算应付金额")
+        });
+        const rowAdvanceDeducted =
+          detailContext?.legacyAdvanceDeductedBySettlementId?.get(settlement.id) ?? 0n;
+        appliedRowAdvanceDeductionsCents += rowAdvanceDeducted;
+        // 还原「仅扣质保金、未扣历史预付抵扣」的旧结算应付净额，与已付侧全额历史预付精确闭合（P0-5）。
+        const payableBeforeAdvance = storedPayable + rowAdvanceDeducted;
+        rowPayableCents = payableBeforeAdvance;
+        rowRetentionCents = amount > payableBeforeAdvance ? amount - payableBeforeAdvance : 0n;
         cumulativeEffectiveSettlementCents += amount;
-        cumulativeEffectivePayableCents += payable;
+        cumulativeEffectivePayableCents += payableBeforeAdvance;
         cumulativeSystemRetentionCents += rowRetentionCents;
         runningCumulativeSettlementCents += amount;
+        const normalizedLegacyCode = settlement.code?.trim();
+        if (normalizedLegacyCode) legacySettlementCodes.add(normalizedLegacyCode);
       }
-      seenSettlementCodes.add(settlement.code);
       settlementRows.push({
         id: settlement.code,
         settlementNo: settlement.code,
@@ -3349,13 +3389,26 @@ export class ContractReadService {
         detailPath: `/结算管理/${encodeURIComponent(settlement.code)}`
       });
     }
+    const residualLegacyAdvanceDeducted =
+      (detailContext?.legacyAdvanceDeductedTotalCents ?? 0n) - appliedRowAdvanceDeductionsCents;
+    if (residualLegacyAdvanceDeducted > 0n) {
+      cumulativeEffectivePayableCents += residualLegacyAdvanceDeducted;
+      cumulativeSystemRetentionCents =
+        cumulativeSystemRetentionCents > residualLegacyAdvanceDeducted
+          ? cumulativeSystemRetentionCents - residualLegacyAdvanceDeducted
+          : 0n;
+    }
 
+    const seenSignedSettlementIds = new Set<string>();
     for (const signed of detailContext?.signedSettlements ?? []) {
+      if (signed.id) {
+        if (seenSignedSettlementIds.has(signed.id)) continue;
+        seenSignedSettlementIds.add(signed.id);
+      }
       const code =
         signed.number?.trim() ||
         `YSJS-${signed.confirmationNo?.toString() ?? signed.id.slice(0, 6)}`;
-      if (seenSettlementCodes.has(code)) continue;
-      seenSettlementCodes.add(code);
+      if (legacySettlementCodes.has(code)) continue;
       const signedCents = this.decimalYuanToCents(signed.amountYuan);
       const signedPayableCents =
         signed.payableAmountYuan !== null && signed.payableAmountYuan !== undefined
@@ -3481,7 +3534,7 @@ export class ContractReadService {
       takeoverLevel: historicalBalance?.takeoverLevel,
       historicalAdvancePaidCents,
       historicalAdvanceDeductedCents
-    }).advanceOutsidePaidTotalCents;
+    }).paidAdvanceOutsideHistoricalPaidCents;
     const historicalDisplayedPaidCents =
       historicalPaidCents +
       historicalAdvanceOutsidePaidCents +
