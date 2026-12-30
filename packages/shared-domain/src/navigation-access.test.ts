@@ -410,7 +410,7 @@ describe("navigation entry access matrix", () => {
         `${role} 应可见业主结算与收款`
       ).toBe(true);
     }
-    for (const denied of ["super_admin", "employee", "engineering_tech"] as const) {
+    for (const denied of ["super_admin", "employee", "engineering_foreman"] as const) {
       expect(
         visible(denied).has("owner_settlement_payments"),
         `${denied} 不应可见业主结算与收款`
@@ -442,7 +442,6 @@ describe("navigation entry access matrix", () => {
       "super_admin",
       "budget_staff",
       "budget_director",
-      "engineering_tech",
       "engineering_foreman",
       "engineering_director",
       "material_staff"
@@ -495,7 +494,6 @@ describe("navigation entry access matrix", () => {
       "budget_director",
       "engineering_department_director",
       "engineering_department_member",
-      "engineering_tech",
       "engineering_foreman",
       "super_admin"
     ] as const) {
