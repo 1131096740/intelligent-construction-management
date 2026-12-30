@@ -2282,6 +2282,12 @@ export class MeService {
         projectRoleKeys: localPositionKeysByProject.get(projectId) ?? []
       };
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
+      const delegateAssignmentVerification = supportsIndirect
+        ? await loadFrozenDelegateAssignmentVerification(tx, instance.frozenNodes, {
+            resourceType: instance.businessType,
+            resourceId: instance.businessId
+          })
+        : undefined;
       const activeNodes: Array<{ index: number; node: ApprovalNode }> = isParallelApprovalRound(instance.frozenNodes)
         ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
             .map((index) => ({ index, node: (instance.frozenNodes as ApprovalNode[])[index] }))
@@ -2293,7 +2299,9 @@ export class MeService {
               roleKeys,
               userId,
               supportsIndirect,
-              actorRoleScopes
+              actorRoleScopes,
+              evaluatedAt,
+              delegateAssignmentVerification
             );
             return single ? [{ index: instance.currentNodeIndex, node: single }] : [];
           })();
@@ -2304,7 +2312,14 @@ export class MeService {
         const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
           ? await this.canActOnProcurementNode(node, userId, projectId)
           : supportsIndirect
-            ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
+            ? this.canActOnApprovalNode(
+                node,
+                roleKeys,
+                userId,
+                actorRoleScopes,
+                evaluatedAt,
+                delegateAssignmentVerification
+              )
             : this.hasDirectRoleTodo(node, roleKeys);
         const hasDirectTodo = hasRoleTodo &&
           this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
@@ -2338,7 +2353,9 @@ export class MeService {
               node,
               actorUserId: userId,
               actorRoleKeys: [],
-              activeDelegators
+              activeDelegators,
+              now: evaluatedAt,
+              delegateAssignmentVerification
             })
           );
           if (hasDelegatedTodo) {
@@ -5129,6 +5146,12 @@ export class MeService {
       const actorRoleScopes = this.actorRoleScopesForProject(scopes, detail?.projectId);
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
+      const delegateAssignmentVerification = supportsIndirect
+        ? await loadFrozenDelegateAssignmentVerification(this.prisma, instance.frozenNodes, {
+            resourceType: instance.businessType,
+            resourceId: instance.businessId
+          })
+        : undefined;
       const parallelMultiDutyTypes = [
         "external_contract_application",
         "temporary_contract_advance",
@@ -5148,7 +5171,14 @@ export class MeService {
                 Boolean(
                   entry.node &&
                   (supportsIndirect
-                    ? this.canActOnApprovalNode(entry.node, roleKeys, userId, actorRoleScopes)
+                    ? this.canActOnApprovalNode(
+                        entry.node,
+                        roleKeys,
+                        userId,
+                        actorRoleScopes,
+                        evaluatedAt,
+                        delegateAssignmentVerification
+                      )
                     : this.hasDirectRoleTodo(entry.node, roleKeys)) &&
                   this.canShowApplicantApprovalTodo(
                     instance,
@@ -5170,14 +5200,25 @@ export class MeService {
           ? (instance.frozenNodes[firstActiveStartedIndex] as ApprovalNode)
           : null;
       const scopedDelegateNode = detail ? await this.scopedSpotDelegateNode(instance, detail.projectId ?? undefined, userId) : null;
-      const scopedContractNode = detail ? await this.scopedContractDutyNode(instance, detail.projectId ?? undefined, userId, evaluatedAt, delegatorCache) : null;
+      const scopedContractNode = detail
+        ? await this.scopedContractDutyNode(
+            instance,
+            detail.projectId ?? undefined,
+            userId,
+            evaluatedAt,
+            delegatorCache,
+            delegateAssignmentVerification
+          )
+        : null;
       const directCurrentEntry = this.currentApprovalNodeWithIndex(
         instance.frozenNodes,
         instance.currentNodeIndex,
         roleKeys,
         userId,
         supportsIndirect,
-        actorRoleScopes
+        actorRoleScopes,
+        evaluatedAt,
+        delegateAssignmentVerification
       );
       const allowDelegationForInstance =
         mode !== "started" &&
@@ -5216,12 +5257,6 @@ export class MeService {
       if (!detail || !node) {
         continue;
       }
-      const delegateAssignmentVerification = supportsIndirect
-        ? await loadFrozenDelegateAssignmentVerification(this.prisma, node, {
-            resourceType: instance.businessType,
-            resourceId: instance.businessId
-          })
-        : undefined;
       const hasRoleTodo = currentContractDuty || (expenseApproval ? mode === "pending" : ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(node, userId, detail.projectId)
         : supportsIndirect ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes, evaluatedAt, delegateAssignmentVerification) : this.hasDirectRoleTodo(node, roleKeys));
@@ -5237,7 +5272,14 @@ export class MeService {
       const hasDelegatedTodo = Boolean(delegatedNode) || (
         !allowDelegationForInstance || hasDirectTodo
           ? false
-          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache));
+          : await this.hasDelegatedApprovalTodo(
+              userId,
+              detail.projectId ?? "",
+              node,
+              evaluatedAt,
+              delegatorCache,
+              delegateAssignmentVerification
+            ));
       if (mode === "pending" && !hasDirectTodo && !hasDelegatedTodo) {
         continue;
       }
@@ -5423,7 +5465,7 @@ export class MeService {
         const node = nodes[idx];
         if (!node || typeof node !== "object" || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
         if (frozenCandidateUserIds(node).includes(userId)) return true;
-        if (this.hasAssignmentTodo(node, userId)) return true;
+        if (this.hasAssignmentTodo(node, userId, evaluatedAt)) return true;
         const roleKeys = this.stringArray(node.roleKeys) as RoleKey[];
         if (roleKeys.some((role) => allUserRoleKeys.has(role))) return true;
       }
@@ -5549,7 +5591,8 @@ export class MeService {
       detail: ApprovalBusinessDetail,
       node: ApprovalNode,
       roleKeys: RoleKey[],
-      actorRoleScopes: ApprovalActorRoleScopes
+      actorRoleScopes: ApprovalActorRoleScopes,
+      delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
     ): boolean => {
       if (!node || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) return false;
       if (instance.businessType === "company_transfer" && instance.applicantUserId === userId) {
@@ -5591,14 +5634,31 @@ export class MeService {
             Boolean(detail.projectId && actorRoleScopes.projectRoleKeys.includes(role))
           );
         });
-        if (!matchesLiveRole && !this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)) {
+        if (
+          !matchesLiveRole &&
+          !this.canActOnApprovalNode(
+            node,
+            roleKeys,
+            userId,
+            actorRoleScopes,
+            evaluatedAt,
+            delegateAssignmentVerification
+          )
+        ) {
           return false;
         }
         return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
       }
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const roleMatch = supportsIndirect
-        ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
+        ? this.canActOnApprovalNode(
+            node,
+            roleKeys,
+            userId,
+            actorRoleScopes,
+            evaluatedAt,
+            delegateAssignmentVerification
+          )
         : this.hasDirectRoleTodo(node, roleKeys);
       if (!roleMatch) return false;
       return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
@@ -5656,18 +5716,41 @@ export class MeService {
           projectRoleKeys: []
         };
 
+      const delegateAssignmentVerification = this.supportsIndirectApproval(instance.businessType)
+        ? await loadFrozenDelegateAssignmentVerification(this.prisma, nodes, {
+            resourceType: instance.businessType,
+            resourceId: instance.businessId
+          })
+        : undefined;
+
       // 若当前节点已轮到本人，则不进入「即将到我」
       const currentNode = nodes[instance.currentNodeIndex];
       if (
         currentNode &&
-        matchesNodeForUpcoming(instance, detail, currentNode, roleKeys, actorRoleScopes)
+        matchesNodeForUpcoming(
+          instance,
+          detail,
+          currentNode,
+          roleKeys,
+          actorRoleScopes,
+          delegateAssignmentVerification
+        )
       ) {
         continue;
       }
 
       let myUpcomingNodeIndex: number | null = null;
       for (let idx = instance.currentNodeIndex + 1; idx < nodes.length; idx += 1) {
-        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, roleKeys, actorRoleScopes)) {
+        if (
+          matchesNodeForUpcoming(
+            instance,
+            detail,
+            nodes[idx]!,
+            roleKeys,
+            actorRoleScopes,
+            delegateAssignmentVerification
+          )
+        ) {
           myUpcomingNodeIndex = idx;
           break;
         }
@@ -7518,16 +7601,31 @@ export class MeService {
       const allowDelegationForInstance =
         supportsIndirect &&
         instance.applicantUserId !== userId;
+      const delegateAssignmentVerification = supportsIndirect
+        ? await loadFrozenDelegateAssignmentVerification(this.prisma, instance.frozenNodes, {
+            resourceType: instance.businessType,
+            resourceId: instance.businessId
+          })
+        : undefined;
 
       const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId ?? undefined, userId)
-        ?? await this.scopedContractDutyNode(instance, projectId ?? undefined, userId, evaluatedAt, delegatorCache);
+        ?? await this.scopedContractDutyNode(
+          instance,
+          projectId ?? undefined,
+          userId,
+          evaluatedAt,
+          delegatorCache,
+          delegateAssignmentVerification
+        );
       const directCurrentEntry = this.currentApprovalNodeWithIndex(
         instance.frozenNodes,
         instance.currentNodeIndex,
         roleKeys,
         userId,
         supportsIndirect,
-        actorRoleScopes
+        actorRoleScopes,
+        evaluatedAt,
+        delegateAssignmentVerification
       );
       const parallelDelegatedNode =
         allowDelegationForInstance && isParallelRound && !directCurrentEntry && !scopedDelegateNode
@@ -7536,7 +7634,8 @@ export class MeService {
               projectId ?? "",
               userId,
               evaluatedAt,
-              delegatorCache
+              delegatorCache,
+              delegateAssignmentVerification
             )
           : null;
       const currentNode = directCurrentEntry?.node ?? scopedDelegateNode ?? parallelDelegatedNode;
@@ -7546,7 +7645,14 @@ export class MeService {
       const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(currentNode, userId, projectId)
         : supportsIndirect
-          ? this.canActOnApprovalNode(currentNode, roleKeys, userId, actorRoleScopes)
+          ? this.canActOnApprovalNode(
+              currentNode,
+              roleKeys,
+              userId,
+              actorRoleScopes,
+              evaluatedAt,
+              delegateAssignmentVerification
+            )
           : this.hasDirectRoleTodo(currentNode, roleKeys);
       const hasDirectTodo =
         hasRoleTodo &&
@@ -7564,7 +7670,8 @@ export class MeService {
               projectId ?? "",
               currentNode,
               evaluatedAt,
-              delegatorCache
+              delegatorCache,
+              delegateAssignmentVerification
             )
           : false);
       if (!hasDirectTodo && !hasDelegatedTodo) {
@@ -7801,13 +7908,28 @@ export class MeService {
   }
 
   /** 并联/串联V2合同履约职责：被委托人可能不持有冻结岗位，按全局委托解析其当前可办节点。 */
-  private async scopedContractDutyNode(instance: {businessType: string; status: string; frozenNodes: unknown; currentNodeIndex: number},
-    projectId: string | undefined, userId: string, evaluatedAt = new Date(), delegatorCache?: DelegatorTodoCache): Promise<ApprovalNode | null> {
+  private async scopedContractDutyNode(
+    instance: { businessType: string; status: string; frozenNodes: unknown; currentNodeIndex: number },
+    projectId: string | undefined,
+    userId: string,
+    evaluatedAt = new Date(),
+    delegatorCache?: DelegatorTodoCache,
+    delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
+  ): Promise<ApprovalNode | null> {
     if (instance.businessType !== "contract_work_completion" || !projectId ||
         (!isParallelApprovalRound(instance.frozenNodes) && !isSerialApprovalRound(instance.frozenNodes))) return null;
     for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
       const node = (instance.frozenNodes as unknown[])[index] as ApprovalNode;
-      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache)) return node;
+      if (
+        await this.hasDelegatedApprovalTodo(
+          userId,
+          projectId,
+          node,
+          evaluatedAt,
+          delegatorCache,
+          delegateAssignmentVerification
+        )
+      ) return node;
     }
     return null;
   }
@@ -7842,14 +7964,23 @@ export class MeService {
     roleKeys: RoleKey[] = [],
     userId?: string,
     supportsIndirect = false,
-    actorRoleScopes?: ApprovalActorRoleScopes
+    actorRoleScopes?: ApprovalActorRoleScopes,
+    now?: Date,
+    delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
   ): { index: number; node: ApprovalNode } | null {
     if (hasVersionedApprovalNodes(frozenNodes) && !isParallelApprovalRound(frozenNodes)) return null;
     if (isParallelApprovalRound(frozenNodes)) {
       index = activeApprovalNodeIndexes(frozenNodes, index).find((candidate) => {
         const candidateNode = frozenNodes[candidate] as ApprovalNode;
         return supportsIndirect && userId
-          ? this.canActOnApprovalNode(candidateNode, roleKeys, userId, actorRoleScopes)
+          ? this.canActOnApprovalNode(
+              candidateNode,
+              roleKeys,
+              userId,
+              actorRoleScopes,
+              now,
+              delegateAssignmentVerification
+            )
           : this.hasDirectRoleTodo(candidateNode, roleKeys);
       }) ?? -1;
     }
@@ -7867,7 +7998,9 @@ export class MeService {
     roleKeys: RoleKey[] = [],
     userId?: string,
     supportsIndirect = false,
-    actorRoleScopes?: ApprovalActorRoleScopes
+    actorRoleScopes?: ApprovalActorRoleScopes,
+    now?: Date,
+    delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
   ): ApprovalNode | null {
     return (
       this.currentApprovalNodeWithIndex(
@@ -7876,7 +8009,9 @@ export class MeService {
         roleKeys,
         userId,
         supportsIndirect,
-        actorRoleScopes
+        actorRoleScopes,
+        now,
+        delegateAssignmentVerification
       )?.node ?? null
     );
   }
@@ -7886,13 +8021,23 @@ export class MeService {
     projectId: string,
     userId: string,
     evaluatedAt: Date,
-    delegatorCache?: DelegatorTodoCache
+    delegatorCache?: DelegatorTodoCache,
+    delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
   ): Promise<ApprovalNode | null> {
     if (!isParallelApprovalRound(instance.frozenNodes)) return null;
     for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
       const node = instance.frozenNodes[index] as ApprovalNode | undefined;
       if (!node) continue;
-      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache)) {
+      if (
+        await this.hasDelegatedApprovalTodo(
+          userId,
+          projectId,
+          node,
+          evaluatedAt,
+          delegatorCache,
+          delegateAssignmentVerification
+        )
+      ) {
         return node;
       }
     }
@@ -8038,7 +8183,8 @@ export class MeService {
     projectId: string,
     node: ApprovalNode,
     evaluatedAt: Date,
-    cache?: DelegatorTodoCache
+    cache?: DelegatorTodoCache,
+    delegateAssignmentVerification?: FrozenDelegateAssignmentVerification
   ): Promise<boolean> {
     const delegatorIds = await (
       cache
@@ -8046,6 +8192,9 @@ export class MeService {
         : activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt)
     );
     if (!delegatorIds.length) return false;
+    const verification =
+      delegateAssignmentVerification ??
+      (await loadFrozenDelegateAssignmentVerification(this.prisma, node));
     const activeDelegators = await Promise.all(delegatorIds.map(async (delegatorId) => {
       let roleKeysPromise: Promise<RoleKey[]>;
       if (cache) {
@@ -8069,7 +8218,9 @@ export class MeService {
       node,
       actorUserId: userId,
       actorRoleKeys: [],
-      activeDelegators
+      activeDelegators,
+      now: evaluatedAt,
+      delegateAssignmentVerification: verification
     }));
   }
 

@@ -2501,13 +2501,24 @@ watch(
   { immediate: true }
 );
 
+function applyRouteCorrectionDrawer() {
+  if (!selectedProjectId.value || isSelfOperatedProject.value) return;
+  const requestedDrawer = readSingleRouteQuery(route.query, "correctionDrawer");
+  if (requestedDrawer === "paid") {
+    constructionPaidVisible.value = true;
+  } else if (requestedDrawer === "deduction") {
+    constructionDeductionVisible.value = true;
+  }
+}
+
 watch(
   () => [
     route.query.projectId,
     route.query.project,
     route.query.tab,
     route.query.quickAction,
-    route.query.reviewId
+    route.query.reviewId,
+    route.query.correctionDrawer
   ] as const,
   ([rawProjectId, rawLegacyProject]) => {
     if (loadingProjects.value || projectSwitching.value) return;
@@ -2524,8 +2535,12 @@ watch(
       requestedProject !== selectedProjectId.value &&
       projects.value.some((project) => project.id === requestedProject)
     ) {
-      void requestProjectChange(requestedProject);
+      void requestProjectChange(requestedProject).then(() => {
+        applyRouteCorrectionDrawer();
+      });
+      return;
     }
+    applyRouteCorrectionDrawer();
   }
 );
 
@@ -2574,14 +2589,7 @@ async function loadProjects() {
     syncSelectedProjectName();
     if (selectedProjectId.value) {
       await loadOverview();
-      if (!isSelfOperatedProject.value) {
-        const requestedDrawer = readSingleRouteQuery(route.query, "correctionDrawer");
-        if (requestedDrawer === "paid") {
-          constructionPaidVisible.value = true;
-        } else if (requestedDrawer === "deduction") {
-          constructionDeductionVisible.value = true;
-        }
-      }
+      applyRouteCorrectionDrawer();
     } else {
       message.value = requestedProject ? "指定项目已停用或无权查看，请重新选择项目" : "暂无可用项目";
     }

@@ -5914,4 +5914,145 @@ describe("MeService takeover handover continuation", () => {
       })
     ]);
   });
+
+  it("P0-3: countApprovalTodos, hasDelegatedApprovalTodo, and getFundsPendingBusinessIdsInTransaction reject revoked legacy frozen delegate assignments even when actor holds another active delegator", async () => {
+    const evaluatedAt = new Date("2026-12-30T10:00:00.000Z");
+    const past = new Date("2026-12-01T00:00:00.000Z");
+    const future = new Date("2027-01-15T00:00:00.000Z");
+
+    // Legacy frozen node without endsAt / delegationId whose DB ApprovalDelegation is revoked (enabled: false)
+    const legacyRevokedNode = {
+      name: "董事长/总经理",
+      mode: "any",
+      roleKeys: ["general_manager"],
+      approvedRoleKeys: [],
+      candidateUserIdsByRole: { general_manager: ["gm-1"] },
+      assignments: [
+        {
+          kind: "delegate" as const,
+          fromUserId: "gm-1",
+          fromRoleKey: "general_manager",
+          toUserId: "agent-1"
+        }
+      ]
+    };
+    const instance = {
+      id: "inst-pay-legacy-revoked",
+      businessType: "payment_request",
+      businessId: "pay-legacy-revoked-1",
+      flowType: "payment.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "applicant-1",
+      frozenNodes: [legacyRevokedNode],
+      createdAt: past,
+      updatedAt: past
+    };
+
+    const approvalDelegationFindMany = jest.fn(
+      async (args?: { where?: { enabled?: boolean; OR?: unknown; toUserId?: string } }) => {
+        // Active standing delegation from an UNRELATED delegator (other-pm) so delegatorIds.length > 0
+        if (args?.where?.enabled === true) {
+          return [{ fromUserId: "other-pm" }];
+        }
+        // Verification lookup for legacy (gm-1 -> agent-1) returns the revoked DB record
+        return [
+          {
+            id: "del-legacy-revoked-1",
+            fromUserId: "gm-1",
+            toUserId: "agent-1",
+            enabled: false,
+            startsAt: past,
+            endsAt: future,
+            actionKey: "payment.approve",
+            resourceType: "payment_request",
+            resourceId: "pay-legacy-revoked-1"
+          }
+        ];
+      }
+    );
+
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([instance])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-legacy-revoked-1", projectId: "project-1" }
+        ])
+      },
+      approvalDelegation: {
+        findMany: approvalDelegationFindMany
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "agent-1", isActive: true },
+          { id: "other-pm", isActive: true }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectMember: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { userId?: string | { in?: string[] } } }) => {
+          const ids =
+            typeof where?.userId === "string"
+              ? [where.userId]
+              : Array.isArray(where?.userId?.in)
+                ? where.userId.in
+                : [];
+          return ids.includes("other-pm")
+            ? [{ userId: "other-pm", projectId: "project-1", positionKey: "project_manager" }]
+            : [];
+        })
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      countApprovalTodos(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        userId: string,
+        evaluatedAt: Date
+      ): Promise<{ contract: number; settlement: number; payment: number }>;
+      hasDelegatedApprovalTodo(
+        userId: string,
+        projectId: string,
+        node: unknown,
+        evaluatedAt: Date
+      ): Promise<boolean>;
+      getFundsPendingBusinessIdsInTransaction: MeService["getFundsPendingBusinessIdsInTransaction"];
+    };
+
+    // 1. hasDelegatedApprovalTodo must return false even though agent-1 has another active delegator (other-pm)
+    await expect(
+      service.hasDelegatedApprovalTodo("agent-1", "project-1", legacyRevokedNode, evaluatedAt)
+    ).resolves.toBe(false);
+
+    // 2. countApprovalTodos sidebar badge count must be strictly 0 (no ghost payment badge)
+    const counts = await service.countApprovalTodos(
+      [{ projectId: "project-1", roleKeys: ["employee"] }],
+      "agent-1",
+      evaluatedAt
+    );
+    expect(counts.payment).toBe(0);
+
+    // 3. getFundsPendingBusinessIdsInTransaction must also exclude pay-legacy-revoked-1
+    const budget = { remaining: () => 200, consume: jest.fn() };
+    const fundsPending = await service.getFundsPendingBusinessIdsInTransaction(
+      prisma as never,
+      "agent-1",
+      ["project-1"],
+      evaluatedAt,
+      budget
+    );
+    expect(fundsPending.contractPaymentIds).toEqual([]);
+  });
 });
