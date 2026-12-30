@@ -16,22 +16,60 @@ describe("contract business options configuration", () => {
     const [enabled, disabled] = toContractSelectOptions([contract(), blockedContract()], "payment");
 
     expect(enabled).toMatchObject({
-      label: "HT-001 · 材料采购合同 · 供应商",
+      label: "HT-001 · 材料采购合同 · 供应商 [需结算]",
       value: "version-1",
       disabled: false,
       hint: "历史接管 · 财务台账 · 已接管 · 已生效 · ¥1,000,000.00"
     });
     expect(disabled).toMatchObject({
-      label: "HT-002 · 待确认历史合同 · 供应商",
+      label: "HT-002 · 待确认历史合同 · 供应商 [需结算]",
       value: "version-2",
       disabled: true,
       hint: "历史余额尚未确认，不能发起付款"
     });
-    expect(contractOptionLabel(enabled.record)).toBe("HT-001 · 材料采购合同 · 供应商");
+    expect(contractOptionLabel(enabled.record)).toBe("HT-001 · 材料采购合同 · 供应商 [需结算]");
     expect(contractOptionHint(enabled.record)).toBe(
       "历史接管 · 财务台账 · 已接管 · 已生效 · ¥1,000,000.00"
     );
     expect(contractOptionHint(enabled.record)).not.toMatch(/[ABC]\s*级/u);
+  });
+
+  it("appends [免结算直付] vs [需结算] suffixes based on direct-payment capability and contractTypeKey", () => {
+    const otherSettlement: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "HT-010",
+      contractName: "绿化维护其他合同",
+      contractTypeKey: "other"
+    };
+    const directByType: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "HT-011",
+      contractName: "法务顾问协议",
+      contractTypeKey: "general_direct_payment"
+    };
+    const directByCapability: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "HT-012",
+      contractName: "存量直付协议",
+      contractTypeKey: "other",
+      canApplyContractDirectPayment: true
+    };
+    const affiliateDirect: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "BW-013",
+      contractName: "表外咨询服务协议",
+      counterparty: "咨询机构",
+      contractTypeKey: "general_direct_payment",
+      contractSourceKind: "affiliate_contract_fact",
+      affiliateContractFactId: "aff-fact-direct-1"
+    };
+
+    expect(contractOptionLabel(otherSettlement)).toBe("HT-010 · 绿化维护其他合同 · 供应商 [需结算]");
+    expect(contractOptionLabel(directByType)).toBe("HT-011 · 法务顾问协议 · 供应商 [免结算直付]");
+    expect(contractOptionLabel(directByCapability)).toBe("HT-012 · 存量直付协议 · 供应商 [免结算直付]");
+    expect(contractOptionLabel(affiliateDirect)).toBe(
+      "[表外 · 施工企业签约] BW-013 · 表外咨询服务协议 · 咨询机构 [免结算直付]"
+    );
   });
 
   it("sorts selectable contract options ahead of disabled options while preserving relative order", () => {
@@ -265,7 +303,7 @@ describe("contract business options configuration", () => {
 
     const [option] = toContractSelectOptions([affiliateFact], "payment");
     expect(option.value).toBe("aff-fact-1");
-    expect(option.label).toBe("[表外 · 施工企业签约] BW-2026-001 · 材料采购合同（表外） · 钢材供应商");
+    expect(option.label).toBe("[表外 · 施工企业签约] BW-2026-001 · 材料采购合同（表外） · 钢材供应商 [需结算]");
     expect(findPreselectedPaymentContract([affiliateFact], "aff-fact-1")?.affiliateContractFactId).toBe(
       "aff-fact-1"
     );

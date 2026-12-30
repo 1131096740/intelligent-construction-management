@@ -37,7 +37,13 @@
         >
           <dt>{{ item.label }}</dt>
           <dd :class="{ 'jg-readable-prose': isLongTermLabel(item.label) }">
-            {{ item.value }}
+            <JgStatusTag
+              v-if="item.badgeTone && item.value"
+              :label="item.value"
+              :tone="item.badgeTone"
+              size="small"
+            />
+            <template v-else>{{ item.value }}</template>
           </dd>
         </div>
       </dl>
@@ -267,9 +273,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
+import type { BusinessSummaryTone } from "../../../components/business-status-summary.config";
 import JgCopyText from "../../../components/JgCopyText.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 
@@ -282,7 +290,7 @@ function isMonoFactLabel(label: string) {
 }
 
 function isLongTermLabel(label: string) {
-  return ["质量要求", "结算方式", "付款条款"].includes(label);
+  return ["质量要求", "合同约定结算条款", "付款条款"].includes(label);
 }
 
 const ContinuousPdfPreview = defineAsyncComponent(
@@ -292,6 +300,7 @@ const ContinuousPdfPreview = defineAsyncComponent(
 export interface ContractOverviewFact {
   label: string;
   value?: string;
+  badgeTone?: BusinessSummaryTone;
 }
 
 export interface ContractOverviewSummary {

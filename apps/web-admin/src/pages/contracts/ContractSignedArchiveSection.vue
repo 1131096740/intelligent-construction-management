@@ -195,6 +195,22 @@
       @confirm="submitArchive"
     >
       <div class="signed-modal-body">
+        <div
+          v-if="contractCategoryLabel || settlementBadge"
+          class="archive-contract-mode-strip"
+          data-testid="archive-contract-mode-strip"
+        >
+          <span class="archive-contract-mode-strip__label">合同归档口径核对</span>
+          <div class="archive-contract-mode-strip__badges">
+            <strong v-if="contractCategoryLabel">{{ contractCategoryLabel }}</strong>
+            <JgStatusTag
+              v-if="settlementBadge"
+              :label="settlementBadge.label"
+              :tone="settlementBadge.tone"
+              size="small"
+            />
+          </div>
+        </div>
         <t-alert
           v-if="message"
           theme="warning"
@@ -247,6 +263,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { ContractDetailReadModel } from "@jiangkong/shared-domain";
 import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import type { ContractSettlementBadgeView } from "../../components/contract-type-picker.config";
 import {
   inferContractFileMimeType,
   validateContractSignedScanFile
@@ -255,7 +273,14 @@ import { toastWarning } from "../../lib/feedback-toast";
 import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { useContractSignedArchive, type ContractSigningCompletion } from "./use-contract-signed-archive";
 
-const props = defineProps<{ detail: ContractDetailReadModel; actorUserId?: string; routeContractId: string; externalBusy: boolean }>();
+const props = defineProps<{
+  detail: ContractDetailReadModel;
+  actorUserId?: string;
+  routeContractId: string;
+  externalBusy: boolean;
+  contractCategoryLabel?: string;
+  settlementBadge?: Pick<ContractSettlementBadgeView, "label" | "tone"> | null;
+}>();
 const emit = defineEmits<{
   completed: [completion: ContractSigningCompletion];
   lock: [value: boolean];
@@ -518,5 +543,28 @@ defineExpose({
 .signed-modal-body {
   display: grid;
   gap: var(--jg-space-md);
+}
+.archive-contract-mode-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.archive-contract-mode-strip__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.archive-contract-mode-strip__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 </style>

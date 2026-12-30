@@ -91,11 +91,17 @@
     >
       <span v-if="contractProject">{{ contractProject }}</span>
       <t-tag
-        v-if="contractType"
+        v-if="contractTypeBadges?.categoryLabel"
         variant="light"
       >
-        {{ contractType }}
+        {{ contractTypeBadges.categoryLabel }}
       </t-tag>
+      <JgStatusTag
+        v-if="contractTypeBadges?.settlementBadge"
+        :label="contractTypeBadges.settlementBadge.label"
+        :tone="contractTypeBadges.settlementBadge.tone"
+        size="small"
+      />
       <t-tag
         v-if="contractRelationship"
         theme="primary"
@@ -611,6 +617,8 @@
           :actor-user-id="auth.user?.id"
           :route-contract-id="routeContractId()"
           :external-busy="Boolean(archiveActionBusy)"
+          :contract-category-label="contractTypeBadges?.categoryLabel"
+          :settlement-badge="contractTypeBadges?.settlementBadge ?? null"
           @completed="onV2SigningCompleted"
           @lock="v2LifecycleLocked = $event"
           @attention-required="onV2AttentionRequired"
@@ -623,6 +631,8 @@
           :contract-id="routeContractId()"
           :external-busy="Boolean(archiveActionBusy)"
           :downloading-file-id="downloadingV2PendingFileId"
+          :contract-category-label="contractTypeBadges?.categoryLabel"
+          :settlement-badge="contractTypeBadges?.settlementBadge ?? null"
           @completed="onV2DualArchiveCompleted"
           @download-pending-file="onDownloadV2PendingArchiveFile"
         />
@@ -1055,6 +1065,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
@@ -1076,8 +1087,8 @@ import {
   formatContractDetailYuan,
   matchesContractIdentity,
   normalizeAndFilterContractChainLinks,
+  resolveContractDetailTypeBadges,
   resolveContractHeaderNextStep,
-  richContractTypeLabels,
   simpleContractRelationshipLabel,
   simpleContractSummary
 } from "./contract-detail.config";
@@ -1087,7 +1098,7 @@ import {
   normalizeContractChangeVersions,
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
-import { contractTypeLabel, contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
+import { contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
 import {
   fetchContractLegacyDebtOffsetSummary,
   type ContractLegacyDebtOffsetSummaryResponse
@@ -1873,14 +1884,13 @@ usePageTitle(
   { fallback: "合同详情" }
 );
 const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
-const contractType = computed(() => {
-  const baseLabel = contractBaseInfoView.value.find(item => item.label === "合同类型")?.value;
-  if (baseLabel && baseLabel !== "-" && baseLabel !== "—") return baseLabel;
-  const form = contractDetail.value?.simpleForm;
-  return form
-    ? (richContractTypeLabels[form.contractTypeKey] ?? contractTypeLabel(form.contractTypeKey))
-    : baseLabel;
-});
+const contractTypeBadges = computed(() =>
+  resolveContractDetailTypeBadges({
+    simpleForm: contractDetail.value?.simpleForm,
+    baseInfo: contractBaseInfoView.value,
+    meta: contractDetailMetaView.value
+  })
+);
 const contractRelationship = computed(() =>
   simpleContractRelationshipLabel(contractDetail.value?.simpleForm?.contractRelationship) ||
   contractDetailMetaView.value.find(item => item.label === "合同分类")?.value

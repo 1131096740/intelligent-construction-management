@@ -88,11 +88,28 @@ interface WorkbenchBindings {
   };
   draftRecheckWarnings: { value: string[] };
   contractSelectOptions: { value: Array<{ label: string; value: string; disabled: boolean }> };
+  contractPaymentRoute: { value: string };
+  selectedContractTypeBadges: {
+    value: {
+      categoryLabel: string;
+      settlementBadge: { label: string; shortLabel: string; tone: string } | null;
+      combinedLabel: string;
+    } | null;
+  };
+  selectedContractAmountText: { value: string };
+  selectedContractAllowedMethodsSummary: { value: string };
+  showSettlementBlockedGuidance: { value: boolean };
+  settlementBlockedTitle: { value: string };
+  settlementBlockedMessage: { value: string };
+  canViewSelectedContractDetail: { value: boolean };
   payableContractCount: { value: number };
   showNoPayableContractsNotice: { value: boolean };
   selectedContractHint: { value: string };
   noPayableContractsMessage: { value: string };
   goToTemporaryContractAdvances: () => void;
+  goToSignedSettlementRegistration: () => void;
+  goToSelectedContractDetail: () => void;
+  clearContractSelectionState: (bypass?: unknown) => void;
   formDraft: {
     draftId: { value: string | null };
     saveDraft: () => Promise<UserFormDraftDetail | null>;
@@ -569,6 +586,185 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
       sourceType: "signed_settlement",
       signedSettlementId: "signed-set-1",
       amountCalculationExplanation: expect.stringContaining("票种：增值税专用发票")
+    });
+
+    scope.stop();
+  });
+
+  it("Handfeel B: shows mode badges and DingTalk-style blocked guidance when an other/standard contract has no confirmed settlements", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-other-1",
+        contractVersionId: "cv-other-1",
+        contractNo: "HT-2026-QT1",
+        contractName: "场地保洁服务合同",
+        counterparty: "保洁服务公司",
+        contractTypeKey: "other",
+        amountCents: "12000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        canApplyContractDirectPayment: false,
+        settlements: []
+      },
+      {
+        contractId: "con-mat-1",
+        contractVersionId: "cv-mat-1",
+        contractNo: "HT-2026-CL1",
+        contractName: "混凝土采购合同",
+        counterparty: "商砼公司",
+        contractTypeKey: "material_purchase",
+        amountCents: "50000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        canApplyContractDirectPayment: false,
+        settlements: []
+      },
+      {
+        contractId: "con-dir-1",
+        contractVersionId: "cv-dir-1",
+        contractNo: "HT-2026-ZF1",
+        contractName: "常年法律顾问协议",
+        counterparty: "律师事务所",
+        contractTypeKey: "general_direct_payment",
+        amountCents: "6000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        settlements: []
+      }
+    ]);
+    runtime.fetchSignedSettlementPaymentBasis.mockResolvedValue({
+      confirmedYuan: "0.00",
+      latestConfirmed: null,
+      downstreamCapacity: null
+    });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    // Verify option suffixes [需结算] vs [免结算直付]
+    expect(bindings.contractSelectOptions.value[0]?.label).toContain("[需结算]");
+    expect(bindings.contractSelectOptions.value[2]?.label).toContain("[免结算直付]");
+
+    // 1. Select 'other' contract (auto-picks signed_settlement since settlements=[])
+    bindings.createForm.contractOptionValue = "cv-other-1";
+    bindings.clearContractSelectionState(true);
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.contractPaymentRoute.value).toBe("settlement_required");
+    expect(bindings.selectedContractTypeBadges.value).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "需先结算后付款", tone: "primary" }
+    });
+    expect(bindings.selectedContractAmountText.value).toBe("¥120,000.00");
+    expect(bindings.selectedContractAllowedMethodsSummary.value).toContain("合同预付款");
+    expect(bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(bindings.settlementBlockedTitle.value).toBe(
+      "当前合同为其他合同（需先结算后付款），暂不可直接付款"
+    );
+    expect(bindings.settlementBlockedMessage.value).toContain("合同预付款");
+    expect(bindings.settlementBlockedMessage.value).toContain("请联系合同部主管核对");
+    expect(bindings.canViewSelectedContractDetail.value).toBe(true);
+
+    bindings.goToSignedSettlementRegistration();
+    expect(runtime.routerPush).toHaveBeenLastCalledWith({
+      path: "/结算工作台/已签登记",
+      query: { projectId: "proj-1" }
+    });
+
+    bindings.goToSelectedContractDetail();
+    expect(runtime.routerPush).toHaveBeenLastCalledWith("/合同管理/con-other-1");
+
+    // 2. Select 'material_purchase' contract on 'settlement' source with 0 settlements
+    bindings.createForm.contractOptionValue = "cv-mat-1";
+    bindings.clearContractSelectionState(true);
+    bindings.createForm.sourceType = "settlement";
+    await nextTick();
+
+    expect(bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(bindings.settlementBlockedTitle.value).toBe(
+      "当前合同为材料采购合同（需先结算后付款），暂不可直接付款"
+    );
+
+    // 3. Select 'general_direct_payment' contract (compatibility via isDirectPaymentContract even without canApplyContractDirectPayment)
+    bindings.createForm.contractOptionValue = "cv-dir-1";
+    bindings.clearContractSelectionState(true);
+    await nextTick();
+
+    expect(bindings.contractPaymentRoute.value).toBe("generic_direct");
+    expect(bindings.selectedContractTypeBadges.value).toMatchObject({
+      categoryLabel: "其他合同",
+      settlementBadge: { label: "免结算·按合同直付", tone: "warning" }
+    });
+    expect(bindings.showSettlementBlockedGuidance.value).toBe(false);
+
+    scope.stop();
+  });
+
+  it("Handfeel B: suppresses dead /合同管理/:id link and routes to /项目经营 for off-book affiliate contract facts", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "aff-ledger-1",
+        contractVersionId: null,
+        contractSourceKind: "affiliate_contract_fact",
+        affiliateContractFactId: "aff-fact-1",
+        affiliateContractLedgerId: "aff-ledger-1",
+        paymentSubjectType: "affiliate",
+        contractNo: "BW-2026-QT1",
+        contractName: "表外绿化协议",
+        counterparty: "园林公司",
+        contractTypeKey: "other",
+        amountCents: "8000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        settlements: []
+      }
+    ]);
+    runtime.fetchAffiliateContractPaymentApplication.mockResolvedValue({
+      externalContractReference: "BW-2026-QT1",
+      affiliateNameSnapshot: "华筑建工",
+      isDirectPaymentContract: false,
+      amountNature: "fixed",
+      effectiveContractAmountCents: "8000000",
+      totalConfirmedSettledCents: "0",
+      actualPaidCents: "0",
+      proxyPaidCents: "0",
+      outstandingPaymentRequestCents: "0",
+      remainingSettlementPayableCents: "0",
+      remainingDirectPaymentCents: null,
+      settlementFacts: [],
+      latestConfirmedSignedSettlement: null
+    });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.contractSelectOptions.value[0]?.label).toContain("[表外 · 施工企业签约]");
+    expect(bindings.contractSelectOptions.value[0]?.label).toContain("[需结算]");
+
+    bindings.createForm.contractOptionValue = "aff-fact-1";
+    bindings.clearContractSelectionState(true);
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(bindings.canViewSelectedContractDetail.value).toBe(false);
+
+    bindings.goToSelectedContractDetail();
+    expect(runtime.routerPush).not.toHaveBeenCalled();
+
+    bindings.goToSignedSettlementRegistration();
+    expect(runtime.routerPush).toHaveBeenCalledWith({
+      path: "/项目经营",
+      query: { projectId: "proj-1" }
     });
 
     scope.stop();
