@@ -1450,6 +1450,7 @@ export async function reopenAutoClosedProcurementsOnClaimFullVoid(
           status: nextStatus,
           closedAt: null,
           closedByUserId: null,
+          closeNote: null,
           revision: { increment: 1 }
         }
       });
@@ -1502,8 +1503,19 @@ export async function reopenAutoClosedProcurementsOnClaimFullVoid(
       if (otherLinked > 0 || otherPaidPayments > 0) continue;
       await tx.spotProcurement.updateMany({
         where: { id: sp.id, status: "closed" },
-        data: { status: "approved_in_progress", closedAt: null, closedByUserId: null }
+        data: {
+          status: "approved_in_progress",
+          closedAt: null,
+          closedByUserId: null,
+          closeNote: null
+        }
       });
+      if (typeof tx.spotProcurementReceipt?.updateMany === "function") {
+        await tx.spotProcurementReceipt.updateMany({
+          where: { procurementId: sp.id, status: "locked" },
+          data: { status: "reviewed", lockedAt: null }
+        });
+      }
       reopenedSpotIds.push(sp.id);
       if (audit) {
         await audit.record(tx, {

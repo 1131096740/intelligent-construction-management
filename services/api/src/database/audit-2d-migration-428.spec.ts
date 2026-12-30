@@ -16,9 +16,9 @@ const DYNAMIC_RUNNER_PATH = join(API_ROOT, "prisma", "run-database-dynamic-gate-
 const POL21_PATH = join(REPO_ROOT, "scripts", "lib", "pol21-cross-domain-acceptance.mjs");
 
 const EXPECTED_TERMINAL_CHECKSUM =
-  "72c7a52d652951310e463082929d660cd5a35a2924a97b90f55a5a740a202107";
+  "4b6a2e213008bd7a87a458bc41b2876951c7ee81ec30665d0c5dfcb9af25bd8e";
 const EXPECTED_CANDIDATE428 =
-  "31a1608979954a8dcbb25871d119f76736918c3ec07ae03b437bc63ee83e8a02";
+  "0047a032540ee55dfdbc08dc5bc0d5829f7a59c09501adf08bc6bfa747554533";
 
 function sha256Hex(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
@@ -133,8 +133,21 @@ describe("Migration #428 (Audit 2D: P1-30 spot openingPaid + public_cash refunds
     expect(sql).toContain("OperatingFact_subject_kind_check");
     expect(sql).toContain("OperatingImpactEntry_impact_kind_check");
 
-    // Unassigned-company sequential void_remaining & amount_correction support
+    // Unassigned-company sequential void_remaining & amount_correction support (including reopened short-close replay)
     expect(sql).toContain(":void_remaining:[2-9][0-9]*$");
     expect(sql).toContain("amount_correction");
+    expect(sql).toContain("AUDIT_2D_UNASSIGNED_CORR_PREIMAGE");
+    expect(sql).toContain("AUDIT_2D_FACT_CASH_PREIMAGE");
+    expect(sql).toContain("AUDIT_2D_IMPACT_CASH_PREIMAGE");
+
+    // Verifier blockers 1-3: abnormal termination withdrawn, ExpenseClaim reopened short-close, GeneralProcurement controlled reopen
+    expect(sql).toContain("SpotProcurementAbnormalTermination_status_check");
+    expect(sql).toContain("SpotProcurementAbnormalTermination_lifecycle_check");
+    expect(sql).toContain("'requested', 'confirmed', 'rejected', 'withdrawn'");
+    expect(sql).toContain("ExpenseClaim_voided_remaining_check");
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public."guard_general_procurement_archive"()');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public."guard_general_procurement_archive"() FROM PUBLIC;');
+    expect(sql).toContain("public.jg_registered_payment_fact_guard()");
+    expect(sql).toContain("public.jg_registered_payment_cash_impact_guard()");
   });
 });

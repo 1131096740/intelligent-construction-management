@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 428,
     "terminalMigration": "20261230160000_audit_2d_spot_opening_paid_and_public_cash_refund_guards",
-    "terminalMigrationChecksum": "72c7a52d652951310e463082929d660cd5a35a2924a97b90f55a5a740a202107",
+    "terminalMigrationChecksum": "4b6a2e213008bd7a87a458bc41b2876951c7ee81ec30665d0c5dfcb9af25bd8e",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

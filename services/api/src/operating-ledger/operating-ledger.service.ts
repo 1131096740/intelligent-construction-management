@@ -802,8 +802,9 @@ export class OperatingLedgerService {
       if (!originalFact) return false;
       if (isVoidRemaining) {
         if (
-          input.sourceBusinessId !== `${originalFact.sourceBusinessId}:void_remaining` &&
-          !input.sourceBusinessId.startsWith(`${originalFact.sourceBusinessId}:void_remaining:`)
+          input.amountCents <= 0n ||
+          (input.sourceBusinessId !== `${originalFact.sourceBusinessId}:void_remaining` &&
+            !input.sourceBusinessId.startsWith(`${originalFact.sourceBusinessId}:void_remaining:`))
         ) {
           return false;
         }
@@ -813,8 +814,7 @@ export class OperatingLedgerService {
             projectId: input.projectId,
             claimType: { in: ["reimbursement", "incidental_expense"] },
             costBearingCompanyEntityId: null,
-            voidedRemainingAmountCents: { gte: input.amountCents },
-            closedShortAt: { not: null }
+            voidedRemainingAmountCents: { gte: input.amountCents }
           },
           select: { id: true }
         });

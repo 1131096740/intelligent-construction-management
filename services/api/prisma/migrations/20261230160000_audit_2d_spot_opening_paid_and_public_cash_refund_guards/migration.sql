@@ -532,9 +532,18 @@ DECLARE
                 )
                 AND expense."voidedRemainingAmountCents" > 0
                 AND expense."voidedRemainingAmountCents" >= NEW."amountCents"
-                AND expense."closedShortAt" IS NOT NULL
-                AND expense."closedShortByUserId" IS NOT NULL
-                AND nullif(btrim(expense."closedShortReason"), '') IS NOT NULL
+                AND (
+                  (
+                    expense."closedShortAt" IS NULL
+                    AND expense."closedShortByUserId" IS NULL
+                    AND expense."closedShortReason" IS NULL
+                  )
+                  OR (
+                    expense."closedShortAt" IS NOT NULL
+                    AND expense."closedShortByUserId" IS NOT NULL
+                    AND nullif(btrim(expense."closedShortReason"), '') IS NOT NULL
+                  )
+                )
               )
               OR (
                 NEW."sourceBusinessId" LIKE (original."sourceBusinessId" || ':correction:%')
@@ -587,7 +596,7 @@ DECLARE
       OR ("subjectRole" = ''payee'' AND "impactKind" = ''public_cash_funds_increase'' AND direction = ''increase'')
     ))';
 BEGIN
-  -- 5.1 Update validateOperatingFactReferences()
+  -- 5.1 Update validateOperatingFactReferences() (fail-closed if neither preimage nor postimage found)
   SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT current_body, definition
   FROM pg_proc p
   WHERE p.oid = 'public."validateOperatingFactReferences"()'::regprocedure
@@ -595,15 +604,21 @@ BEGIN
   next_body := current_body;
   IF strpos(next_body, old_unassigned_corr) > 0 THEN
     next_body := replace(next_body, old_unassigned_corr, new_unassigned_corr);
+  ELSIF strpos(next_body, new_unassigned_corr) = 0 THEN
+    RAISE EXCEPTION 'AUDIT_2D_UNASSIGNED_CORR_PREIMAGE' USING ERRCODE = '55000';
   END IF;
-  IF NOT prepared AND strpos(next_body, old_fact_cash) > 0 THEN
-    next_body := replace(next_body, old_fact_cash, new_fact_cash);
+  IF NOT prepared THEN
+    IF strpos(next_body, old_fact_cash) > 0 THEN
+      next_body := replace(next_body, old_fact_cash, new_fact_cash);
+    ELSIF strpos(next_body, new_fact_cash) = 0 THEN
+      RAISE EXCEPTION 'AUDIT_2D_FACT_CASH_PREIMAGE' USING ERRCODE = '55000';
+    END IF;
   END IF;
   IF next_body IS DISTINCT FROM current_body THEN
     EXECUTE replace(definition, current_body, next_body);
   END IF;
 
-  -- 5.2 Update validateOperatingImpactEntryReferences() or Task16 prepared guards
+  -- 5.2 Update validateOperatingImpactEntryReferences() or Task16 prepared guards (fail-closed)
   IF prepared THEN
     FOR target IN
       SELECT oid FROM pg_proc WHERE oid IN (registered_fact, registered_impact) AND proowner = owner_oid
@@ -613,9 +628,15 @@ BEGIN
       next_body := current_body;
       IF strpos(next_body, old_adapter_clause) > 0 THEN
         next_body := replace(next_body, old_adapter_clause, new_adapter_clause);
+      ELSIF strpos(next_body, new_adapter_clause) = 0 THEN
+        RAISE EXCEPTION 'AUDIT_2D_PREPARED_ADAPTER_PREIMAGE' USING ERRCODE = '55000';
       END IF;
-      IF strpos(next_body, old_adapter_payee_block) > 0 THEN
-        next_body := replace(next_body, old_adapter_payee_block, new_adapter_payee_block);
+      IF target.oid = registered_fact THEN
+        IF strpos(next_body, old_adapter_payee_block) > 0 THEN
+          next_body := replace(next_body, old_adapter_payee_block, new_adapter_payee_block);
+        ELSIF strpos(next_body, new_adapter_payee_block) = 0 THEN
+          RAISE EXCEPTION 'AUDIT_2D_PREPARED_PAYEE_PREIMAGE' USING ERRCODE = '55000';
+        END IF;
       END IF;
       IF next_body IS DISTINCT FROM current_body THEN
         EXECUTE replace(definition, current_body, next_body);
@@ -629,6 +650,8 @@ BEGIN
     IF strpos(current_body, old_impact_cash) > 0 THEN
       next_body := replace(current_body, old_impact_cash, new_impact_cash);
       EXECUTE replace(definition, current_body, next_body);
+    ELSIF strpos(current_body, new_impact_cash) = 0 THEN
+      RAISE EXCEPTION 'AUDIT_2D_IMPACT_CASH_PREIMAGE' USING ERRCODE = '55000';
     END IF;
   END IF;
 
@@ -738,27 +761,195 @@ END;
 $audit_2d_ledger_guards$;
 
 -- =============================================================================
--- 6. Strip any inherited non-owner ACLs from created / patched trigger functions
+-- 6. SpotProcurementAbnormalTermination: allow 'withdrawn' lifecycle transition
+-- =============================================================================
+ALTER TABLE public."SpotProcurementAbnormalTermination"
+  DROP CONSTRAINT IF EXISTS "SpotProcurementAbnormalTermination_status_check",
+  ADD CONSTRAINT "SpotProcurementAbnormalTermination_status_check"
+    CHECK ("status" IN ('requested', 'confirmed', 'rejected', 'withdrawn')),
+  DROP CONSTRAINT IF EXISTS "SpotProcurementAbnormalTermination_lifecycle_check",
+  ADD CONSTRAINT "SpotProcurementAbnormalTermination_lifecycle_check"
+    CHECK (
+      (
+        "status" = 'requested'
+        AND "confirmedAt" IS NULL
+        AND "confirmedByUserId" IS NULL
+        AND "rejectedAt" IS NULL
+        AND "rejectedByUserId" IS NULL
+        AND "rejectionReason" IS NULL
+      )
+      OR (
+        "status" = 'confirmed'
+        AND "confirmedAt" IS NOT NULL
+        AND "confirmedByUserId" IS NOT NULL
+        AND "rejectedAt" IS NULL
+        AND "rejectedByUserId" IS NULL
+        AND "rejectionReason" IS NULL
+      )
+      OR (
+        "status" IN ('rejected', 'withdrawn')
+        AND "confirmedAt" IS NULL
+        AND "confirmedByUserId" IS NULL
+        AND "rejectedAt" IS NOT NULL
+        AND "rejectedByUserId" IS NOT NULL
+        AND "rejectionReason" IS NOT NULL
+      )
+    );
+
+-- =============================================================================
+-- 7. ExpenseClaim_voided_remaining_check: allow reopened short-close state
+--    (voidedRemainingAmountCents > 0 with closedShort* all NULL after refund /
+--     upward correction, while keeping closedShort* tuple all-null or all-set
+--     and forbidding closedShort* when voidedRemainingAmountCents = 0)
+-- =============================================================================
+ALTER TABLE public."ExpenseClaim"
+  DROP CONSTRAINT IF EXISTS "ExpenseClaim_voided_remaining_check",
+  ADD CONSTRAINT "ExpenseClaim_voided_remaining_check" CHECK (
+    "voidedRemainingAmountCents" >= 0
+    AND (
+      (
+        "closedShortAt" IS NULL
+        AND "closedShortByUserId" IS NULL
+        AND "closedShortReason" IS NULL
+      )
+      OR (
+        "voidedRemainingAmountCents" > 0
+        AND "closedShortAt" IS NOT NULL
+        AND "closedShortByUserId" IS NOT NULL
+        AND nullif(btrim("closedShortReason"), '') IS NOT NULL
+      )
+    )
+  );
+
+-- =============================================================================
+-- 8. GeneralProcurement archive guard: allow controlled reopen from closed on
+--    full-void of linked reimbursement (only when no active claims/links remain)
+-- =============================================================================
+CREATE OR REPLACE FUNCTION public."guard_general_procurement_archive"()
+RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."submissions" <> '[]'::jsonb OR OLD."status" IN ('archived', 'closed') THEN
+      RAISE EXCEPTION 'submitted procurement history cannot be deleted' USING ERRCODE = '23514';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF OLD."status" = 'closed' AND NEW IS DISTINCT FROM OLD THEN
+    IF (
+        (OLD."requestProtocolVersion" = 1 AND NEW."status" = 'archived')
+        OR (OLD."requestProtocolVersion" = 2 AND NEW."status" = 'approved_pending_procurement')
+      )
+      AND NEW."closedAt" IS NULL
+      AND NEW."closedByUserId" IS NULL
+      AND NEW."closeNote" IS NULL
+      AND NEW."revision" = OLD."revision" + 1
+      AND (
+        NEW."id", NEW."code", NEW."requestKey", NEW."creationFingerprint",
+        NEW."requestProtocolVersion", NEW."scope", NEW."projectId",
+        NEW."companyEntityId", NEW."companyNameSnapshot",
+        NEW."applicantUserId", NEW."applicantNameSnapshot",
+        NEW."category", NEW."reason", NEW."requestedAmountCents",
+        NEW."estimatedAmount", NEW."lines", NEW."approvalInstanceId",
+        NEW."submissions", NEW."archivedByUserId", NEW."archivedAt",
+        NEW."archiveFileId", NEW."archiveNote", NEW."createdAt"
+      ) IS NOT DISTINCT FROM (
+        OLD."id", OLD."code", OLD."requestKey", OLD."creationFingerprint",
+        OLD."requestProtocolVersion", OLD."scope", OLD."projectId",
+        OLD."companyEntityId", OLD."companyNameSnapshot",
+        OLD."applicantUserId", OLD."applicantNameSnapshot",
+        OLD."category", OLD."reason", OLD."requestedAmountCents",
+        OLD."estimatedAmount", OLD."lines", OLD."approvalInstanceId",
+        OLD."submissions", OLD."archivedByUserId", OLD."archivedAt",
+        OLD."archiveFileId", OLD."archiveNote", OLD."createdAt"
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public."ExpenseClaim" ec
+        WHERE ec."generalProcurementId" = OLD."id"
+          AND ec."status" NOT IN ('draft', 'rejected', 'voided', 'withdrawn', 'abandoned')
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public."ExpenseClaimProcurementLink" lnk
+        WHERE lnk."generalProcurementId" = OLD."id"
+          AND lnk."isActive" = true
+      )
+    THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'closed procurement cannot be changed' USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD."status" = 'archived' AND NEW IS DISTINCT FROM OLD THEN
+    IF OLD."requestProtocolVersion" = 1
+      AND NEW."status" = 'closed'
+      AND NEW."closedAt" IS NOT NULL
+      AND NEW."closedByUserId" IS NOT NULL
+      AND NEW."revision" = OLD."revision" + 1
+      AND (
+        NEW."id", NEW."code", NEW."requestKey", NEW."creationFingerprint",
+        NEW."requestProtocolVersion", NEW."scope", NEW."projectId",
+        NEW."companyEntityId", NEW."companyNameSnapshot",
+        NEW."applicantUserId", NEW."applicantNameSnapshot",
+        NEW."category", NEW."reason", NEW."requestedAmountCents",
+        NEW."estimatedAmount", NEW."lines", NEW."approvalInstanceId",
+        NEW."submissions", NEW."archivedByUserId", NEW."archivedAt",
+        NEW."archiveFileId", NEW."archiveNote", NEW."createdAt"
+      ) IS NOT DISTINCT FROM (
+        OLD."id", OLD."code", OLD."requestKey", OLD."creationFingerprint",
+        OLD."requestProtocolVersion", OLD."scope", OLD."projectId",
+        OLD."companyEntityId", OLD."companyNameSnapshot",
+        OLD."applicantUserId", OLD."applicantNameSnapshot",
+        OLD."category", OLD."reason", OLD."requestedAmountCents",
+        OLD."estimatedAmount", OLD."lines", OLD."approvalInstanceId",
+        OLD."submissions", OLD."archivedByUserId", OLD."archivedAt",
+        OLD."archiveFileId", OLD."archiveNote", OLD."createdAt"
+      )
+    THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'archived procurement cannot be changed' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public."guard_general_procurement_archive"() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "GeneralProcurement_archive_guard" ON public."GeneralProcurement";
+CREATE TRIGGER "GeneralProcurement_archive_guard"
+  BEFORE UPDATE OR DELETE ON public."GeneralProcurement"
+  FOR EACH ROW EXECUTE FUNCTION public."guard_general_procurement_archive"();
+
+-- =============================================================================
+-- 9. Strip any inherited non-owner ACLs from created / patched trigger functions
 -- =============================================================================
 DO $acl_cleanup$
 DECLARE
   owner_oid oid := current_user::regrole::oid;
   target record;
+  guarded_oids oid[] := array_remove(ARRAY[
+    'public.jg_validate_spot_public_cash_fact_v1()'::regprocedure::oid,
+    'public.jg_validate_spot_public_cash_impact_v1()'::regprocedure::oid,
+    'public.jg_validate_spot_refund_public_cash_fact_v1()'::regprocedure::oid,
+    'public.jg_validate_spot_refund_public_cash_impact_v1()'::regprocedure::oid,
+    'public.jg_validate_temp_advance_public_cash_fact_v1()'::regprocedure::oid,
+    'public.jg_validate_temp_advance_public_cash_impact_v1()'::regprocedure::oid,
+    'public."validateOperatingFactReferences"()'::regprocedure::oid,
+    'public."validateOperatingImpactEntryReferences"()'::regprocedure::oid,
+    'public."guard_general_procurement_archive"()'::regprocedure::oid,
+    to_regprocedure('public.jg_registered_payment_fact_guard()')::oid,
+    to_regprocedure('public.jg_registered_payment_cash_impact_guard()')::oid
+  ], NULL);
 BEGIN
   FOR target IN
     SELECT p.oid::regprocedure::text AS routine, acl.grantee
     FROM pg_catalog.pg_proc p
     CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) acl
-    WHERE p.oid IN (
-      'public.jg_validate_spot_public_cash_fact_v1()'::regprocedure,
-      'public.jg_validate_spot_public_cash_impact_v1()'::regprocedure,
-      'public.jg_validate_spot_refund_public_cash_fact_v1()'::regprocedure,
-      'public.jg_validate_spot_refund_public_cash_impact_v1()'::regprocedure,
-      'public.jg_validate_temp_advance_public_cash_fact_v1()'::regprocedure,
-      'public.jg_validate_temp_advance_public_cash_impact_v1()'::regprocedure,
-      'public."validateOperatingFactReferences"()'::regprocedure,
-      'public."validateOperatingImpactEntryReferences"()'::regprocedure
-    )
+    WHERE p.oid = ANY (guarded_oids)
       AND acl.grantee <> owner_oid
   LOOP
     EXECUTE format(

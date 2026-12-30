@@ -1,5 +1,6 @@
 import { ExpenseClaimCorrectionService } from "./expense-claim-correction.service";
 import { ExpenseClaimPaymentRefundService } from "./expense-claim-payment-refund.service";
+import { reopenAutoClosedProcurementsOnClaimFullVoid } from "./expense-claim-procurement-links";
 import {
   analyzeEmployeeLoanAccountOperatingState,
   ExpenseClaimApprovalOperatingSourceAdapter,
@@ -330,5 +331,77 @@ describe("Audit 2D: ExpenseClaim correction, refund short-close reset, procureme
     expect(state.operatingCompanyByEntryId.get("e-repay-cross")).toBeNull();
     expect(state.operatingOpenByCompany.get("company-a") ?? 0n).toBe(0n);
     expect(state.nonOperatingOpenCents).toBe(40_000n);
+  });
+
+  it("reopenAutoClosedProcurementsOnClaimFullVoid clears closeNote on GeneralProcurement and unlocks locked SpotProcurementReceipt", async () => {
+    const gpUpdate = jest.fn().mockResolvedValue({});
+    const spUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const receiptUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const auditRecord = jest.fn().mockResolvedValue(undefined);
+    const tx = {
+      generalProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "gp-1", code: "CG-1", projectId: "proj-1", requestProtocolVersion: 1 }
+        ]),
+        update: gpUpdate
+      },
+      spotProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "sp-1", code: "LXCG-1", projectId: "proj-1", currentVersionId: "spv-1" }
+        ]),
+        updateMany: spUpdateMany
+      },
+      spotProcurementReceipt: {
+        updateMany: receiptUpdateMany
+      },
+      spotProcurementPayment: {
+        count: jest.fn().mockResolvedValue(0)
+      },
+      expenseClaim: {
+        count: jest.fn().mockResolvedValue(0)
+      },
+      expenseClaimProcurementLink: {
+        count: jest.fn().mockResolvedValue(0)
+      }
+    };
+
+    const res = await reopenAutoClosedProcurementsOnClaimFullVoid(
+      tx as never,
+      { record: auditRecord } as never,
+      {
+        claimId: "ec-void-1",
+        claimCode: "BX-VOID-1",
+        actorUserId: "fin-1",
+        activeLinks: [
+          { procurementKind: "general", generalProcurementId: "gp-1", spotProcurementId: null },
+          { procurementKind: "spot_material", generalProcurementId: null, spotProcurementId: "sp-1" }
+        ]
+      }
+    );
+
+    expect(res).toEqual({ reopenedGeneralIds: ["gp-1"], reopenedSpotIds: ["sp-1"] });
+    expect(gpUpdate).toHaveBeenCalledWith({
+      where: { id: "gp-1" },
+      data: {
+        status: "archived",
+        closedAt: null,
+        closedByUserId: null,
+        closeNote: null,
+        revision: { increment: 1 }
+      }
+    });
+    expect(spUpdateMany).toHaveBeenCalledWith({
+      where: { id: "sp-1", status: "closed" },
+      data: {
+        status: "approved_in_progress",
+        closedAt: null,
+        closedByUserId: null,
+        closeNote: null
+      }
+    });
+    expect(receiptUpdateMany).toHaveBeenCalledWith({
+      where: { procurementId: "sp-1", status: "locked" },
+      data: { status: "reviewed", lockedAt: null }
+    });
   });
 });
