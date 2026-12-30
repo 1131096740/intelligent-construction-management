@@ -774,6 +774,69 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         kind: "downstream_counterparty",
         id: requiredJsonText(source, "payeeVersionId", "历史合同期初已付更正")
       };
+      const payableDeltaCents =
+        source.normalDeltaCents !== undefined && source.normalDeltaCents !== null
+          ? requiredSignedJsonMoney(source, "normalDeltaCents", "历史合同期初正常已付更正差额")
+          : bookingDeltaCents;
+      const payablePositive = payableDeltaCents > 0n;
+      const payableAmountCents = payablePositive ? payableDeltaCents : -payableDeltaCents;
+      const impacts: AppendOperatingFactInput["impacts"] =
+        payableAmountCents > 0n
+          ? [
+              {
+                idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable:${settlementId}`,
+                sourceImpactKey: `payable:${settlementId}`,
+                impactKind: payablePositive ? "payable_decrease" : "payable_increase",
+                amountCents: payableAmountCents,
+                direction: payablePositive ? "decrease" : "increase",
+                subjectRole: "payee",
+                subject: payee,
+                description: payablePositive
+                  ? "历史合同期初已付调增，补充核销期初应付，不扣减当前项目可用资金"
+                  : "历史合同期初已付调减，冲回原核销并恢复期初应付，不影响当前项目可用资金"
+              }
+            ]
+          : [
+              {
+                idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:advance_opening_paid`,
+                sourceImpactKey: "advance_opening_paid_notice",
+                impactKind: "evidence_gap_notice",
+                amountCents,
+                direction: "notice",
+                subjectRole: "payee",
+                subject: payee,
+                description: positive
+                  ? "历史合同超结算期初预付调增（无期初应付变动，不扣减当前项目可用资金）"
+                  : "历史合同超结算期初预付调减（无期初应付变动，不影响当前项目可用资金）",
+                impactSnapshot: sourceJson({
+                  mode: "advance_opening_paid",
+                  advanceDeltaCents: bookingDeltaCents.toString()
+                })
+              }
+            ];
+      return {
+        entryKind,
+        input: {
+          ...baseCommon,
+          factKind: "downstream_payment",
+          operatingLevel: "project",
+          direction: positive ? "outflow" : "inflow",
+          subjects: {
+            debtor: approvedPayer,
+            approvedPayer,
+            actualPayer: approvedPayer,
+            payee
+          },
+          impacts
+        }
+      };
+    }
+
+    if (mode === "advance_opening_paid") {
+      const payee: OperatingSubjectReference = {
+        kind: "downstream_counterparty",
+        id: requiredJsonText(source, "payeeVersionId", "历史合同期初预付更正")
+      };
       return {
         entryKind,
         input: {
@@ -789,16 +852,20 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
           },
           impacts: [
             {
-              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable:${settlementId}`,
-              sourceImpactKey: `payable:${settlementId}`,
-              impactKind: positive ? "payable_decrease" : "payable_increase",
+              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:advance_opening_paid`,
+              sourceImpactKey: "advance_opening_paid_notice",
+              impactKind: "evidence_gap_notice",
               amountCents,
-              direction: positive ? "decrease" : "increase",
+              direction: "notice",
               subjectRole: "payee",
               subject: payee,
               description: positive
-                ? "历史合同期初已付调增，补充核销期初应付，不扣减当前项目可用资金"
-                : "历史合同期初已付调减，冲回原核销并恢复期初应付，不影响当前项目可用资金"
+                ? "历史合同零结算期初预付调增（不扣减当前项目可用资金）"
+                : "历史合同零结算期初预付调减（不影响当前项目可用资金）",
+              impactSnapshot: sourceJson({
+                mode: "advance_opening_paid",
+                advanceDeltaCents: bookingDeltaCents.toString()
+              })
             }
           ]
         }
@@ -1089,10 +1156,9 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       }
       mode = "upward_receivable_offset";
     } else if (isSettlementContract) {
-      if (!takeover.historicalInitialSettlementId) {
-        return null;
-      }
-      mode = "settlement_payable_offset";
+      mode = takeover.historicalInitialSettlementId
+        ? "settlement_payable_offset"
+        : "advance_opening_paid";
     } else {
       mode = "generic_historical_cost";
     }
@@ -1103,9 +1169,15 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       BigInt(takeover.historicalAdvancePaidCents ?? 0n) -
       appliedDeltas.advanceDeltaCents;
     const originalBookingCents =
-      mode === "generic_historical_cost" || mode === "settlement_payable_offset"
+      mode === "generic_historical_cost" ||
+      mode === "settlement_payable_offset" ||
+      mode === "advance_opening_paid"
         ? originalNormalCents + originalAdvanceCents
         : originalNormalCents;
+    const normalDeltaCents =
+      delta.normalDeltaCents !== undefined && delta.normalDeltaCents !== null
+        ? requiredSignedJsonMoney(delta, "normalDeltaCents", "简易历史期初正常已付更正差额")
+        : bookingDeltaCents;
 
     let entryKind: "original" | "correction" = "correction";
     let rootSourceBusinessId: string | null = null;
@@ -1200,7 +1272,9 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         ? "对上历史期初已收"
         : mode === "generic_historical_cost"
           ? "历史期初已付成本"
-          : "历史期初已付";
+          : mode === "advance_opening_paid"
+            ? "历史期初预付"
+            : "历史期初已付";
 
     return {
       projectId: takeover.projectId,
@@ -1231,6 +1305,12 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         contractName: contract.name,
         counterparty: contract.counterparty,
         bookingDeltaCents: bookingDeltaCents.toString(),
+        ...(mode === "settlement_payable_offset" && normalDeltaCents !== bookingDeltaCents
+          ? {
+              normalDeltaCents: normalDeltaCents.toString(),
+              advanceDeltaCents: (bookingDeltaCents - normalDeltaCents).toString()
+            }
+          : {}),
         paidAt: occurredAt.toISOString(),
         confirmedByUserId: row.appliedByUserId,
         confirmedAt: row.appliedAt.toISOString(),

@@ -699,4 +699,112 @@ describe("OwnerSettlementPaymentPage", () => {
       scope.stop();
     }
   });
+
+  it("P0-1 Plan A: splits downstream paid into in-book / off-book / non-contract accurately (affiliate vs self-operated) and preserves negative sign in (-1%, 0) collection rate", async () => {
+    // 1) Affiliate project with in-book + off-book + non-contract paid AND negative collection rate (-0.5%)
+    runtime.fetchOwnerSettlementPayments.mockResolvedValueOnce(
+      createOverview({
+        summary: {
+          ownerSettledTotalYuan: "100000.0000",
+          ownerPaidTotalYuan: "-500.0000",
+          ownerReceivableYuan: "100500.0000",
+          downstreamInBookSettledYuan: "60000.0000",
+          downstreamOffBookSettledYuan: "20000.0000",
+          downstreamTotalSettledYuan: "80000.0000",
+          settlementVarianceYuan: "20000.0000",
+          isOverSettled: false,
+          downstreamInBookPaidYuan: "45000.0000",
+          downstreamOffBookPaidYuan: "15000.0000",
+          downstreamNonContractPaidYuan: "5000.0000",
+          downstreamTotalPaidYuan: "65000.0000",
+          paymentVarianceYuan: "-65500.0000",
+          isOverPaid: true
+        }
+      })
+    );
+    const affiliatePage = setupPage();
+    try {
+      await (affiliatePage.state.loadProjects as () => Promise<void>)();
+      const paymentCard = (
+        affiliatePage.state.paymentControlCard as {
+          value: { downstreamTotal: string; downstreamBreakdown: string };
+        }
+      ).value;
+      expect(paymentCard.downstreamTotal).toBe("¥65,000.00");
+      expect(paymentCard.downstreamBreakdown).toBe(
+        "含表内合同 ¥45,000.00 + 表外合同 ¥15,000.00 + 非合同费用 ¥5,000.00"
+      );
+      const receivableCard = (
+        affiliatePage.state.receivableProgressCard as {
+          value: { collectionRateText: string };
+        }
+      ).value;
+      expect(receivableCard.collectionRateText).toBe("已回款 -0.5%");
+    } finally {
+      affiliatePage.scope.stop();
+    }
+
+    // 2) Self-operated project with in-book + non-contract paid (never displays 表外 or misleading 表内下游合同合计) + tiny negative (-0.0001%) -> 0.0%
+    runtime.fetchProjectOperatingProfile.mockResolvedValueOnce({
+      projectId: "project-1",
+      contractingMode: "self_operated",
+      operatingLedgerEffectiveDate: "2026-06-01",
+      takeoverCompletedDate: null,
+      takeoverStatus: "operating_with_takeover",
+      canManage: true,
+      canManageMasterData: true,
+      constructionEnterprise: null,
+      generalContractorCompany: {
+        companyEntityId: "co-gc",
+        companyEntityVersionId: "co-gc-v1",
+        name: "云南自营总包有限公司",
+        creditCode: null,
+        effectiveFrom: "2026-01-01",
+        lockedAt: null,
+        isLocked: true
+      },
+      participatingCompanies: []
+    });
+    runtime.fetchOwnerSettlementPayments.mockResolvedValueOnce(
+      createOverview({
+        summary: {
+          ownerSettledTotalYuan: "1000000.0000",
+          ownerPaidTotalYuan: "-1.0000",
+          ownerReceivableYuan: "1000001.0000",
+          downstreamInBookSettledYuan: "500000.0000",
+          downstreamOffBookSettledYuan: "0.0000",
+          downstreamTotalSettledYuan: "500000.0000",
+          settlementVarianceYuan: "500000.0000",
+          isOverSettled: false,
+          downstreamInBookPaidYuan: "300000.0000",
+          downstreamOffBookPaidYuan: "0.0000",
+          downstreamNonContractPaidYuan: "12000.0000",
+          downstreamTotalPaidYuan: "312000.0000",
+          paymentVarianceYuan: "-312001.0000",
+          isOverPaid: true
+        }
+      })
+    );
+    const selfOpPage = setupPage();
+    try {
+      await (selfOpPage.state.loadProjects as () => Promise<void>)();
+      await nextTick();
+      const paymentCard = (
+        selfOpPage.state.paymentControlCard as {
+          value: { downstreamBreakdown: string };
+        }
+      ).value;
+      expect(paymentCard.downstreamBreakdown).toBe("含表内合同 ¥300,000.00 + 非合同费用 ¥12,000.00");
+      expect(paymentCard.downstreamBreakdown).not.toContain("表外");
+      expect(paymentCard.downstreamBreakdown).not.toContain("表内下游合同合计");
+      const receivableCard = (
+        selfOpPage.state.receivableProgressCard as {
+          value: { collectionRateText: string };
+        }
+      ).value;
+      expect(receivableCard.collectionRateText).toBe("已回款 0.0%");
+    } finally {
+      selfOpPage.scope.stop();
+    }
+  });
 });

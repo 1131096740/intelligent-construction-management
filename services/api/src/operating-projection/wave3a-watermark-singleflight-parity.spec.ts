@@ -559,6 +559,53 @@ describe("Wave 3A (#663): O(1) transactional watermark, persisted snapshot, sing
     const sql = (executeRaw.mock.calls[0]?.[0] as Prisma.Sql).strings.join(" ");
     expect(sql).toContain('ON CONFLICT ("projectId", "numericProtocolVersion") DO UPDATE');
     expect(sql).toContain('"projectWatermarkVersion" < EXCLUDED."projectWatermarkVersion"');
+    expect(sql).toContain(`"projectionPayload"->>'_schema' IS DISTINCT FROM`);
+
+    // Old v1 persisted snapshot (even with identical watermarks & metadata digest) MUST fail closed so stale 2026-12-28 snapshots auto-recompute!
+    const v1StaleTx = {
+      projectOperatingProjectionSnapshot: {
+        findUnique: jest.fn().mockResolvedValue({
+          businessDate: "2026-12-10",
+          projectWatermarkVersion: 9n,
+          globalWatermarkVersion: 3n,
+          projectMetadataDigest: "meta-abc",
+          contextFingerprint: "ctx-1",
+          projectionPayload: { _schema: "jg_proj_persisted_v1", projection: { schema: "operating_projection/V1" } }
+        })
+      }
+    };
+    const v1Miss = await readPersistedProjectSnapshot(v1StaleTx as never, {
+      projectId: "p-1",
+      numericProtocolVersion: 1,
+      businessDate: "2026-12-10",
+      projectWatermarkVersion: 9n,
+      globalWatermarkVersion: 3n,
+      projectMetadataDigest: "meta-abc"
+    });
+    expect(v1Miss).toBeNull();
+
+    // Matching v2 persisted snapshot is accepted cleanly
+    const v2ValidTx = {
+      projectOperatingProjectionSnapshot: {
+        findUnique: jest.fn().mockResolvedValue({
+          businessDate: "2026-12-10",
+          projectWatermarkVersion: 9n,
+          globalWatermarkVersion: 3n,
+          projectMetadataDigest: "meta-abc",
+          contextFingerprint: "ctx-1",
+          projectionPayload: { _schema: "jg_proj_persisted_v2", projection: { schema: "operating_projection/V1" } }
+        })
+      }
+    };
+    const v2Hit = await readPersistedProjectSnapshot(v2ValidTx as never, {
+      projectId: "p-1",
+      numericProtocolVersion: 1,
+      businessDate: "2026-12-10",
+      projectWatermarkVersion: 9n,
+      globalWatermarkVersion: 3n,
+      projectMetadataDigest: "meta-abc"
+    });
+    expect(v2Hit).not.toBeNull();
 
     // Mismatched metadata digest or tampered schema must fail closed (return null)
     const tx = {
@@ -569,7 +616,7 @@ describe("Wave 3A (#663): O(1) transactional watermark, persisted snapshot, sing
           globalWatermarkVersion: 3n,
           projectMetadataDigest: "meta-DIFFERENT",
           contextFingerprint: "ctx-1",
-          projectionPayload: { _schema: "jg_proj_persisted_v1", projection: { schema: "operating_projection/V1" } }
+          projectionPayload: { _schema: "jg_proj_persisted_v2", projection: { schema: "operating_projection/V1" } }
         })
       }
     };

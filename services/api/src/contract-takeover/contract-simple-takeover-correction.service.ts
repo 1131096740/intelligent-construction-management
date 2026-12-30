@@ -69,6 +69,7 @@ type TakeoverScope = {
 
 type OpeningPaidOperatingMode =
   | "settlement_payable_offset"
+  | "advance_opening_paid"
   | "generic_historical_cost"
   | "upward_receivable_offset"
   | "none";
@@ -198,7 +199,9 @@ function resolveOperatingMode(
       : "none";
   }
   if (isSettlementContract) {
-    return historicalInitialSettlementId ? "settlement_payable_offset" : "none";
+    return historicalInitialSettlementId
+      ? "settlement_payable_offset"
+      : "advance_opening_paid";
   }
   return "generic_historical_cost";
 }
@@ -1394,10 +1397,11 @@ export class ContractSimpleTakeoverCorrectionService {
       takeover.historicalInitialSettlementId
     );
     const bookingDeltaCents =
-      operatingMode === "generic_historical_cost"
+      operatingMode === "generic_historical_cost" ||
+      operatingMode === "settlement_payable_offset" ||
+      operatingMode === "advance_opening_paid"
         ? totalDeltaCents
-        : operatingMode === "settlement_payable_offset" ||
-            operatingMode === "upward_receivable_offset"
+        : operatingMode === "upward_receivable_offset"
           ? normalDeltaCents
           : 0n;
 

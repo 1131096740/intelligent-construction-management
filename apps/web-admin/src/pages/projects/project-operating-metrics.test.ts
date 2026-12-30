@@ -1019,4 +1019,51 @@ describe("project-operating-metrics pure calculations", () => {
       { label: "其中：财务已记出账（上线后）", value: "¥104,023.00" }
     ]);
   });
+
+  it("P0-2: prefers business.projectExternalPaidCents in isHistoricalPaidSuspectIncomplete and 4-decimal currentOperatingProfitYuan in buildProfitAndLossItems", () => {
+    const overviewWithExternalPaid = {
+      cash: {
+        actualReceiptsCents: "10000000",
+        actualPaidCents: "0",
+        availableFundsCents: "5000000"
+      },
+      business: {
+        operatingCostCents: "8000000",
+        projectExternalPaidCents: "4000000"
+      },
+      operatingProjection: {
+        integrity: { moneyComplete: true },
+        operating: { payableCents: "4000000" },
+        profitAndLoss: {
+          currentOperatingProfitCents: null,
+          currentOperatingProfitYuan: "12345.6700",
+          finalConfirmedProfitCents: null,
+          finalConfirmable: false
+        }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    // projectExternalPaidCents (4,000,000) > 0, so it must NOT false-trigger suspect-incomplete even if cash.actualPaidCents is 0
+    expect(isHistoricalPaidSuspectIncomplete(overviewWithExternalPaid)).toBe(false);
+    const pnl = buildProfitAndLossItems(overviewWithExternalPaid);
+    expect(pnl).toContainEqual({
+      label: "当前经营盈亏（已知数，资料待补充）",
+      value: "¥12,345.67（已知数，不作为最终利润）"
+    });
+    const completeOverviewWithYuan = {
+      operatingProjection: {
+        integrity: { moneyComplete: true },
+        profitAndLoss: {
+          currentOperatingProfitCents: "100",
+          currentOperatingProfitYuan: "12345.6700",
+          finalConfirmedProfitCents: "1234567",
+          finalConfirmable: true
+        }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    expect(buildProfitAndLossItems(completeOverviewWithYuan)).toContainEqual({
+      label: "当前经营盈亏",
+      value: "¥12,345.67"
+    });
+  });
 });

@@ -98,5 +98,6 @@ export function operatingContractRelationship(sourceType: string, snapshot: unkn
     "spot_procurement_receipt_review", "spot_procurement_payment_approval", "spot_procurement_payment_execution", "spot_procurement_refund", "spot_procurement_invoice_record",
     "project_expense_execution", "expense_claim", "expense_claim_execution", "wage_statement_version", "fund_movement", "fund_execution",
     "clearing_event_version", "project_necessary_expense_reserve_entry", "project_fund_dispute_entry",
-    "temporary_contract_advance_event"].includes(sourceType) ? "non_contract" : "unclassified";
+    "temporary_contract_advance_event",
+    "history_expense_batch", "history_expense_correction"].includes(sourceType) ? "non_contract" : "unclassified";
 }

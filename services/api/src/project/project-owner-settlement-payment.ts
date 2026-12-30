@@ -7,7 +7,10 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
+  businessAmountToLegacyCents,
   canPerform,
+  normalizeBusinessAmount,
+  operatingContractRelationship,
   requiredPastChinaDate,
   resolveEffectiveRoleKeys,
   type RoleKey
@@ -15,10 +18,27 @@ import {
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX } from "../contract-takeover/contract-takeover-operating-source.adapter";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { stableNamedSubjectId } from "../operating-ledger/formal-operating-source.helpers";
+import { SETTLEMENT_SOURCE_TYPES } from "../operating-ledger/settlement-source-dedup";
+import {
+  extractCoveredTakeoverIdFromFact,
+  loadUncoveredHistoricalAdvanceTakeovers,
+  uncoveredHistoricalAdvanceProjectionFact
+} from "../operating-projection/historical-advance-takeover-fallback";
+import {
+  loadActiveOfflinePaidBackfills,
+  offlinePaidBackfillProjectionFacts
+} from "../operating-projection/offline-paid-backfill-projection";
+import {
+  SettlementProjectionCandidates,
+  type ProjectionFactInput
+} from "../operating-projection/operating-projection.reducer";
+import { loadActiveProjectCashReturns } from "../operating-projection/project-cash-return-projection";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
+import { resolveCorrectionState } from "../payment/payment-correction.service";
 import type { FundReceiptOpeningTreatment } from "../fund-account/fund-receipt-opening-policy";
 import type { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import type { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
@@ -54,6 +74,7 @@ const OWNER_PAYMENT_EXTERNAL_IMPACT_KINDS = new Set([
   "construction_enterprise_funds_decrease",
   "company_project_funds_increase",
   "company_project_funds_decrease",
+  "public_cash_funds_increase",
   "public_cash_funds_decrease"
 ]);
 
@@ -68,6 +89,7 @@ export interface OwnerSettlementPaymentSummary {
   isOverSettled: boolean;
   downstreamInBookPaidYuan: string;
   downstreamOffBookPaidYuan: string;
+  downstreamNonContractPaidYuan: string;
   downstreamTotalPaidYuan: string;
   paymentVarianceYuan: string;
   isOverPaid: boolean;
@@ -122,17 +144,33 @@ export interface OwnerSettlementPaymentOverview {
 }
 
 export interface OperatingControlImpactRow {
+  factId?: string | null;
+  projectId?: string | null;
+  sourceBusinessId?: string | null;
+  occurredAt?: Date | string | null;
   factKind: string;
   sourceType: string;
+  entryKind?: string | null;
+  factDirection?: string | null;
+  factNumericProtocolVersion?: number | null;
+  factAmountCents?: bigint | string | null;
+  factAmountYuan?: { toString(): string; toFixed?: (dp?: number) => string } | string | null;
+  sourceSnapshot?: unknown;
   impactKind: string;
   direction: string;
   numericProtocolVersion: number;
   amountCents: bigint | string | null;
   amountYuan: { toString(): string; toFixed?: (dp?: number) => string } | string | null;
-  contractKind: string | null;
-  relationship: string | null;
-  projectConsolidation: string | null;
+  contractKind?: string | null;
+  relationship?: string | null;
+  projectConsolidation?: string | null;
   fundOpeningTreatment?: string | null;
+}
+
+export interface OwnerControlSyntheticAdjustments {
+  inBookPaidDeltaUnits?: bigint;
+  offBookPaidDeltaUnits?: bigint;
+  nonContractPaidDeltaUnits?: bigint;
 }
 
 export interface OwnerSettlementPaymentDeps
@@ -203,8 +241,337 @@ function impactAmountYuan4Units(row: OperatingControlImpactRow): bigint {
   return cents * 100n;
 }
 
+function controlJsonRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function controlJsonText(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function controlNonNegBigInt(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value >= 0n ? value : null;
+  if (typeof value === "string" && /^(?:0|[1-9]\d*)$/u.test(value.trim())) {
+    return BigInt(value.trim());
+  }
+  return null;
+}
+
+function controlYuanAsCents(value: unknown): bigint | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  try {
+    const normalized = normalizeBusinessAmount(text);
+    const cents = normalized ? businessAmountToLegacyCents(normalized) : null;
+    return cents !== null ? BigInt(cents) : null;
+  } catch {
+    return null;
+  }
+}
+
+function controlFactAmountCents(row: OperatingControlImpactRow): bigint {
+  if (row.factAmountCents !== undefined && row.factAmountCents !== null) {
+    return typeof row.factAmountCents === "bigint"
+      ? row.factAmountCents
+      : BigInt(row.factAmountCents);
+  }
+  if (row.amountCents !== undefined && row.amountCents !== null) {
+    return typeof row.amountCents === "bigint" ? row.amountCents : BigInt(row.amountCents);
+  }
+  return 0n;
+}
+
+function controlFactAmountYuan4Units(row: OperatingControlImpactRow): bigint {
+  if (row.factNumericProtocolVersion === 2 && row.factAmountYuan !== undefined && row.factAmountYuan !== null) {
+    return parseYuan4Units(row.factAmountYuan);
+  }
+  if (row.factAmountCents !== undefined && row.factAmountCents !== null) {
+    const cents =
+      typeof row.factAmountCents === "bigint"
+        ? row.factAmountCents
+        : BigInt(row.factAmountCents);
+    return cents * 100n;
+  }
+  return impactAmountYuan4Units(row);
+}
+
+function signedControlOpeningUnits(
+  amountUnits: bigint,
+  entryKind: string | null | undefined,
+  factDirection: string | null | undefined
+): bigint {
+  return entryKind === "reversal" || factDirection === "inflow" ? -amountUnits : amountUnits;
+}
+
+function effectiveControlSnapshot(row: OperatingControlImpactRow): Record<string, unknown> {
+  if (row.sourceSnapshot && typeof row.sourceSnapshot === "object" && !Array.isArray(row.sourceSnapshot)) {
+    return row.sourceSnapshot as Record<string, unknown>;
+  }
+  return {
+    ...(row.relationship ? { relationship: row.relationship } : {}),
+    ...(row.contractKind ? { contractKind: row.contractKind } : {}),
+    ...(row.fundOpeningTreatment ? { fundOpeningTreatment: row.fundOpeningTreatment } : {})
+  };
+}
+
+type DownstreamControlBucket = "inside" | "outside" | "non_contract";
+
+function resolveDownstreamBucket(
+  row: OperatingControlImpactRow,
+  hasExcludeInternal: boolean
+): DownstreamControlBucket | null {
+  if (hasExcludeInternal) return null;
+  const snapshot = effectiveControlSnapshot(row);
+  const relationship = operatingContractRelationship(row.sourceType, snapshot);
+  if (
+    relationship === "upward" ||
+    relationship === "owner" ||
+    row.relationship === "upward" ||
+    row.contractKind === "upward"
+  ) {
+    return null;
+  }
+  if (
+    relationship === "outside" ||
+    (row.sourceType === "signed_contract_settlement" && row.contractKind === "outside_fact")
+  ) {
+    return "outside";
+  }
+  if (relationship === "non_contract") {
+    return "non_contract";
+  }
+  return "inside";
+}
+
+function isOwnerControlExternalRefundFact(
+  sourceType: string,
+  source: Record<string, unknown>
+): boolean {
+  return (
+    sourceType === "spot_procurement_refund" ||
+    (sourceType === "temporary_contract_advance_event" &&
+      controlJsonText(source.eventKind) === "refund")
+  );
+}
+
+function ownerControlOutboundLoanOffsetUnits(
+  first: OperatingControlImpactRow,
+  source: Record<string, unknown>
+): bigint {
+  if (first.sourceType !== "payment_execution" || first.factKind !== "downstream_payment") {
+    return 0n;
+  }
+  if (controlJsonText(controlJsonRecord(source.registeredFunding).openingTreatment) === "included") {
+    return 0n;
+  }
+  const offset = controlJsonRecord(source.outboundLoanOffset);
+  if (controlJsonText(offset.status) === "reversed") {
+    return 0n;
+  }
+  const offsetCents = controlNonNegBigInt(offset.offsetAmountCents);
+  const factCents = controlFactAmountCents(first);
+  if (offsetCents === null || offsetCents <= 0n || (factCents > 0n && offsetCents > factCents)) {
+    return 0n;
+  }
+  const units = offsetCents * 100n;
+  return first.entryKind === "reversal" ? -units : units;
+}
+
+function ownerControlZeroCashOpeningPaidUnits(params: {
+  first: OperatingControlImpactRow;
+  source: Record<string, unknown>;
+  payableSignedUnits: bigint;
+  payableImpactCount: number;
+  confirmedCostSignedUnits: bigint;
+  confirmedCostImpactCount: number;
+  impactCount: number;
+}): bigint {
+  const {
+    first,
+    source,
+    payableSignedUnits,
+    payableImpactCount,
+    confirmedCostSignedUnits,
+    confirmedCostImpactCount,
+    impactCount
+  } = params;
+  const factUnits = controlFactAmountYuan4Units(first);
+  const factCents = controlFactAmountCents(first);
+
+  // ① 历史合同付款事实（含简易接管、Pre-Wave-3A 超结预付、零结算纯预付及通用类历史成本）
+  if (first.sourceType === "contract_takeover_historical_payment") {
+    const simpleMode =
+      controlJsonText(source.simpleOpeningPaidMode) ??
+      controlJsonText(source.simpleOpeningPaidCorrectionMode) ??
+      controlJsonText(source.mode);
+    const isUpward =
+      first.factKind === "fund_movement" ||
+      simpleMode === "upward_receivable_offset" ||
+      controlJsonText(source.contractRelationship) === "upward";
+    if (isUpward) return 0n;
+    if (first.factKind === "downstream_payment") {
+      if (simpleMode === "settlement_payable_offset") {
+        let effectiveUnits = factUnits;
+        if ((first.entryKind ?? "original") === "original") {
+          const totalHistoricalPaidCents = controlNonNegBigInt(source.totalHistoricalPaidCents);
+          if (totalHistoricalPaidCents !== null && totalHistoricalPaidCents > factCents) {
+            effectiveUnits = totalHistoricalPaidCents * 100n;
+          }
+        }
+        return signedControlOpeningUnits(effectiveUnits, first.entryKind, first.factDirection);
+      }
+      if (payableImpactCount > 0) {
+        return -payableSignedUnits;
+      }
+      return signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+    }
+    if (first.factKind === "expense" && simpleMode === "generic_historical_cost") {
+      return confirmedCostImpactCount > 0 ? confirmedCostSignedUnits : 0n;
+    }
+    return 0n;
+  }
+
+  // ② 费用报销 / 无合同付款执行（已含期初）
+  if (
+    (first.sourceType === "expense_claim_payment_execution" ||
+      first.sourceType === "expense_claim_execution") &&
+    (controlJsonText(source.openingTreatment) === "included_in_opening" ||
+      controlJsonText(controlJsonRecord(source.registeredFunding).openingTreatment) ===
+        "included_in_opening")
+  ) {
+    return payableImpactCount > 0
+      ? -payableSignedUnits
+      : signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  // ③ 零星采购付款执行（已含期初）
+  if (
+    first.sourceType === "spot_procurement_payment_execution" &&
+    (controlJsonText(source.openingTreatment) === "included_in_opening" ||
+      controlJsonText(controlJsonRecord(source.registeredFunding).openingTreatment) ===
+        "included_in_opening")
+  ) {
+    return payableImpactCount > 0
+      ? -payableSignedUnits
+      : signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  // ④ 线下已付补录（非员工借款且无资金分录，即 included_in_opening）
+  if (first.sourceType === "offline_paid_backfill" && first.factKind !== "employee_loan") {
+    return confirmedCostImpactCount > 0
+      ? confirmedCostSignedUnits
+      : signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  // ⑤ 历史费用批次 / 历史费用更正（已付 / 部分已付且无资金分录）
+  if (
+    first.sourceType === "history_expense_batch" ||
+    first.sourceType === "history_expense_correction"
+  ) {
+    const factMeta = controlJsonRecord(source.fact);
+    const valuesMeta = controlJsonRecord(source.values);
+    const originalValuesMeta = controlJsonRecord(source.originalValues);
+    const paymentStatus =
+      controlJsonText(factMeta.paymentStatus) ??
+      controlJsonText(valuesMeta.paymentStatus) ??
+      controlJsonText(originalValuesMeta.paymentStatus) ??
+      controlJsonText(source.paymentStatus);
+    if (paymentStatus === "paid") {
+      return confirmedCostImpactCount > 0
+        ? confirmedCostSignedUnits
+        : first.entryKind === "reversal"
+          ? -factUnits
+          : factUnits;
+    }
+    if (paymentStatus === "partially_paid") {
+      const explicitPaidCents =
+        controlNonNegBigInt(factMeta.paidAmountCents) ??
+        controlNonNegBigInt(source.paidAmountCents) ??
+        controlYuanAsCents(valuesMeta.paidAmountYuan) ??
+        controlYuanAsCents(originalValuesMeta.paidAmountYuan) ??
+        controlYuanAsCents(source.paidAmountYuan);
+      if (explicitPaidCents !== null) {
+        const isNegative =
+          confirmedCostImpactCount > 0
+            ? confirmedCostSignedUnits < 0n
+            : first.entryKind === "reversal";
+        return (isNegative ? -explicitPaidCents : explicitPaidCents) * 100n;
+      }
+      if (confirmedCostImpactCount > 0) {
+        return confirmedCostSignedUnits - payableSignedUnits;
+      }
+    }
+    return 0n;
+  }
+
+  // ⑥ 历史经营接管下游已付（无资金分录）
+  if (first.sourceType === "operating_takeover" && first.factKind === "downstream_payment") {
+    return payableImpactCount > 0
+      ? -payableSignedUnits
+      : signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  // ⑦ 合同付款执行（已含期初，无资金分录）
+  if (
+    first.sourceType === "payment_execution" &&
+    controlJsonText(controlJsonRecord(source.registeredFunding).openingTreatment) === "included" &&
+    impactCount > 0
+  ) {
+    return payableImpactCount > 0
+      ? -payableSignedUnits
+      : signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  // ⑧ 待补合同暂付款执行（已含期初，无现金分录）
+  if (
+    first.sourceType === "temporary_contract_advance_event" &&
+    controlJsonText(source.eventKind) === "execution" &&
+    (controlJsonText(source.openingTreatment) === "included_in_opening" ||
+      controlJsonText(controlJsonRecord(source.registeredFunding).openingTreatment) ===
+        "included_in_opening") &&
+    impactCount > 0
+  ) {
+    return signedControlOpeningUnits(factUnits, first.entryKind, first.factDirection);
+  }
+
+  return 0n;
+}
+
+function projectionFactToControlImpactRows(
+  fact: ProjectionFactInput
+): OperatingControlImpactRow[] {
+  const source = controlJsonRecord(fact.sourceSnapshot);
+  return fact.impacts.map((impact) => ({
+    factId: fact.id,
+    projectId: fact.projectId,
+    sourceBusinessId: fact.sourceBusinessId,
+    occurredAt: fact.occurredAt,
+    factKind: fact.factKind,
+    sourceType: fact.sourceType,
+    entryKind: fact.entryKind,
+    factDirection: fact.direction,
+    factNumericProtocolVersion: 1,
+    factAmountCents: fact.amountCents,
+    factAmountYuan: null,
+    sourceSnapshot: fact.sourceSnapshot,
+    impactKind: impact.impactKind,
+    direction: impact.direction,
+    numericProtocolVersion: 1,
+    amountCents: impact.amountCents,
+    amountYuan: null,
+    contractKind: controlJsonText(source.contractKind),
+    relationship: controlJsonText(source.contractRelationship) ?? controlJsonText(source.relationship),
+    projectConsolidation: controlJsonText(controlJsonRecord(impact.impactSnapshot).projectConsolidation),
+    fundOpeningTreatment: controlJsonText(source.fundOpeningTreatment)
+  }));
+}
+
 export function summarizeOwnerControlFromOperatingImpacts(
-  rows: ReadonlyArray<OperatingControlImpactRow>
+  rows: ReadonlyArray<OperatingControlImpactRow>,
+  adjustments?: OwnerControlSyntheticAdjustments
 ): OwnerSettlementPaymentSummary {
   let ownerSettledUnits = 0n;
   let ownerPaidUnits = 0n;
@@ -212,71 +579,176 @@ export function summarizeOwnerControlFromOperatingImpacts(
   let downstreamOffBookSettledUnits = 0n;
   let downstreamInBookPaidUnits = 0n;
   let downstreamOffBookPaidUnits = 0n;
+  let downstreamNonContractPaidUnits = 0n;
 
-  for (const row of rows) {
-    if (row.direction !== "increase" && row.direction !== "decrease") continue;
-    const absUnits = impactAmountYuan4Units(row);
-    const signedUnits = row.direction === "decrease" ? -absUnits : absUnits;
-
-    if (row.factKind === "owner_settlement" && row.impactKind === "confirmed_income") {
-      ownerSettledUnits += signedUnits;
-      continue;
+  // ① 按 factId 分组，防止同一事实同时含资金分录与应付分录时双算
+  const groups = new Map<string, OperatingControlImpactRow[]>();
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    const key =
+      typeof row.factId === "string" && row.factId.trim().length > 0
+        ? row.factId.trim()
+        : `__row_${index}`;
+    const list = groups.get(key);
+    if (list) {
+      list.push(row);
+    } else {
+      groups.set(key, [row]);
     }
+  }
 
+  // ⑤ 跨源结算去重（与 OperatingProjectionService 共用 settlement-source-dedup.ts 规则）
+  const settlementCandidates = new SettlementProjectionCandidates();
+  for (const [factKey, group] of groups.entries()) {
+    const first = group[0]!;
     if (
-      row.factKind === "owner_payment" &&
-      (row.impactKind === "construction_enterprise_funds_increase" ||
-        row.impactKind === "company_project_funds_increase")
+      first.factKind === "downstream_settlement" &&
+      (SETTLEMENT_SOURCE_TYPES as readonly string[]).includes(first.sourceType)
     ) {
-      ownerPaidUnits += signedUnits;
-      continue;
+      const snapshot = effectiveControlSnapshot(first);
+      const isV2 =
+        first.factNumericProtocolVersion === 2 ||
+        (first.factNumericProtocolVersion == null && first.numericProtocolVersion === 2);
+      const amountCents = isV2 ? null : controlFactAmountCents(first);
+      const rawYuan = first.factAmountYuan ?? first.amountYuan;
+      const amountYuan = isV2 && rawYuan !== null && rawYuan !== undefined
+        ? formatYuan4Units(parseYuan4Units(rawYuan)).replace(/^-/, "")
+        : null;
+      settlementCandidates.add({
+        id: factKey,
+        projectId: first.projectId ?? "",
+        sourceType: first.sourceType,
+        sourceSnapshot: snapshot,
+        amountCents,
+        amountYuan
+      });
     }
+  }
+  const { suppressedFactIds } = settlementCandidates.resolve();
 
-    if (
-      row.factKind === "owner_payment" &&
-      row.impactKind === "receivable_decrease" &&
-      row.fundOpeningTreatment === "included_in_opening"
-    ) {
-      ownerPaidUnits += -signedUnits;
-      continue;
+  const addPaidToBucket = (bucket: DownstreamControlBucket, units: bigint) => {
+    if (units === 0n) return;
+    if (bucket === "outside") {
+      downstreamOffBookPaidUnits += units;
+    } else if (bucket === "non_contract") {
+      downstreamNonContractPaidUnits += units;
+    } else {
+      downstreamInBookPaidUnits += units;
     }
+  };
 
-    if (
-      row.factKind === "downstream_settlement" &&
-      (row.impactKind === "payable_increase" || row.impactKind === "payable_decrease") &&
-      row.projectConsolidation !== "exclude_internal" &&
-      row.relationship !== "upward"
-    ) {
-      const isOffBook =
-        row.sourceType === "project_affiliate_settlement_fact" ||
-        (row.sourceType === "signed_contract_settlement" && row.contractKind === "outside_fact");
-      if (isOffBook) {
-        downstreamOffBookSettledUnits += signedUnits;
-      } else {
-        downstreamInBookSettledUnits += signedUnits;
+  for (const [factKey, group] of groups.entries()) {
+    const first = group[0]!;
+    const source = effectiveControlSnapshot(first);
+    const hasExcludeInternal = group.some(
+      (row) => row.projectConsolidation === "exclude_internal"
+    );
+
+    let factHasCashImpact = false;
+    let cashNetUnits = 0n;
+    let payableSignedUnits = 0n;
+    let payableImpactCount = 0;
+    let confirmedCostSignedUnits = 0n;
+    let confirmedCostImpactCount = 0;
+
+    for (const row of group) {
+      if (row.direction !== "increase" && row.direction !== "decrease") continue;
+      const absUnits = impactAmountYuan4Units(row);
+      const signedUnits = row.direction === "decrease" ? -absUnits : absUnits;
+
+      if (row.factKind === "owner_settlement" && row.impactKind === "confirmed_income") {
+        ownerSettledUnits += signedUnits;
+        continue;
       }
-      continue;
-    }
 
-    if (
-      row.factKind === "downstream_payment" &&
-      OWNER_PAYMENT_EXTERNAL_IMPACT_KINDS.has(row.impactKind)
-    ) {
-      // Cash decrease means actual outflow (+paid); cash increase means reversal/refund (-paid).
-      const paidDeltaUnits = -signedUnits;
-      if (row.sourceType === "project_affiliate_payment_fact") {
-        downstreamOffBookPaidUnits += paidDeltaUnits;
-      } else {
-        downstreamInBookPaidUnits += paidDeltaUnits;
+      if (
+        row.factKind === "owner_payment" &&
+        (row.impactKind === "construction_enterprise_funds_increase" ||
+          row.impactKind === "company_project_funds_increase")
+      ) {
+        ownerPaidUnits += signedUnits;
+        continue;
+      }
+
+      if (
+        row.factKind === "owner_payment" &&
+        row.impactKind === "receivable_decrease" &&
+        (row.fundOpeningTreatment === "included_in_opening" ||
+          controlJsonText(source.fundOpeningTreatment) === "included_in_opening")
+      ) {
+        ownerPaidUnits += -signedUnits;
+        continue;
+      }
+
+      if (
+        row.factKind === "downstream_settlement" &&
+        (row.impactKind === "payable_increase" || row.impactKind === "payable_decrease") &&
+        !suppressedFactIds.has(factKey) &&
+        row.projectConsolidation !== "exclude_internal"
+      ) {
+        const bucket = resolveDownstreamBucket(row, false);
+        if (bucket === "outside") {
+          downstreamOffBookSettledUnits += signedUnits;
+        } else if (bucket === "inside") {
+          downstreamInBookSettledUnits += signedUnits;
+        }
+      }
+
+      if (OWNER_PAYMENT_EXTERNAL_IMPACT_KINDS.has(row.impactKind)) {
+        factHasCashImpact = true;
+        cashNetUnits += signedUnits;
+      } else if (row.impactKind === "payable_increase" || row.impactKind === "payable_decrease") {
+        payableSignedUnits += signedUnits;
+        payableImpactCount += 1;
+      } else if (row.impactKind === "confirmed_cost") {
+        confirmedCostSignedUnits += signedUnits;
+        confirmedCostImpactCount += 1;
       }
     }
+
+    const paidBucket = resolveDownstreamBucket(first, hasExcludeInternal);
+    if (!paidBucket) continue;
+
+    // ⑥ 对外出借抵扣实付额（同时覆盖部分抵扣与 100% 全额抵扣，不与 included_in_opening 重复）
+    const outboundLoanOffsetUnits = ownerControlOutboundLoanOffsetUnits(first, source);
+
+    if (factHasCashImpact) {
+      const tracksCashPaid =
+        first.factKind === "downstream_payment" ||
+        (first.sourceType === "offline_paid_backfill" && first.factKind !== "employee_loan") ||
+        isOwnerControlExternalRefundFact(first.sourceType, source);
+      if (tracksCashPaid) {
+        // 资金减少表示对外实付（+paid）；资金增加（含公共现金退款 public_cash_funds_increase）表示退回/冲销（-paid）
+        addPaidToBucket(paidBucket, -cashNetUnits + outboundLoanOffsetUnits);
+      }
+    } else if (cashNetUnits === 0n) {
+      // ① 零现金期初已付与 100% 出借抵扣实付（仅在 !factHasCashImpact 时生效，绝不双算）
+      const openingPaidUnits = ownerControlZeroCashOpeningPaidUnits({
+        first,
+        source,
+        payableSignedUnits,
+        payableImpactCount,
+        confirmedCostSignedUnits,
+        confirmedCostImpactCount,
+        impactCount: group.length
+      });
+      addPaidToBucket(paidBucket, openingPaidUnits + outboundLoanOffsetUnits);
+    }
+  }
+
+  // ④ 合并 4 类合成投影源调整（退款 / 金额更正 / 现金回流冲减）
+  if (adjustments) {
+    downstreamInBookPaidUnits += adjustments.inBookPaidDeltaUnits ?? 0n;
+    downstreamOffBookPaidUnits += adjustments.offBookPaidDeltaUnits ?? 0n;
+    downstreamNonContractPaidUnits += adjustments.nonContractPaidDeltaUnits ?? 0n;
   }
 
   const ownerReceivableUnits = ownerSettledUnits - ownerPaidUnits;
   const downstreamTotalSettledUnits =
     downstreamInBookSettledUnits + downstreamOffBookSettledUnits;
   const settlementVarianceUnits = ownerSettledUnits - downstreamTotalSettledUnits;
-  const downstreamTotalPaidUnits = downstreamInBookPaidUnits + downstreamOffBookPaidUnits;
+  const downstreamTotalPaidUnits =
+    downstreamInBookPaidUnits + downstreamOffBookPaidUnits + downstreamNonContractPaidUnits;
   const paymentVarianceUnits = ownerPaidUnits - downstreamTotalPaidUnits;
 
   return {
@@ -290,6 +762,7 @@ export function summarizeOwnerControlFromOperatingImpacts(
     isOverSettled: settlementVarianceUnits < 0n,
     downstreamInBookPaidYuan: formatYuan4Units(downstreamInBookPaidUnits),
     downstreamOffBookPaidYuan: formatYuan4Units(downstreamOffBookPaidUnits),
+    downstreamNonContractPaidYuan: formatYuan4Units(downstreamNonContractPaidUnits),
     downstreamTotalPaidYuan: formatYuan4Units(downstreamTotalPaidUnits),
     paymentVarianceYuan: formatYuan4Units(paymentVarianceUnits),
     isOverPaid: paymentVarianceUnits < 0n
@@ -1248,8 +1721,18 @@ export async function getOwnerSettlementPaymentOverview(
       }),
       tx.$queryRaw<OperatingControlImpactRow[]>`
         SELECT
+          f."id" AS "factId",
+          f."projectId" AS "projectId",
+          f."sourceBusinessId" AS "sourceBusinessId",
+          f."occurredAt" AS "occurredAt",
           f."factKind" AS "factKind",
           f."sourceType" AS "sourceType",
+          f."entryKind" AS "entryKind",
+          f."direction" AS "factDirection",
+          f."numericProtocolVersion" AS "factNumericProtocolVersion",
+          f."amountCents" AS "factAmountCents",
+          f."amountYuan"::text AS "factAmountYuan",
+          f."sourceSnapshot" AS "sourceSnapshot",
           i."impactKind" AS "impactKind",
           i."direction" AS "direction",
           i."numericProtocolVersion" AS "numericProtocolVersion",
@@ -1266,12 +1749,18 @@ export async function getOwnerSettlementPaymentOverview(
         WHERE f."projectId" = ${projectId}
           AND f."status" = 'confirmed'
           AND f."evidenceLevel" IN ('A', 'B')
-          AND i."direction" IN ('increase', 'decrease')
-          AND f."factKind" IN (
-            'owner_settlement',
-            'owner_payment',
-            'downstream_settlement',
-            'downstream_payment'
+          AND (
+            f."factKind" IN (
+              'owner_settlement',
+              'owner_payment',
+              'downstream_settlement',
+              'downstream_payment',
+              'expense'
+            )
+            OR f."sourceType" IN (
+              'spot_procurement_refund',
+              'temporary_contract_advance_event'
+            )
           )
       `
     ]);
@@ -1443,7 +1932,229 @@ export async function getOwnerSettlementPaymentOverview(
       return b.recordedAt.localeCompare(a.recordedAt);
     });
 
-    const summary = summarizeOwnerControlFromOperatingImpacts(impactRows);
+    const now = new Date();
+    const coveredTakeoverIds = new Set<string>();
+    const coveredTakeoverCorrectionIds = new Set<string>();
+    const coveredOfflineBackfillIds = new Set<string>();
+    const excludedFactIds = new Set<string>();
+    for (const row of impactRows) {
+      if (row.projectConsolidation === "exclude_internal" && typeof row.factId === "string" && row.factId.trim()) {
+        excludedFactIds.add(row.factId.trim());
+      }
+    }
+    const paymentExecutionMetaById = new Map<
+      string,
+      { amountCents: bigint; paidAt: Date; bucket: DownstreamControlBucket }
+    >();
+    const expenseExecutionIds = new Set<string>();
+
+    for (const row of impactRows) {
+      if (row.sourceBusinessId) {
+        const coveredTakeoverId = extractCoveredTakeoverIdFromFact({
+          sourceType: row.sourceType,
+          sourceBusinessId: row.sourceBusinessId,
+          entryKind: row.entryKind ?? "original",
+          evidenceLevel: "A",
+          sourceSnapshot: row.sourceSnapshot
+        });
+        if (coveredTakeoverId) coveredTakeoverIds.add(coveredTakeoverId);
+        if (
+          row.sourceType === "contract_takeover_historical_payment" &&
+          row.sourceBusinessId.startsWith(SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX)
+        ) {
+          const corrId = row.sourceBusinessId
+            .slice(SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX.length)
+            .trim();
+          if (corrId) coveredTakeoverCorrectionIds.add(corrId);
+        }
+        if (row.sourceType === "offline_paid_backfill") {
+          coveredOfflineBackfillIds.add(row.sourceBusinessId);
+        }
+        const factKey = typeof row.factId === "string" ? row.factId.trim() : "";
+        const isExcludedFact =
+          row.projectConsolidation === "exclude_internal" ||
+          (factKey.length > 0 && excludedFactIds.has(factKey));
+        if (
+          row.sourceType === "payment_execution" &&
+          row.factKind === "downstream_payment" &&
+          (row.entryKind ?? "original") === "original" &&
+          !paymentExecutionMetaById.has(row.sourceBusinessId)
+        ) {
+          const bucket = resolveDownstreamBucket(row, isExcludedFact);
+          if (bucket) {
+            const paidAt =
+              row.occurredAt instanceof Date
+                ? row.occurredAt
+                : typeof row.occurredAt === "string" && row.occurredAt
+                  ? new Date(row.occurredAt)
+                  : now;
+            paymentExecutionMetaById.set(row.sourceBusinessId, {
+              amountCents: controlFactAmountCents(row),
+              paidAt: Number.isFinite(paidAt.getTime()) ? paidAt : now,
+              bucket
+            });
+          }
+        }
+        if (row.sourceType === "expense_claim_payment_execution" && !isExcludedFact) {
+          expenseExecutionIds.add(row.sourceBusinessId);
+        }
+      }
+    }
+
+    const paymentExecutionIds = Array.from(paymentExecutionMetaById.keys());
+    const txDelegates = tx as unknown as {
+      paymentExecutionRefund?: Prisma.TransactionClient["paymentExecutionRefund"];
+      paymentExecutionCorrection?: Prisma.TransactionClient["paymentExecutionCorrection"];
+    };
+    const [
+      uncoveredAdvanceTakeovers,
+      activeOfflineBackfills,
+      activeCashReturns,
+      paymentExecutionCorrections,
+      paymentExecutionRefunds
+    ] = await Promise.all([
+      loadUncoveredHistoricalAdvanceTakeovers(
+        tx,
+        [projectId],
+        now,
+        now,
+        coveredTakeoverIds,
+        coveredTakeoverCorrectionIds
+      ),
+      loadActiveOfflinePaidBackfills(tx, [projectId], now, now),
+      loadActiveProjectCashReturns(tx, [projectId], now, now),
+      paymentExecutionIds.length > 0 &&
+      typeof txDelegates.paymentExecutionCorrection?.findMany === "function"
+        ? txDelegates.paymentExecutionCorrection.findMany({
+            where: {
+              paymentExecutionId: { in: paymentExecutionIds },
+              status: "confirmed"
+            },
+            orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+            select: {
+              paymentExecutionId: true,
+              originalAmountCents: true,
+              correctedAmountCents: true,
+              amountDeltaCents: true,
+              originalPaidAt: true,
+              correctedPaidAt: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof txDelegates.paymentExecutionRefund?.findMany === "function"
+        ? txDelegates.paymentExecutionRefund.findMany({
+            where: {
+              projectId,
+              executionType: {
+                in: ["payment_execution", "expense_claim_payment_execution"]
+              }
+            },
+            select: {
+              id: true,
+              executionType: true,
+              paymentExecutionId: true,
+              expenseClaimPaymentExecutionId: true,
+              amountCents: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+
+    let inBookPaidDeltaUnits = 0n;
+    let offBookPaidDeltaUnits = 0n;
+    let nonContractPaidDeltaUnits = 0n;
+    const addSyntheticDelta = (bucket: DownstreamControlBucket, deltaUnits: bigint) => {
+      if (deltaUnits === 0n) return;
+      if (bucket === "outside") offBookPaidDeltaUnits += deltaUnits;
+      else if (bucket === "non_contract") nonContractPaidDeltaUnits += deltaUnits;
+      else inBookPaidDeltaUnits += deltaUnits;
+    };
+
+    const syntheticProjectMeta = { id: project.id, code: "", name: project.name };
+    const syntheticImpactRows: OperatingControlImpactRow[] = [];
+    for (const takeover of uncoveredAdvanceTakeovers) {
+      syntheticImpactRows.push(
+        ...projectionFactToControlImpactRows(
+          uncoveredHistoricalAdvanceProjectionFact(takeover, syntheticProjectMeta)
+        )
+      );
+    }
+    for (const backfill of activeOfflineBackfills) {
+      if (coveredOfflineBackfillIds.has(backfill.id)) continue;
+      if (backfill.businessType === "employee_loan") {
+        // 员工借款放款本身属往来暂支而非下游费用实付；仅已转费用冲抵的部分计入非合同实付
+        if (backfill.loanOffsetAmountCents > 0n) {
+          addSyntheticDelta("non_contract", backfill.loanOffsetAmountCents * 100n);
+        }
+        continue;
+      }
+      for (const fact of offlinePaidBackfillProjectionFacts(backfill, syntheticProjectMeta)) {
+        syntheticImpactRows.push(...projectionFactToControlImpactRows(fact));
+      }
+    }
+
+    const correctionsByExecId = new Map<string, typeof paymentExecutionCorrections>();
+    for (const corr of paymentExecutionCorrections) {
+      const list = correctionsByExecId.get(corr.paymentExecutionId) ?? [];
+      list.push(corr);
+      correctionsByExecId.set(corr.paymentExecutionId, list);
+    }
+    for (const [execId, meta] of paymentExecutionMetaById.entries()) {
+      const corrs = correctionsByExecId.get(execId);
+      if (!corrs?.length) continue;
+      const resolved = resolveCorrectionState(
+        { amountCents: meta.amountCents, paidAt: meta.paidAt },
+        corrs
+      );
+      const deltaCents = resolved.amountCents - meta.amountCents;
+      if (deltaCents !== 0n) {
+        addSyntheticDelta(meta.bucket, deltaCents * 100n);
+      }
+    }
+
+    for (const refund of paymentExecutionRefunds) {
+      if (refund.amountCents <= 0n) continue;
+      if (refund.executionType === "payment_execution" && refund.paymentExecutionId) {
+        const meta = paymentExecutionMetaById.get(refund.paymentExecutionId);
+        if (meta) {
+          addSyntheticDelta(meta.bucket, -refund.amountCents * 100n);
+        }
+      } else if (
+        refund.executionType === "expense_claim_payment_execution" &&
+        refund.expenseClaimPaymentExecutionId &&
+        expenseExecutionIds.has(refund.expenseClaimPaymentExecutionId)
+      ) {
+        addSyntheticDelta("non_contract", -refund.amountCents * 100n);
+      }
+    }
+
+    for (const cashReturn of activeCashReturns) {
+      if (
+        !cashReturn.projectId ||
+        cashReturn.attributionScope === "company_pool" ||
+        cashReturn.openingTreatment === "included_in_opening" ||
+        !cashReturn.reduceOriginalCost ||
+        cashReturn.netCashReceivedCents <= 0n
+      ) {
+        continue;
+      }
+      const bucket: DownstreamControlBucket =
+        cashReturn.sourceKind === "inside_contract"
+          ? "inside"
+          : cashReturn.sourceKind === "outside_contract"
+            ? "outside"
+            : "non_contract";
+      addSyntheticDelta(bucket, -cashReturn.netCashReceivedCents * 100n);
+    }
+
+    const summary = summarizeOwnerControlFromOperatingImpacts(
+      [...impactRows, ...syntheticImpactRows],
+      {
+        inBookPaidDeltaUnits,
+        offBookPaidDeltaUnits,
+        nonContractPaidDeltaUnits
+      }
+    );
     const defaultOwnerName = resolveDefaultOwnerName({
       ownerContracts,
       latestSettlementOwnerName: settlementEntries[0]?.ownerName ?? settlements[0]?.ownerName ?? null,

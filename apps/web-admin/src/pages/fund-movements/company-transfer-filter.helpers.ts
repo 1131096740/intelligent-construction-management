@@ -8,6 +8,7 @@ export type CompanyTransferStatusFilter =
   | "approved"
   | "in_progress"
   | "completed"
+  | "returned_funds"
   | "rejected"
   | "abandoned";
 
@@ -21,6 +22,7 @@ export const COMPANY_TRANSFER_STATUS_OPTIONS: ReadonlyArray<{
   { value: "approved", label: "已通过待转账" },
   { value: "in_progress", label: "执行中 / 在途" },
   { value: "completed", label: "已完成" },
+  { value: "returned_funds", label: "款项已退回" },
   { value: "rejected", label: "已退回 / 驳回" },
   { value: "abandoned", label: "已放弃 / 撤回" }
 ];
@@ -35,6 +37,9 @@ export function classifyCompanyTransferStatus(
   if (code === "draft" || label === "草稿") return "draft";
   if (code === "approved" && /已按实结清|已结清/u.test(label)) {
     return "completed";
+  }
+  if (code === "returned_funds" || /款项已退回/u.test(label)) {
+    return "returned_funds";
   }
   if (
     code === "abandoned" ||
@@ -58,7 +63,7 @@ export function classifyCompanyTransferStatus(
     code === "settled" ||
     code === "paid" ||
     code === "closed" ||
-    /已完成|已结清|已付清|已全额/u.test(label)
+    /已完成|执行完成|已结清|已付清|已全额/u.test(label)
   ) {
     return "completed";
   }
@@ -67,7 +72,7 @@ export function classifyCompanyTransferStatus(
     code === "in_transit" ||
     code === "partially_paid" ||
     code === "partially_executed" ||
-    /在途|部分|执行中/u.test(label)
+    /在途|部分|执行中|已出款待到账|待到账/u.test(label)
   ) {
     return "in_progress";
   }
@@ -75,7 +80,7 @@ export function classifyCompanyTransferStatus(
     code === "approved" ||
     code === "approved_pending_payment" ||
     code === "approved_pending_execution" ||
-    /已通过|待转账|待出款|待实付/u.test(label)
+    /已通过|已批准|待转账|待出款|待实付/u.test(label)
   ) {
     return "approved";
   }
@@ -89,7 +94,7 @@ export function resolveCompanyTransferStatusTone(
   const bucket = classifyCompanyTransferStatus(status, statusLabel);
   if (bucket === "completed") return "success";
   if (bucket === "approved" || bucket === "in_progress") return "primary";
-  if (bucket === "pending") return "warning";
+  if (bucket === "pending" || bucket === "returned_funds") return "warning";
   if (bucket === "rejected") return "danger";
   return "default";
 }
@@ -113,7 +118,7 @@ export function filterCompanyTransferRows(
   return rows.filter((row) => {
     if (statusFilter) {
       const bucket = classifyCompanyTransferStatus(row.status, row.statusLabel);
-      if (bucket !== statusFilter && row.status !== statusFilter) {
+      if (bucket !== statusFilter) {
         return false;
       }
     }

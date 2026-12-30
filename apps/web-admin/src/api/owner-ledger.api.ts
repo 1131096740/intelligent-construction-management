@@ -19,6 +19,7 @@ export interface OwnerSettlementPaymentSummary {
   isOverSettled: boolean;
   downstreamInBookPaidYuan: string;
   downstreamOffBookPaidYuan: string;
+  downstreamNonContractPaidYuan?: string;
   downstreamTotalPaidYuan: string;
   paymentVarianceYuan: string;
   isOverPaid: boolean;

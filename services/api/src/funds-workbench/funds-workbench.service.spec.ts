@@ -143,8 +143,8 @@ describe("FundsWorkbenchService", () => {
     const countSql = prisma.$queryRaw.mock.calls.map(([query]) =>
       (query as { strings: readonly string[] }).strings.join(" ")
     ).find((sql) => sql.includes("normalized AS"));
-    expect(countSql).toContain('CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN (\'reimbursement\', \'loan\')');
-    expect(countSql).toContain('- claim."fundedAmountCents", 0)');
+    expect(countSql).toContain('CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN (\'reimbursement\', \'incidental_expense\', \'loan\')');
+    expect(countSql).toContain('COALESCE(exp_ref."refundedCents", 0)');
     expect(countSql).not.toContain("jsonb_to_recordset");
     expect(countSql).toContain("WHERE FALSE");
     const completed = await service.list("finance-1", { view: "completed" });
@@ -2706,9 +2706,10 @@ describe("FundsWorkbenchService", () => {
     // All 3 SpotProcurementPayment references inside countFundsViewsInTransaction (ranked_refund_payments, evidence_payments, normalized) filter invalidatedAt IS NULL.
     expect(countSql.match(/FROM "SpotProcurementPayment" AS payment[\s\S]*?payment\."invalidatedAt" IS NULL/g)?.length).toBeGreaterThanOrEqual(1);
     const spotFromCount = (countSql.match(/FROM "SpotProcurementPayment" AS payment/g) ?? []).length;
+    const spotJoinCount = (countSql.match(/JOIN "SpotProcurementPayment" AS payment/g) ?? []).length;
     const spotInvalidatedCount = (countSql.match(/payment\."invalidatedAt" IS NULL/g) ?? []).length;
     expect(spotFromCount).toBe(3);
-    expect(spotInvalidatedCount).toBe(3);
+    expect(spotInvalidatedCount).toBe(spotFromCount + spotJoinCount);
 
     const narrowQueries = rawSqlQueries.filter(
       (sql) => !sql.includes("normalized AS") && sql.includes('FROM "SpotProcurementPayment" AS payment')
@@ -3219,5 +3220,192 @@ describe("FundsWorkbenchService", () => {
       `WHEN (CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - COALESCE(claim."voidedRemainingAmountCents", 0) ELSE claim."companyPayableAmountCents" END) <= 0`
     );
     expect(countSql).toContain("THEN 0::bigint");
+  });
+
+  it("P1-C #6/#7: computes paid/remaining for non-project incidental_expense, deducts refunds on non-project claims, and uses direct net executions for included_in_opening project expenses & spot procurements", async () => {
+    const now = new Date("2026-12-30T08:00:00.000Z");
+    const tx = {
+      $queryRaw: jest.fn(async (query: { strings: readonly string[] }) => {
+        const text = query.strings.join(" ");
+        if (text.includes('AS "all"')) {
+          return [{
+            all: 4n, pending_action: 0n, in_progress: 0n, pending_funds: 0n, partial_payment: 2n,
+            pending_refund: 0n, pending_evidence: 0n, completed: 2n,
+            contract_payment: 0n, spot_procurement_payment: 1n,
+            expense_reimbursement: 1n, incidental_expense: 2n, loan_disbursement: 0n
+          }];
+        }
+        if (text.includes('FROM "ExpenseClaimPaymentExecution"')) {
+          // Project-scoped incidental_expense paid via included_in_opening (50,000 gross - 0 refund = 50,000)
+          return [{ claimId: "inc-proj-open", paidCents: 50_000n }];
+        }
+        if (text.includes('FROM "PaymentExecutionRefund" AS ref') && text.includes('expense_claim_payment_execution')) {
+          // Non-project reimbursement refunded 3,000
+          return [{ claimId: "bx-nonproj-ref", refundedCents: 3_000n }];
+        }
+        if (text.includes('FROM "SpotProcurementPaymentExecution"')) {
+          // Project-scoped spot procurement paid via included_in_opening (120,000 net)
+          return [{ paymentId: "spot-proj-open", paidCents: 120_000n }];
+        }
+        return [];
+      }),
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", code: "XM-01", name: "示范项目" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "spot-exec-1",
+            paymentId: "spot-proj-open",
+            amountCents: 120_000n,
+            status: "confirmed",
+            reversedAt: null
+          }
+        ])
+      },
+      spotProcurementPaymentExecutionVoucher: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "spot-exec-1", fileId: "voucher-spot-1" }
+        ])
+      },
+      expenseClaimPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exp-exec-nonproj", expenseClaimId: "bx-nonproj-ref", amountCents: 10_000n },
+          { id: "exp-exec-proj-open", expenseClaimId: "inc-proj-open", amountCents: 50_000n }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { expenseClaimPaymentExecutionId: "exp-exec-nonproj", amountCents: 3_000n }
+        ])
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "voucher-spot-1", storageStatus: "active", storageKey: "k/v1" }
+        ])
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "spot-proj-open",
+            code: "LC-OPEN-01",
+            projectId: "p-1",
+            status: "paid",
+            paymentSubject: "company_bank",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            supplierName: "五金供应商",
+            purpose: "期初已含零星采购",
+            amountCents: 120_000n,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          // Real prod hit: non-project incidental_expense LXFY-20261214-002 (63,122.78 / paid 63,122.76 -> remaining 0.02)
+          {
+            id: "lxfy-nonproj-part",
+            code: "LXFY-20261214-002",
+            claimType: "incidental_expense",
+            loanFundingChannel: null,
+            paymentSubject: "company_bank",
+            status: "partially_paid",
+            projectId: null,
+            reason: "公司日常零星费用",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            payeeNameSnapshot: "供应商A",
+            requestedAmountCents: 6_312_278n,
+            companyPayableAmountCents: 6_312_278n,
+            fundedAmountCents: 6_312_276n,
+            voidedRemainingAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          },
+          // Non-project reimbursement with refund (10,000 funded - 3,000 refunded = 7,000 paid, 3,000 remaining)
+          {
+            id: "bx-nonproj-ref",
+            code: "BX-NONPROJ-REF",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "company_bank",
+            status: "partially_paid",
+            projectId: null,
+            reason: "公司日常报销含退款",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            payeeNameSnapshot: "员工B",
+            requestedAmountCents: 10_000n,
+            companyPayableAmountCents: 10_000n,
+            fundedAmountCents: 10_000n,
+            voidedRemainingAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          },
+          // Project-scoped incidental_expense paid via included_in_opening even with moneyComplete=false & empty sourceReferenceTotals
+          {
+            id: "inc-proj-open",
+            code: "LXFY-PROJ-OPEN",
+            claimType: "incidental_expense",
+            loanFundingChannel: null,
+            paymentSubject: "company_bank",
+            status: "paid",
+            projectId: "p-1",
+            reason: "挂项目期初已含零星费用",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            payeeNameSnapshot: "供应商C",
+            requestedAmountCents: 50_000n,
+            companyPayableAmountCents: 50_000n,
+            fundedAmountCents: 50_000n,
+            voidedRemainingAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      }
+    };
+    const localMe = {
+      getFundsPendingBusinessIdsInTransaction: jest.fn().mockResolvedValue({
+        contractPaymentIds: [],
+        spotPaymentIds: []
+      })
+    };
+    const localProjection = {
+      readFundsCompatibilitySnapshot: jest.fn(async (_uid, _input, readAdditional) => ({
+        integrity: { moneyComplete: false },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["p-1"], { readAt: now, moneyComplete: false })
+      }))
+    };
+    const localService = new FundsWorkbenchService(localMe as never, localProjection as never);
+
+    const allRes = await localService.list("u-fd", { view: "all" });
+    const byId = new Map(allRes.items.map((item) => [item.id, item]));
+    expect(byId.get("lxfy-nonproj-part")).toMatchObject({
+      paidAmountCents: "6312276",
+      remainingAmountCents: "2",
+      statusLabel: "部分支付"
+    });
+    expect(byId.get("bx-nonproj-ref")).toMatchObject({
+      paidAmountCents: "7000",
+      remainingAmountCents: "3000",
+      statusLabel: "部分支付"
+    });
+    expect(byId.get("inc-proj-open")).toMatchObject({
+      paidAmountCents: "50000",
+      remainingAmountCents: "0",
+      statusLabel: "已完成"
+    });
+    expect(byId.get("spot-proj-open")).toMatchObject({
+      paidAmountCents: "120000",
+      remainingAmountCents: "0",
+      statusLabel: "已完成"
+    });
   });
 });

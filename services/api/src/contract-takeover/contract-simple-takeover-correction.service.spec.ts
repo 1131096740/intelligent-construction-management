@@ -744,7 +744,23 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
     expect(state.appendedOperatingCalls).toHaveLength(1);
     expect(state.appendedOperatingCalls[0]).toMatchObject({
       entryKind: "correction",
-      actorUserId: "finance-director-1"
+      actorUserId: "finance-director-1",
+      input: expect.objectContaining({
+        amountCents: 30_000_00n,
+        direction: "outflow",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "payable_decrease",
+            amountCents: 10_000_00n,
+            direction: "decrease"
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          normalDeltaCents: "1000000",
+          advanceDeltaCents: "2000000",
+          bookingDeltaCents: "3000000"
+        })
+      })
     });
 
     // 2. 模拟后续结算抵扣了 15k 历史预付（剩余 balanceCents = 5k）
@@ -779,8 +795,29 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
       entryKind: "correction",
       amountCents: 5_000_00n // 满足 DB CHECK amountCents > 0
     });
-    // normalDelta 为 0，不新增经营应付分录
-    expect(state.appendedOperatingCalls).toHaveLength(1);
+    // P1-B #1: normalDelta 为 0 但 advanceDelta = -5k 时必须补写 advance_opening_paid_notice 经营更正事实，防历史已付漂移
+    expect(state.appendedOperatingCalls).toHaveLength(2);
+    expect(state.appendedOperatingCalls[1]).toMatchObject({
+      entryKind: "correction",
+      actorUserId: "finance-director-1",
+      input: expect.objectContaining({
+        amountCents: 5_000_00n,
+        direction: "inflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 5_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          normalDeltaCents: "0",
+          advanceDeltaCents: "-500000",
+          bookingDeltaCents: "-500000"
+        })
+      })
+    });
   });
 
   it("历史直接付款合同（legacy other + settlementMode=direct_payment）归档期初为 0 时首次调增写入 original 经营成本事实，二次调减写入 decrease 成本更正并保持重放一致", async () => {
@@ -977,5 +1014,75 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
         confirmationPassword: "correct-pass"
       })
     ).rejects.toThrow(ConflictException);
+  });
+
+  it("P1-B #1: 零结算纯预付合同（historicalSettledCents=0）首次更正与二次调增均写入 advance_opening_paid 经营事实", async () => {
+    const { service, state } = createHarness({
+      historicalSettledCents: 0n,
+      historicalPaidCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      existingOriginalOperatingFactId: null,
+      operatingLedgerEnabled: true
+    });
+
+    const sub1 = await service.submit(TAKEOVER_ID, "finance-staff-1", {
+      correctedHistoricalPaidCents: "2000000",
+      reason: "补录零结算历史纯预付 2 万",
+      attachmentFileId: FILE_ID_1,
+      applicationIdempotencyKey: "idem-zero-settle-adv-1"
+    });
+    await service.review(TAKEOVER_ID, sub1.id, "finance-director-1", {
+      decision: "approve",
+      confirmationPassword: "correct-pass"
+    });
+    expect(state.takeover.historicalPaidCents).toBe(0n);
+    expect(state.takeover.historicalAdvancePaidCents).toBe(20_000_00n);
+    expect(state.appendedOperatingCalls).toHaveLength(1);
+    expect(state.appendedOperatingCalls[0]).toMatchObject({
+      entryKind: "original",
+      input: expect.objectContaining({
+        amountCents: 20_000_00n,
+        direction: "outflow",
+        factKind: "downstream_payment",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 20_000_00n
+          })
+        ],
+        sourceSnapshot: expect.objectContaining({
+          simpleOpeningPaidCorrectionMode: "advance_opening_paid",
+          bookingDeltaCents: "2000000"
+        })
+      })
+    });
+
+    const sub2 = await service.submit(TAKEOVER_ID, "finance-staff-1", {
+      correctedHistoricalPaidCents: "3500000",
+      reason: "调增零结算历史纯预付至 3.5 万",
+      attachmentFileId: FILE_ID_2,
+      applicationIdempotencyKey: "idem-zero-settle-adv-2"
+    });
+    await service.review(TAKEOVER_ID, sub2.id, "finance-director-1", {
+      decision: "approve",
+      confirmationPassword: "correct-pass"
+    });
+    expect(state.takeover.historicalAdvancePaidCents).toBe(35_000_00n);
+    expect(state.appendedOperatingCalls).toHaveLength(2);
+    expect(state.appendedOperatingCalls[1]).toMatchObject({
+      entryKind: "correction",
+      input: expect.objectContaining({
+        amountCents: 15_000_00n,
+        direction: "outflow",
+        impacts: [
+          expect.objectContaining({
+            impactKind: "evidence_gap_notice",
+            direction: "notice",
+            amountCents: 15_000_00n
+          })
+        ]
+      })
+    });
   });
 });
