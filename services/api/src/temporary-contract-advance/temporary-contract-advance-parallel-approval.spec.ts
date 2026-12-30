@@ -3,7 +3,11 @@ import {
   ConflictException,
   ForbiddenException
 } from "@nestjs/common";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { ApprovalFreezeService } from "../approval/approval-freeze.service";
+
+const FUTURE_SIGN_DATE = chinaDateOnly(new Date(Date.now() + 15 * 86_400_000));
+const FUTURE_SIGN_DATE_NEXT = chinaDateOnly(new Date(Date.now() + 20 * 86_400_000));
 import { isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {
   buildParallelTemporaryAdvanceNodes,
@@ -242,7 +246,7 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
             payeeBankAccount: data.payeeBankAccount ?? null,
             expectedContractSummary: data.expectedContractSummary ?? "钢材急付",
             urgencyReason: data.urgencyReason ?? "抢工急付",
-            expectedSignDate: data.expectedSignDate ?? new Date("2026-12-30T00:00:00.000Z"),
+            expectedSignDate: data.expectedSignDate ?? new Date(`${FUTURE_SIGN_DATE}T00:00:00.000Z`),
             requestedAmountCents: data.requestedAmountCents ?? 15_000_000n,
             approvedAmountCents: data.approvedAmountCents ?? null,
             paidAmountCents: 0n,
@@ -492,7 +496,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeName: "贵州恒兴建材",
       expectedContractSummary: "抢工钢材采购",
       urgencyReason: "钢厂锁价急付",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "15000000",
       attachmentFileIds: ["file-1"]
     });
@@ -625,7 +629,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeName: "贵州恒兴建材",
       expectedContractSummary: "钢材急付",
       urgencyReason: "抢工急付",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "10000000",
       attachmentFileIds: ["file-1"]
     });
@@ -678,7 +682,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeName: "贵州恒兴建材",
       expectedContractSummary: "钢材急付",
       urgencyReason: "抢工急付",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "15000000",
       attachmentFileIds: ["file-1"]
     });
@@ -728,7 +732,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       expectedUpdatedAt: afterReturn.item.updatedAt,
       expectedContractSummary: "修订后钢材急付",
       urgencyReason: "补充附件重提",
-      expectedSignDate: "2026-12-31",
+      expectedSignDate: FUTURE_SIGN_DATE_NEXT,
       requestedAmountCents: "14000000"
     });
     const newApp = h.approvals.get(resubmitted.approvalInstanceId)!;
@@ -759,7 +763,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeBankAccount: null,
       expectedContractSummary: "历史在途急付",
       urgencyReason: "历史原因",
-      expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+      expectedSignDate: new Date(`${FUTURE_SIGN_DATE}T00:00:00.000Z`),
       requestedAmountCents: 10_000_000n,
       approvedAmountCents: null,
       paidAmountCents: 0n,
@@ -874,7 +878,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeBankAccount: null,
       expectedContractSummary: "临时吊车台班",
       urgencyReason: "应急吊装",
-      expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+      expectedSignDate: new Date(`${FUTURE_SIGN_DATE}T00:00:00.000Z`),
       requestedAmountCents: 2_000_000n,
       approvedAmountCents: 2_000_000n,
       paidAmountCents: 2_000_000n,
@@ -968,7 +972,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeBankAccount: null,
       expectedContractSummary: "临时台班",
       urgencyReason: "应急",
-      expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+      expectedSignDate: new Date(`${FUTURE_SIGN_DATE}T00:00:00.000Z`),
       requestedAmountCents: 2_000_000n,
       approvedAmountCents: 2_000_000n,
       paidAmountCents: 2_000_000n,
@@ -1093,7 +1097,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeName: "某材料商",
       expectedContractSummary: "待补签材料合同",
       urgencyReason: "紧急进场",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "1000000",
       attachmentFileIds: ["f-1"]
     });
@@ -1145,7 +1149,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     const resubmitted = await h.service.reviseAndSubmit(created.id, "u-applicant", {
       expectedContractSummary: "更新后合同摘要",
       urgencyReason: "补充紧急说明",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "1000000",
       expectedUpdatedAt: returnedView.item.updatedAt
     });
@@ -1204,7 +1208,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       payeeName: "贵州恒兴建材",
       expectedContractSummary: "抢工钢材",
       urgencyReason: "锁价急付",
-      expectedSignDate: "2026-12-30",
+      expectedSignDate: FUTURE_SIGN_DATE,
       requestedAmountCents: "15000000",
       attachmentFileIds: ["file-1"]
     });
