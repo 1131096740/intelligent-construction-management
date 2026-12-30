@@ -35,6 +35,22 @@ export const EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE =
 export const EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE =
   "employee_project_loan_entry";
 
+/**
+ * 解析费用报销/零星费用生效的承担债务公司主体（与审批入账及数据库约束口径严格一致）：
+ * - 当 `costBearingCompanySpecified === true` 时，以 `costBearingCompanyEntityId` 为唯一真相（允许 `null` 表示项目承担、无单一承担公司）；
+ * - 否则回退至历史/公司日常的 `companyEntityId`。
+ */
+export function resolveExpenseClaimDebtorCompanyId(claim: {
+  companyEntityId?: string | null;
+  costBearingCompanySpecified?: boolean | null;
+  costBearingCompanyEntityId?: string | null;
+}): string | null {
+  if (claim.costBearingCompanySpecified) {
+    return claim.costBearingCompanyEntityId?.trim() || null;
+  }
+  return claim.companyEntityId?.trim() || null;
+}
+
 const APPROVED_EXPENSE_CLAIM_STATUSES = [
   "approved_pending_payment",
   "partially_paid",
@@ -745,24 +761,23 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
       });
     }
     const debtorCompanyId =
-      funding !== null
-        ? typeof funding.originalDebtorCompanyId === "string" &&
-          funding.originalDebtorCompanyId.trim()
-          ? funding.originalDebtorCompanyId.trim()
-          : funding.originalDebtorCompanyId === null
-            ? null
-            : typeof source.costBearingCompanyEntityId === "string" &&
-                source.costBearingCompanyEntityId.trim()
-              ? source.costBearingCompanyEntityId.trim()
-              : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
-                ? source.companyEntityId.trim()
-                : null
-        : source.costBearingCompanyEntityId === null
-          ? null
-          : typeof source.costBearingCompanyEntityId === "string" &&
-              source.costBearingCompanyEntityId.trim()
-            ? source.costBearingCompanyEntityId.trim()
-            : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+      source.costBearingCompanyEntityId === null
+        ? null
+        : typeof source.costBearingCompanyEntityId === "string" &&
+            source.costBearingCompanyEntityId.trim()
+          ? source.costBearingCompanyEntityId.trim()
+          : funding !== null
+            ? typeof funding.originalDebtorCompanyId === "string" &&
+              funding.originalDebtorCompanyId.trim()
+              ? funding.originalDebtorCompanyId.trim()
+              : funding.originalDebtorCompanyId === null
+                ? null
+                : typeof source.companyEntityId === "string" &&
+                    source.companyEntityId.trim()
+                  ? source.companyEntityId.trim()
+                  : null
+            : typeof source.companyEntityId === "string" &&
+                source.companyEntityId.trim()
               ? source.companyEntityId.trim()
               : !isPublicCash
                 ? payer.id

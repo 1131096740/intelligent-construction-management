@@ -1219,4 +1219,39 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
       new BadRequestException("项目不存在或已停用，不能登记实际付款")
     );
   });
+
+  it("P0-9: preview resolves originalDebtorCompanyId via costBearingCompanySpecified/costBearingCompanyEntityId instead of stale claim.companyEntityId", async () => {
+    const claims = makeBaseClaims();
+    Object.assign(claims[0]!, {
+      companyEntityId: "company-a",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null
+    });
+    Object.assign(claims[1]!, {
+      companyEntityId: "company-a",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: "company-b"
+    });
+    const prisma = {
+      ...makeRolePrisma("finance_staff"),
+      expenseClaim: { findMany: jest.fn().mockResolvedValue(claims) },
+      expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", code: "PRJ-1", name: "测试项目" }]) }
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never
+    );
+
+    const preview = await svc.preview("cashier-1", {
+      claimIds: ["claim-1", "claim-2"],
+      scopeKey: "company:company-b"
+    });
+    expect(preview.claims[0]!.originalDebtorCompanyId).toBeNull();
+    expect(preview.claims[1]!.originalDebtorCompanyId).toBe("company-b");
+  });
 });

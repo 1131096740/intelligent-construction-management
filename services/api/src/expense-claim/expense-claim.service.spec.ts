@@ -2034,6 +2034,141 @@ describe("登记资金报销补付", () => {
     expect(tx.expenseClaimPaymentExecution.create).not.toHaveBeenCalled();
     expect(appendRegisteredOperationalPayment).not.toHaveBeenCalled();
   });
+
+  it("P0-9: passes effective costBearingCompanyEntityId (null or company B) as originalDebtorCompanyId instead of stale claim.companyEntityId", async () => {
+    // 1. After adjustPaymentSubject sets costBearingCompanySpecified=true, costBearingCompanyEntityId=null (project-borne) while companyEntityId stays "co-a"
+    jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue({
+      actualPayerCompanyId: "co-b",
+      relationshipEntryId: null
+    });
+    jest.mocked(readRegisteredOperationalPayment).mockReset().mockResolvedValue(null);
+    const projBorne = createHarness({
+      roles: ["finance_staff"],
+      claim: {
+        id: "claim-p09-1",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        companyEntityId: "co-a",
+        companyEntityNameSnapshot: "甲公司",
+        costBearingCompanySpecified: true,
+        costBearingCompanyEntityId: null,
+        paymentSubjectKind: "company",
+        paymentSubjectCompanyEntityId: "co-b",
+        companyPayableAmountCents: 800n,
+        fundedAmountCents: 0n
+      },
+      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }
+    });
+    projBorne.tx.expenseClaimPaymentExecution.findUnique.mockResolvedValue(null);
+    projBorne.tx.expenseClaimPaymentExecution.create.mockResolvedValue({
+      ...first,
+      id: "exec-p09-1",
+      expenseClaimId: "claim-p09-1"
+    });
+    projBorne.tx.fileObject.findUnique.mockResolvedValue({ id: "voucher-1", uploadedByUserId: "finance-1" });
+
+    await projBorne.service.recordPayment("claim-p09-1", "finance-1", body);
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
+      projBorne.tx,
+      expect.objectContaining({
+        executionId: "exec-p09-1",
+        projectId: "project-1",
+        originalDebtorCompanyId: null
+      })
+    );
+
+    // 2. After adjustPaymentSubject switches costBearingCompanyEntityId to "co-b" while companyEntityId remains "co-a"
+    jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue({
+      actualPayerCompanyId: "co-b",
+      relationshipEntryId: null
+    });
+    const companyBSwitched = createHarness({
+      roles: ["finance_staff"],
+      claim: {
+        id: "claim-p09-2",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        companyEntityId: "co-a",
+        companyEntityNameSnapshot: "甲公司",
+        costBearingCompanySpecified: true,
+        costBearingCompanyEntityId: "co-b",
+        paymentSubjectKind: "company",
+        paymentSubjectCompanyEntityId: "co-b",
+        companyPayableAmountCents: 800n,
+        fundedAmountCents: 0n
+      },
+      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }
+    });
+    companyBSwitched.tx.expenseClaimPaymentExecution.findUnique.mockResolvedValue(null);
+    companyBSwitched.tx.expenseClaimPaymentExecution.create.mockResolvedValue({
+      ...first,
+      id: "exec-p09-2",
+      expenseClaimId: "claim-p09-2"
+    });
+    companyBSwitched.tx.fileObject.findUnique.mockResolvedValue({ id: "voucher-1", uploadedByUserId: "finance-1" });
+
+    await companyBSwitched.service.recordPayment("claim-p09-2", "finance-1", body);
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
+      companyBSwitched.tx,
+      expect.objectContaining({
+        executionId: "exec-p09-2",
+        projectId: "project-1",
+        originalDebtorCompanyId: "co-b"
+      })
+    );
+
+    // 3. getMine exposes effective originalDebtorCompanyId (null for project-borne, co-b when switched) rather than stale companyEntityId
+    const detailHarness = createHarness();
+    detailHarness.tx.expenseClaim.findFirst.mockResolvedValue({
+      id: "claim-p09-detail",
+      code: "BX-P09-D1",
+      claimType: "reimbursement",
+      status: "approved_pending_payment",
+      projectId: "project-1",
+      applicantUserId: "user-a",
+      handledByUserId: "user-a",
+      requestedAmountCents: 1800n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 1800n,
+      fundedAmountCents: 0n,
+      companyEntityId: "co-a",
+      companyEntityNameSnapshot: "甲公司",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null,
+      paymentSubject: "public_cash",
+      paymentSubjectCompanyEntityId: null,
+      paymentSubjectNameSnapshot: "公共现金"
+    });
+    detailHarness.tx.expenseClaimLine.findMany.mockResolvedValue([]);
+    detailHarness.tx.expenseClaimPaymentExecution.findMany.mockResolvedValue([]);
+    const projDetail = await detailHarness.service.getMine("claim-p09-detail", "user-a");
+    expect(projDetail.originalDebtorCompanyId).toBeNull();
+
+    detailHarness.tx.expenseClaim.findFirst.mockResolvedValue({
+      id: "claim-p09-detail-2",
+      code: "BX-P09-D2",
+      claimType: "reimbursement",
+      status: "approved_pending_payment",
+      projectId: "project-1",
+      applicantUserId: "user-a",
+      handledByUserId: "user-a",
+      requestedAmountCents: 1800n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 1800n,
+      fundedAmountCents: 0n,
+      companyEntityId: "co-a",
+      companyEntityNameSnapshot: "甲公司",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: "co-b",
+      paymentSubject: "company",
+      paymentSubjectCompanyEntityId: "co-b",
+      paymentSubjectNameSnapshot: "乙公司"
+    });
+    const companyBDetail = await detailHarness.service.getMine("claim-p09-detail-2", "user-a");
+    expect(companyBDetail.originalDebtorCompanyId).toBe("co-b");
+  });
 });
 
 describe("第一批：公共现金作为拟付款主体与项目成本归属", () => {

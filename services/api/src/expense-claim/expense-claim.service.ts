@@ -114,7 +114,8 @@ import {
   EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE,
   EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
   EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
-  ExpenseClaimApprovalOperatingSourceAdapter
+  ExpenseClaimApprovalOperatingSourceAdapter,
+  resolveExpenseClaimDebtorCompanyId
 } from "./expense-claim-operating-source.adapter";
 import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
 import { freezeExpenseClaimEntryInTransaction } from "./expense-claim-entry.adapter";
@@ -2101,7 +2102,9 @@ export class ExpenseClaimService {
       returnedDraftEntryDefinition: canEditReturnedDraft && claim.claimType === "reimbursement" ? REIMBURSEMENT_ENTRY_DEFINITION : null,
       sourcePurchase,
       ...((claim.claimType === "reimbursement" || claim.claimType === "incidental_expense") ? {
-        originalDebtorCompanyId: claim.companyEntityNameSnapshot?.trim() ? companyEntityId : null
+        originalDebtorCompanyId: claim.costBearingCompanySpecified
+          ? resolveExpenseClaimDebtorCompanyId(claim)
+          : (claim.companyEntityNameSnapshot?.trim() ? companyEntityId : null)
       } : {}),
       canDeleteDraft:
         claim.status === "draft" &&
@@ -4388,7 +4391,8 @@ export class ExpenseClaimService {
         where: { id: claimId },
         select: {
           id: true, claimType: true, status: true, projectId: true, companyEntityId: true,
-          companyEntityNameSnapshot: true, fundedAmountCents: true,
+          companyEntityNameSnapshot: true, costBearingCompanySpecified: true, costBearingCompanyEntityId: true,
+          fundedAmountCents: true,
           voidedRemainingAmountCents: true, closedShortAt: true, closedShortReason: true
         }
       });
@@ -4424,7 +4428,7 @@ export class ExpenseClaimService {
           if (typeof claim.status === "string" && !["approved_pending_payment", "partially_paid"].includes(claim.status)) {
             throw new BadRequestException("当前费用申请不可登记实际支付");
           }
-          if (claim.companyEntityId && typeof claim.companyEntityNameSnapshot === "string" && !claim.companyEntityNameSnapshot.trim()) {
+          if (!claim.costBearingCompanySpecified && claim.companyEntityId && typeof claim.companyEntityNameSnapshot === "string" && !claim.companyEntityNameSnapshot.trim()) {
             throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
           }
         }
@@ -4478,12 +4482,13 @@ export class ExpenseClaimService {
           ? "incidental_expense"
           : "expense_claim";
       const existingExecution = await tx.expenseClaimPaymentExecution.findUnique({ where: { voucherFileId } });
+      const effectiveDebtorCompanyId = resolveExpenseClaimDebtorCompanyId(claim);
       const registeredSource = (executionId: string, effectiveRoles?: readonly RoleKey[]) => ({
         sourceType: "expense_claim_payment_execution" as const,
         executionId,
         actorUserId,
         projectId: claim.projectId,
-        originalDebtorCompanyId: claim.companyEntityId,
+        originalDebtorCompanyId: effectiveDebtorCompanyId,
         amountCents,
         paidAt,
         ...(input.directorProxyReason !== undefined ? { directorProxyReason: input.directorProxyReason } : {}),
@@ -4525,7 +4530,7 @@ export class ExpenseClaimService {
         };
       }
       if (!["approved_pending_payment", "partially_paid"].includes(claim.status)) throw new BadRequestException("当前费用申请不可登记实际支付");
-      if (claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
+      if (effectiveDebtorCompanyId && effectiveDebtorCompanyId === claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
         throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
       }
       const refundedBefore = await tx.paymentExecutionRefund.aggregate({
@@ -5724,13 +5729,49 @@ export class ExpenseClaimService {
                 };
               });
               const subjects: AppendOperatingFactInput["subjects"] = {};
+              if (originalFact.actualPayerSubjectKind && originalFact.actualPayerSubjectId) {
+                subjects.actualPayer = {
+                  kind: originalFact.actualPayerSubjectKind as NonNullable<AppendOperatingFactInput["subjects"]["actualPayer"]>["kind"],
+                  id: originalFact.actualPayerSubjectId
+                };
+              }
+              if (originalFact.payeeSubjectKind && originalFact.payeeSubjectId) {
+                subjects.payee = {
+                  kind: originalFact.payeeSubjectKind as NonNullable<AppendOperatingFactInput["subjects"]["payee"]>["kind"],
+                  id: originalFact.payeeSubjectId
+                };
+              }
+              if (originalFact.debtorSubjectKind && originalFact.debtorSubjectId) {
+                subjects.debtor = {
+                  kind: originalFact.debtorSubjectKind as NonNullable<AppendOperatingFactInput["subjects"]["debtor"]>["kind"],
+                  id: originalFact.debtorSubjectId
+                };
+              }
               for (const imp of originalFact.impacts) {
-                if (imp.subjectRole === "payee" && imp.subjectKind && imp.subjectId) {
+                if (!subjects.payee && imp.subjectRole === "payee" && imp.subjectKind && imp.subjectId) {
                   subjects.payee = { kind: imp.subjectKind as NonNullable<AppendOperatingFactInput["subjects"]["payee"]>["kind"], id: imp.subjectId };
-                } else if (imp.subjectRole === "actual_payer" && imp.subjectKind && imp.subjectId) {
+                } else if (!subjects.actualPayer && imp.subjectRole === "actual_payer" && imp.subjectKind && imp.subjectId) {
                   subjects.actualPayer = { kind: imp.subjectKind as NonNullable<AppendOperatingFactInput["subjects"]["actualPayer"]>["kind"], id: imp.subjectId };
                 }
               }
+              if (!subjects.actualPayer) {
+                if (isPublicCash) {
+                  subjects.actualPayer = { kind: "public_cash", id: "public_cash" };
+                } else if (op?.actualPayerCompanyId) {
+                  subjects.actualPayer = { kind: "participating_company", id: op.actualPayerCompanyId };
+                }
+              }
+              const originalSnapshotObj =
+                originalFact.sourceSnapshot &&
+                typeof originalFact.sourceSnapshot === "object" &&
+                !Array.isArray(originalFact.sourceSnapshot)
+                  ? (originalFact.sourceSnapshot as Record<string, unknown>)
+                  : null;
+              const inheritedOpeningTreatment =
+                op?.openingTreatment === "included_in_opening" ||
+                originalSnapshotObj?.openingTreatment === "included_in_opening"
+                  ? "included_in_opening"
+                  : null;
               await this.operatingLedger.appendConfirmedSourceInTransaction(
                 tx,
                 {
@@ -5763,8 +5804,12 @@ export class ExpenseClaimService {
                   sourceSnapshot: sourceJson({
                     formalStatus: "confirmed",
                     claimId: claim.id,
+                    expenseClaimId: claim.id,
                     executionId: execution.id,
                     originalOperatingFactId: originalFact.id,
+                    ...(inheritedOpeningTreatment
+                      ? { openingTreatment: inheritedOpeningTreatment }
+                      : {}),
                     reason
                   }),
                   basisSnapshot: sourceJson({

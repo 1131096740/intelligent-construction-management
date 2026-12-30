@@ -594,7 +594,8 @@ export class OperatingLedgerService {
       input,
       actorUserId,
       confirmationAuthority,
-      ownershipOccurredAt
+      ownershipOccurredAt,
+      entryKind
     );
     const subjectSnapshot = await this.factSubjectSnapshot(
       tx,
@@ -1073,7 +1074,8 @@ export class OperatingLedgerService {
     input: AppendOperatingFactInput,
     actorUserId: string,
     confirmationAuthority: "actor" | "frozen_source" | "source_actor",
-    ownershipOccurredAt: Date = input.occurredAt
+    ownershipOccurredAt: Date = input.occurredAt,
+    entryKind: OperatingFactEntryKind = "original"
   ): Promise<{
     effectiveDate: Date;
   }> {
@@ -1168,7 +1170,7 @@ export class OperatingLedgerService {
       }
       if (subject.kind === "public_cash") {
         if (input.sourceType === "expense_claim_payment_execution") {
-          if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredExpenseCash(tx, input)) continue;
+          if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredExpenseCash(tx, input, entryKind)) continue;
         } else if (input.sourceType === "spot_procurement_payment_execution") {
           if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredSpotCash(tx, input)) continue;
         } else {
@@ -1202,8 +1204,156 @@ export class OperatingLedgerService {
     return { effectiveDate: project.operatingLedgerEffectiveDate };
   }
 
-  private async hasRegisteredExpenseCash(tx: OperatingLedgerTransaction, input: AppendOperatingFactInput) {
-    if (input.sourceVersion !== 1 || input.factKind !== "downstream_payment" || input.direction !== "outflow") return false;
+  private async hasRegisteredExpenseCash(
+    tx: OperatingLedgerTransaction,
+    input: AppendOperatingFactInput,
+    entryKind: OperatingFactEntryKind = "original"
+  ) {
+    if (entryKind === "reversal") {
+      if (
+        input.sourceVersion !== 2 ||
+        input.factKind !== "downstream_payment" ||
+        input.direction !== "inflow" ||
+        !input.adjustsFactId ||
+        !input.sourceBusinessId.endsWith(":reversal")
+      ) {
+        return false;
+      }
+      const executionId = input.sourceBusinessId.slice(0, -":reversal".length);
+      if (!executionId) return false;
+      const funding = await tx.registeredOperationalPayment.findUnique({
+        where: { expenseExecutionId: executionId },
+        select: {
+          accountId: true,
+          openingTreatment: true,
+          actualPayerCompanyId: true,
+          actualPayerName: true,
+          originalDebtorCompanyId: true,
+          projectId: true,
+          amountCents: true,
+          account: { select: { kind: true, scopeKey: true, companyEntityId: true } },
+          expenseExecution: {
+            select: {
+              id: true,
+              expenseClaimId: true,
+              amountCents: true,
+              status: true,
+              reversedAt: true,
+              reversedByUserId: true,
+              reversalRegistrationId: true
+            }
+          }
+        }
+      });
+      const execution = funding?.expenseExecution;
+      if (
+        !funding ||
+        !execution ||
+        funding.actualPayerCompanyId !== null ||
+        funding.actualPayerName !== "公共现金" ||
+        funding.account.kind !== "public_cash" ||
+        funding.account.scopeKey !== "public_cash" ||
+        funding.account.companyEntityId !== null ||
+        funding.projectId !== input.projectId ||
+        funding.amountCents !== input.amountCents ||
+        execution.id !== executionId ||
+        execution.amountCents !== input.amountCents ||
+        execution.status !== "reversed" ||
+        !execution.reversedAt ||
+        execution.reversedByUserId !== input.confirmedByUserId ||
+        execution.reversedAt.getTime() !== input.occurredAt.getTime() ||
+        execution.reversedAt.getTime() !== input.confirmedAt.getTime()
+      ) {
+        return false;
+      }
+      if (funding.openingTreatment === "included_in_opening") {
+        if (
+          execution.reversalRegistrationId != null ||
+          input.sourceSnapshot.openingTreatment !== "included_in_opening"
+        ) {
+          return false;
+        }
+      } else {
+        if (!execution.reversalRegistrationId) return false;
+        const regClient = (
+          tx as unknown as {
+            fundAccountBalanceRegistration?: {
+              findUnique?: (args: {
+                where: { id: string };
+                select: { id: true; accountId: true; kind: true; status: true };
+              }) => Promise<{
+                id: string;
+                accountId: string;
+                kind: string;
+                status: string;
+              } | null>;
+            };
+          }
+        ).fundAccountBalanceRegistration;
+        if (typeof regClient?.findUnique === "function") {
+          const reversalReg = await regClient.findUnique({
+            where: { id: execution.reversalRegistrationId },
+            select: { id: true, accountId: true, kind: true, status: true }
+          });
+          if (
+            !reversalReg ||
+            reversalReg.accountId !== funding.accountId ||
+            reversalReg.kind !== "expense_payment_reversal" ||
+            reversalReg.status !== "confirmed"
+          ) {
+            return false;
+          }
+        }
+      }
+      const originalFact = await tx.operatingFact.findUnique({
+        where: { id: input.adjustsFactId },
+        select: {
+          projectId: true,
+          sourceType: true,
+          sourceBusinessId: true,
+          entryKind: true,
+          status: true,
+          actualPayerSubjectKind: true,
+          actualPayerSubjectId: true,
+          amountCents: true
+        }
+      });
+      if (
+        !originalFact ||
+        originalFact.projectId !== input.projectId ||
+        originalFact.sourceType !== "expense_claim_payment_execution" ||
+        originalFact.sourceBusinessId !== executionId ||
+        originalFact.entryKind !== "original" ||
+        originalFact.status !== "confirmed" ||
+        originalFact.actualPayerSubjectKind !== "public_cash" ||
+        originalFact.actualPayerSubjectId !== "public_cash" ||
+        originalFact.amountCents !== input.amountCents
+      ) {
+        return false;
+      }
+      const claim = await tx.expenseClaim.findUnique({
+        where: { id: execution.expenseClaimId },
+        select: {
+          projectId: true,
+          companyEntityId: true,
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: true,
+          claimType: true
+        }
+      });
+      const expectedDebtor = claim?.costBearingCompanySpecified
+        ? (claim.costBearingCompanyEntityId ?? null)
+        : (claim?.companyEntityId ?? null);
+      return Boolean(
+        claim &&
+          claim.projectId === input.projectId &&
+          claim.claimType === "reimbursement" &&
+          ((funding.originalDebtorCompanyId ?? null) === expectedDebtor ||
+            (funding.originalDebtorCompanyId ?? null) === (claim.companyEntityId ?? null))
+      );
+    }
+
+    if (entryKind !== "original" || input.sourceVersion !== 1 || input.factKind !== "downstream_payment" || input.direction !== "outflow") return false;
     const funding = await tx.registeredOperationalPayment.findUnique({
       where: { expenseExecutionId: input.sourceBusinessId },
       select: {
@@ -1222,9 +1372,20 @@ export class OperatingLedgerService {
         execution.paidAt.getTime() !== input.occurredAt.getTime() || execution.createdAt.getTime() !== input.confirmedAt.getTime() ||
         execution.recordedByUserId !== input.confirmedByUserId) return false;
     const claim = await tx.expenseClaim.findUnique({
-      where: { id: execution.expenseClaimId }, select: { projectId: true, companyEntityId: true, claimType: true }
+      where: { id: execution.expenseClaimId },
+      select: {
+        projectId: true,
+        companyEntityId: true,
+        costBearingCompanySpecified: true,
+        costBearingCompanyEntityId: true,
+        claimType: true
+      }
     });
-    return claim?.projectId === input.projectId && claim.companyEntityId === funding.originalDebtorCompanyId &&
+    const expectedDebtor = claim?.costBearingCompanySpecified
+      ? (claim.costBearingCompanyEntityId ?? null)
+      : (claim?.companyEntityId ?? null);
+    return claim?.projectId === input.projectId &&
+      (expectedDebtor ?? null) === (funding.originalDebtorCompanyId ?? null) &&
       (claim.claimType === "reimbursement" || claim.claimType === "incidental_expense");
   }
 
