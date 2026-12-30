@@ -5,8 +5,10 @@ import type { AuditService } from "../audit/audit.service";
 import type { AuthService } from "../auth/auth.service";
 import type { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import type { OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
+import { ExternalContractApplicationController } from "./external-contract-application.controller";
 import { ExternalContractApplicationService } from "./external-contract-application.service";
 import { UploadExternalContractSignedArchiveDto } from "./dto/external-contract-application.dto";
+import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
 
 const VALID_SHA = "a".repeat(64);
@@ -33,7 +35,8 @@ function createMockHarness() {
     ["chairman-1", { global: ["chairman"], project: ["chairman"] }],
     ["dual-1", { global: ["deputy_general_manager", "chairman"], project: ["deputy_general_manager", "chairman"] }],
     ["comp-1", { global: ["comprehensive_director"], project: ["comprehensive_director"] }],
-    ["other-1", { global: ["employee"], project: ["employee"] }]
+    ["other-1", { global: ["employee"], project: ["employee"] }],
+    ["admin-1", { global: ["super_admin"], project: [] }]
   ]);
 
   let seq = 1;
@@ -141,7 +144,8 @@ function createMockHarness() {
         { id: "pos-dgm", key: "deputy_general_manager" },
         { id: "pos-chairman", key: "chairman" },
         { id: "pos-comp", key: "comprehensive_director" },
-        { id: "pos-emp", key: "employee" }
+        { id: "pos-emp", key: "employee" },
+        { id: "pos-sa", key: "super_admin" }
       ])
     },
     userPosition: {
@@ -154,7 +158,8 @@ function createMockHarness() {
           deputy_general_manager: "pos-dgm",
           chairman: "pos-chairman",
           comprehensive_director: "pos-comp",
-          employee: "pos-emp"
+          employee: "pos-emp",
+          super_admin: "pos-sa"
         };
         return roles.map((r) => ({ userId: where.userId, projectId: null, positionId: map[r] }));
       })
@@ -1941,6 +1946,85 @@ describe("ExternalContractApplicationService", () => {
       signedFileIds: ["signed-b15-1"]
     });
     expect(uploaded.status).toBe("pending_archive_confirm");
+  });
+
+  it("R2 P1-2(c) & P1-3: isolates returned_for_revision strictly to applicant and strips super_admin from service & controller guards", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "退回隐私与超管剥离测试",
+      counterpartyName: "供应商乙",
+      amountNature: "fixed",
+      amountCents: "150000",
+      summary: "隐私与权限测试",
+      draftFileIds: ["draft-r2-1"]
+    });
+    const app = h.apps.get(created.id)!;
+    app.status = "returned_for_revision";
+
+    const prismaMock = h.prisma as unknown as Record<string, Record<string, unknown>>;
+    prismaMock.externalContractApplication.findMany = jest.fn(async () =>
+      Array.from(h.apps.values()).map((a) => ({
+        ...a,
+        files: h.appFiles.filter((f) => f.applicationId === a.id)
+      }))
+    );
+    prismaMock.project.findMany = jest.fn(async () => [
+      { id: "proj-1", name: "测试项目A", code: "PRJ-A" }
+    ]);
+    prismaMock.user = {
+      ...(prismaMock.user ?? {}),
+      findMany: jest.fn(async () => [{ id: "staff-1", name: "合同员" }])
+    };
+
+    // Applicant CAN view returned_for_revision in list & detail
+    const staffList = await h.service.list("staff-1", { projectId: "proj-1" });
+    expect(staffList.items.map((item) => item.id)).toEqual([created.id]);
+    const staffDetail = await h.service.getDetail(created.id, "staff-1");
+    expect(staffDetail.id).toBe(created.id);
+
+    // Non-applicant (including contract_director and finance_director) MUST NOT see returned_for_revision
+    const directorList = await h.service.list("director-1", { projectId: "proj-1" });
+    expect(directorList.items).toHaveLength(0);
+    await expect(h.service.getDetail(created.id, "director-1")).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+    await expect(h.service.getDetail(created.id, "finance-1")).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+
+    // super_admin MUST NOT read even effective / in_approval applications
+    app.status = "effective";
+    const adminList = await h.service.list("admin-1", { projectId: "proj-1" });
+    expect(adminList.items).toHaveLength(0);
+    await expect(h.service.getDetail(created.id, "admin-1")).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+
+    // Controller guards on both list and getDetail MUST exclude super_admin while keeping employee & business roles
+    const listRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      ExternalContractApplicationController.prototype.list
+    ) as string[];
+    const detailRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      ExternalContractApplicationController.prototype.getDetail
+    ) as string[];
+    const reviewRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      ExternalContractApplicationController.prototype.reviewApproval
+    ) as string[];
+    expect(Array.isArray(listRoles)).toBe(true);
+    expect(Array.isArray(detailRoles)).toBe(true);
+    expect(Array.isArray(reviewRoles)).toBe(true);
+    expect(listRoles).not.toContain("super_admin");
+    expect(detailRoles).not.toContain("super_admin");
+    expect(reviewRoles).not.toContain("super_admin");
+    expect(listRoles).toContain("employee");
+    expect(detailRoles).toContain("employee");
+    expect(detailRoles).toContain("contract_staff");
   });
 });
 

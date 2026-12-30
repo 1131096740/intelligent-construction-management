@@ -332,7 +332,11 @@ export class RegisteredPaymentExecutionService {
       const offsetClient = (tx as unknown as {
         paymentExecutionOutboundLoanOffset?: {
           findMany?: (args: {
-            where: { paymentExecutionId: { in: string[] } };
+            where: {
+              paymentExecutionId: { in: string[] };
+              status: string;
+              reversedAt: null;
+            };
             select: { paymentExecutionId: true; cashPaidCents: true };
           }) => Promise<Array<{ paymentExecutionId: string; cashPaidCents: bigint }>>;
         };
@@ -349,6 +353,7 @@ export class RegisteredPaymentExecutionService {
         paymentExecutionCorrection?: {
           findMany?: (args: {
             where: { paymentExecutionId: { in: string[] }; status: string };
+            orderBy: Array<{ confirmedAt?: "asc" | "desc"; createdAt?: "asc" | "desc"; id?: "asc" | "desc" }>;
             select: {
               paymentExecutionId: true;
               amountDeltaCents: true;
@@ -370,7 +375,11 @@ export class RegisteredPaymentExecutionService {
       const [offsets, refunds, corrections] = await Promise.all([
         supportedExecutionIds.length > 0 && typeof offsetClient?.findMany === "function"
           ? offsetClient.findMany({
-              where: { paymentExecutionId: { in: supportedExecutionIds } },
+              where: {
+                paymentExecutionId: { in: supportedExecutionIds },
+                status: "confirmed",
+                reversedAt: null
+              },
               select: { paymentExecutionId: true, cashPaidCents: true }
             })
           : Promise.resolve([]),
@@ -389,6 +398,7 @@ export class RegisteredPaymentExecutionService {
                 paymentExecutionId: { in: supportedExecutionIds },
                 status: "confirmed"
               },
+              orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               select: {
                 paymentExecutionId: true,
                 amountDeltaCents: true,

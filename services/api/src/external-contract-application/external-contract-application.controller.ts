@@ -37,6 +37,10 @@ import {
 } from "./dto/external-contract-application.dto";
 import { ExternalContractApplicationService } from "./external-contract-application.service";
 
+const EXTERNAL_CONTRACT_READ_POSITION_KEYS = LEDGER_READ_POSITION_KEYS.filter(
+  (role) => role !== "super_admin"
+);
+
 @Controller("external-contract-applications")
 export class ExternalContractApplicationController {
   constructor(
@@ -45,7 +49,7 @@ export class ExternalContractApplicationController {
   ) {}
 
   @Get()
-  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...EXTERNAL_CONTRACT_READ_POSITION_KEYS)
   @ServiceScopedAuth("服务层按登录人可见项目与分项目角色过滤表外及对上合同申请列表")
   list(
     @CurrentUser() user: AuthenticatedUser,
@@ -80,6 +84,7 @@ export class ExternalContractApplicationController {
   }
 
   @Get(":applicationId")
+  @RequireScopedPositions(...EXTERNAL_CONTRACT_READ_POSITION_KEYS)
   @ServiceScopedAuth("服务层按登录人可见项目、申请人及分项目合同读权限校验详情查看")
   getDetail(
     @Param("applicationId") applicationId: string,
@@ -119,6 +124,7 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/review")
+  @RequireScopedPositions(...EXTERNAL_CONTRACT_READ_POSITION_KEYS)
   @ServiceScopedAuth("服务层按当前冻结审批节点候选人及有效委托身份校验审批权限")
   reviewApproval(
     @Param("applicationId") applicationId: string,

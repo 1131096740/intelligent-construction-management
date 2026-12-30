@@ -7770,7 +7770,7 @@ describe("FileService", () => {
     expect(ticket.downloadUrl).toContain("actorUserId=contract-director-1");
     expect(tx.projectOwnerContract.findFirst).toHaveBeenCalledWith({
       where: { fileId: "file-1", voidedAt: null },
-      select: { projectId: true }
+      select: { projectId: true, status: true, recordedByUserId: true }
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledWith(tx, {
@@ -7833,7 +7833,7 @@ describe("FileService", () => {
     ).rejects.toThrow("当前账号无权下载该资料");
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(1, {
       where: { fileId: "file-1", voidedAt: null },
-      select: { projectId: true }
+      select: { projectId: true, status: true, recordedByUserId: true }
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(2, {
       where: { fileId: "file-1", voidedAt: { not: null } },
@@ -7880,7 +7880,7 @@ describe("FileService", () => {
     ).rejects.toThrow("当前账号无权下载该资料");
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(1, {
       where: { fileId: "file-1", voidedAt: null },
-      select: { projectId: true }
+      select: { projectId: true, status: true, recordedByUserId: true }
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(2, {
       where: { fileId: "file-1", voidedAt: { not: null } },
@@ -10882,5 +10882,191 @@ describe("FileService", () => {
         ).rejects.toBeInstanceOf(ConflictException);
       }
     );
+  });
+
+  describe("R2 P1-2(b): Owner contract, owner supplement, and external application draft/returned file download isolation", () => {
+    it.each(["draft", "returned", "withdrawn"] as const)(
+      "restricts ProjectOwnerContract (%s) file download strictly to recordedByUserId",
+      async (status) => {
+        const makeTx = (roleKey: string) =>
+          legacyFileTransaction({
+            contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+            fileObject: {
+              findUnique: jest.fn().mockResolvedValue({
+                id: "owner-draft-file",
+                bucket: "private-local",
+                objectKey: "uploads/owner-draft.pdf",
+                originalName: "业主合同草稿.pdf",
+                mimeType: "application/pdf",
+                sizeBytes: 12,
+                uploadedByUserId: "u-recorder"
+              })
+            },
+            projectOwnerContract: {
+              findFirst: jest.fn(({ where }: { where: { voidedAt?: null | { not: null } } }) =>
+                Promise.resolve(
+                  where.voidedAt === null
+                    ? {
+                        projectId: "proj-1",
+                        status,
+                        recordedByUserId: "u-recorder"
+                      }
+                    : null
+                )
+              )
+            },
+            userPosition: {
+              findMany: jest.fn().mockResolvedValue([{ positionId: `pos-${roleKey}`, projectId: null }])
+            },
+            position: {
+              findMany: jest.fn().mockResolvedValue([{ id: `pos-${roleKey}`, key: roleKey }])
+            },
+            projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+          });
+
+        const ownerTx = makeTx("contract_staff");
+        const ownerSvc = new FileService(
+          { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(ownerTx)) } as unknown as PrismaService,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+        await expect(
+          ownerSvc.assertCanDownloadFile(ownerTx as never, "owner-draft-file", "u-recorder")
+        ).resolves.toMatchObject({ id: "owner-draft-file" });
+
+        for (const otherRole of ["contract_director", "finance_director", "contract_staff", "super_admin"] as const) {
+          const otherTx = makeTx(otherRole);
+          const otherSvc = new FileService(
+            { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(otherTx)) } as unknown as PrismaService,
+            audit as unknown as AuditService,
+            storage as unknown as PrivateFileStorage
+          );
+          await expect(
+            otherSvc.assertCanDownloadFile(otherTx as never, "owner-draft-file", `u-other-${otherRole}`)
+          ).rejects.toBeInstanceOf(ForbiddenException);
+        }
+      }
+    );
+
+    it.each(["draft", "returned", "withdrawn"] as const)(
+      "restricts ProjectOwnerContractSupplement (%s) file download strictly to recordedByUserId",
+      async (status) => {
+        const makeTx = (roleKey: string) =>
+          legacyFileTransaction({
+            contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+            fileObject: {
+              findUnique: jest.fn().mockResolvedValue({
+                id: "owner-supp-draft-file",
+                bucket: "private-local",
+                objectKey: "uploads/owner-supp-draft.pdf",
+                originalName: "业主补协草稿.pdf",
+                mimeType: "application/pdf",
+                sizeBytes: 12,
+                uploadedByUserId: "u-recorder"
+              })
+            },
+            projectOwnerContract: { findFirst: jest.fn().mockResolvedValue(null) },
+            projectOwnerContractSupplement: {
+              findFirst: jest.fn(({ where }: { where: { voidedAt?: null | { not: null } } }) =>
+                Promise.resolve(
+                  where.voidedAt === null
+                    ? {
+                        projectId: "proj-1",
+                        status,
+                        recordedByUserId: "u-recorder"
+                      }
+                    : null
+                )
+              )
+            },
+            userPosition: {
+              findMany: jest.fn().mockResolvedValue([{ positionId: `pos-${roleKey}`, projectId: null }])
+            },
+            position: {
+              findMany: jest.fn().mockResolvedValue([{ id: `pos-${roleKey}`, key: roleKey }])
+            },
+            projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+          });
+
+        const ownerTx = makeTx("contract_staff");
+        const ownerSvc = new FileService(
+          { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(ownerTx)) } as unknown as PrismaService,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+        await expect(
+          ownerSvc.assertCanDownloadFile(ownerTx as never, "owner-supp-draft-file", "u-recorder")
+        ).resolves.toMatchObject({ id: "owner-supp-draft-file" });
+
+        for (const otherRole of ["contract_director", "finance_director", "contract_staff"] as const) {
+          const otherTx = makeTx(otherRole);
+          const otherSvc = new FileService(
+            { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(otherTx)) } as unknown as PrismaService,
+            audit as unknown as AuditService,
+            storage as unknown as PrivateFileStorage
+          );
+          await expect(
+            otherSvc.assertCanDownloadFile(otherTx as never, "owner-supp-draft-file", `u-other-${otherRole}`)
+          ).rejects.toBeInstanceOf(ForbiddenException);
+        }
+      }
+    );
+
+    it("restricts ExternalContractApplicationFile in returned_for_revision strictly to applicantUserId", async () => {
+      const makeTx = (roleKey: string) =>
+        legacyFileTransaction({
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "ext-ret-file",
+              bucket: "private-local",
+              objectKey: "uploads/ext-ret.pdf",
+              originalName: "退回表外申请.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 12,
+              uploadedByUserId: "u-applicant"
+            })
+          },
+          externalContractApplicationFile: {
+            findFirst: jest.fn().mockResolvedValue({
+              application: {
+                id: "ext-ret-1",
+                projectId: "proj-1",
+                status: "returned_for_revision",
+                submittedAt: new Date("2026-12-29T00:00:00.000Z"),
+                approvalInstanceId: "inst-ext-ret-1",
+                applicantUserId: "u-applicant"
+              }
+            })
+          },
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue([{ positionId: `pos-${roleKey}`, projectId: null }])
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue([{ id: `pos-${roleKey}`, key: roleKey }])
+          },
+          projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+        });
+
+      const ownerTx = makeTx("contract_staff");
+      const ownerSvc = new FileService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(ownerTx)) } as unknown as PrismaService,
+        audit as unknown as AuditService,
+        storage as unknown as PrivateFileStorage
+      );
+      await expect(
+        ownerSvc.assertCanDownloadFile(ownerTx as never, "ext-ret-file", "u-applicant")
+      ).resolves.toMatchObject({ id: "ext-ret-file" });
+
+      const directorTx = makeTx("contract_director");
+      const directorSvc = new FileService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(directorTx)) } as unknown as PrismaService,
+        audit as unknown as AuditService,
+        storage as unknown as PrivateFileStorage
+      );
+      await expect(
+        directorSvc.assertCanDownloadFile(directorTx as never, "ext-ret-file", "u-director")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 });

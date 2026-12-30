@@ -1191,14 +1191,17 @@ export class PaymentWorkbenchUnifiedService {
               plan.status === "rejected")
         );
 
-      // 普通未送审草稿严守隐私（仅本人可见）
+      // 未提交草稿与退回/撤回待修改草稿严守隐私（仅申请人或关联资金计划创建/提交人本人可见）
       if (
         payment.status === "draft" &&
-        !hasReturnedApprovalFacts &&
         !canReadDraftRecord({
           status: payment.status,
           actorUserId,
-          ownerUserIds: [ownerUserId]
+          ownerUserIds: [
+            latestApproval?.applicantUserId,
+            plan?.submittedByUserId,
+            plan?.createdByUserId
+          ]
         })
       ) {
         continue;

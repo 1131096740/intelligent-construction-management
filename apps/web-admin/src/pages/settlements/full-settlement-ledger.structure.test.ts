@@ -52,5 +52,18 @@ describe("full-scope settlement ledger & workbench structure (Plan B S1/S2)", ()
     expect(workbenchPage).toContain("fetchSettlementWorkbenchUnified");
     expect(workbenchPage).toContain("exportSettlementWorkbenchUnified");
     expect(workbenchPage).not.toContain("待归档");
+    expect(workbenchPage).toContain("const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS)");
+  });
+
+  it("wraps long mono codes inside readonly summary dialogs across all three full ledger panels", () => {
+    const panels = [
+      fullPanel,
+      readFileSync(new URL("../contracts/components/FullContractLedgerPanel.vue", import.meta.url), "utf8"),
+      readFileSync(new URL("../payments/components/FullPaymentLedgerPanel.vue", import.meta.url), "utf8")
+    ];
+    for (const source of panels) {
+      expect(source).toMatch(/\.readonly-summary-item\s*\{[^}]*min-width:\s*0;/s);
+      expect(source).toMatch(/\.readonly-summary-item dd\.jg-mono-code\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+    }
   });
 });

@@ -43,6 +43,7 @@ import type {
 } from "./dto/project-owner-contract-actions.dto";
 
 const EFFECTIVE_OWNER_CONTRACT_STATUSES = ["effective", "confirmed"] as const;
+const OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES = ["draft", "returned", "withdrawn"] as const;
 const ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES = [
   "pending_confirm",
   ...EFFECTIVE_OWNER_CONTRACT_STATUSES
@@ -195,6 +196,7 @@ export class ProjectOwnerContractService {
         ? contracts.filter((contract) => isEffectiveOwnerContractStatus(contract.status) && !contract.voidedAt)
         : filterVisibleDraftRecords(contracts, {
             actorUserId,
+            draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
             getStatus: (contract) => contract.status,
             getOwnerUserIds: (contract) => [contract.recordedByUserId]
           });
@@ -202,6 +204,7 @@ export class ProjectOwnerContractService {
         ? supplements.filter((supp) => isEffectiveOwnerContractStatus(supp.status) && !supp.voidedAt)
         : filterVisibleDraftRecords(supplements, {
             actorUserId,
+            draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
             getStatus: (supp) => supp.status,
             getOwnerUserIds: (supp) => [supp.recordedByUserId]
           });
@@ -350,6 +353,7 @@ export class ProjectOwnerContractService {
       if (
         !canReadDraftRecord({
           status: contract.status,
+          draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
           actorUserId,
           ownerUserIds: [contract.recordedByUserId]
         })
@@ -401,6 +405,7 @@ export class ProjectOwnerContractService {
         ? rawSupps.filter((s) => isEffectiveOwnerContractStatus(s.status) && !s.voidedAt)
         : filterVisibleDraftRecords(rawSupps, {
             actorUserId,
+            draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
             getStatus: (s) => s.status,
             getOwnerUserIds: (s) => [s.recordedByUserId]
           });
@@ -506,6 +511,7 @@ export class ProjectOwnerContractService {
       if (
         !canReadDraftRecord({
           status: contract.status,
+          draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
           actorUserId,
           ownerUserIds: [contract.recordedByUserId]
         })
@@ -531,6 +537,7 @@ export class ProjectOwnerContractService {
         ? supplements.filter((s) => isEffectiveOwnerContractStatus(s.status) && !s.voidedAt)
         : filterVisibleDraftRecords(supplements, {
             actorUserId,
+            draftStatuses: OWNER_CONTRACT_DRAFT_VISIBILITY_STATUSES,
             getStatus: (s) => s.status,
             getOwnerUserIds: (s) => [s.recordedByUserId]
           });

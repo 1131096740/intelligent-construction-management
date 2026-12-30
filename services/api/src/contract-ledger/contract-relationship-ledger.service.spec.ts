@@ -1104,6 +1104,25 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.totals).toEqual([
       expect.objectContaining({ relationship: "inside", count: 1, knownAmountCents: "100000" })
     ]);
+    expect(
+      (tx as unknown as { paymentExecutionOutboundLoanOffset: { findMany: jest.Mock } })
+        .paymentExecutionOutboundLoanOffset.findMany
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: "confirmed",
+          reversedAt: null
+        })
+      })
+    );
+    expect(
+      (tx as unknown as { paymentExecutionCorrection: { findMany: jest.Mock } })
+        .paymentExecutionCorrection.findMany
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+      })
+    );
   });
 
   it("B4: includes new ProjectOwnerSettlementEntry rows in settlements ledger alongside legacy ProjectUpstreamSettlement with exact 4-decimal precision", async () => {

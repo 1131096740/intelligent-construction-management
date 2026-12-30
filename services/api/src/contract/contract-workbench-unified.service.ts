@@ -1389,15 +1389,14 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
-      // 草稿与退回待修改隐私边界：仅申请人本人或合同部主管（不含 super_admin）可见。
+      // 草稿与退回待修改隐私边界：非普通合同草稿仅申请人本人可见（不含合同部主管与 super_admin）。
       if (bucket === "my_drafts" || bucket === "returned_for_revision") {
         if (
           !canReadDraftRecord({
             status: bucket,
             draftStatuses: ["my_drafts", "returned_for_revision"],
             actorUserId,
-            ownerUserIds: [app.applicantUserId],
-            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+            ownerUserIds: [app.applicantUserId]
           })
         ) {
           continue;
@@ -1699,15 +1698,14 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
-      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      // 草稿与退回待修改隐私边界：非普通合同草稿仅登记人本人可见（不含合同部主管与 super_admin）。
       if (bucket === "my_drafts" || bucket === "returned_for_revision") {
         if (
           !canReadDraftRecord({
             status: bucket,
             draftStatuses: ["my_drafts", "returned_for_revision"],
             actorUserId,
-            ownerUserIds: [rev.recordedByUserId],
-            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+            ownerUserIds: [rev.recordedByUserId]
           })
         ) {
           continue;
@@ -1804,15 +1802,14 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
-      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      // 草稿与退回待修改隐私边界：非普通合同草稿仅登记人本人可见（不含合同部主管与 super_admin）。
       if (bucket === "my_drafts" || bucket === "returned_for_revision") {
         if (
           !canReadDraftRecord({
             status: bucket,
             draftStatuses: ["my_drafts", "returned_for_revision"],
             actorUserId,
-            ownerUserIds: [oc.recordedByUserId],
-            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+            ownerUserIds: [oc.recordedByUserId]
           })
         ) {
           continue;
@@ -1912,15 +1909,14 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
-      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      // 草稿与退回待修改隐私边界：非普通合同草稿仅登记人本人可见（不含合同部主管与 super_admin）。
       if (bucket === "my_drafts" || bucket === "returned_for_revision") {
         if (
           !canReadDraftRecord({
             status: bucket,
             draftStatuses: ["my_drafts", "returned_for_revision"],
             actorUserId,
-            ownerUserIds: [sup.recordedByUserId],
-            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+            ownerUserIds: [sup.recordedByUserId]
           })
         ) {
           continue;
@@ -2024,15 +2020,14 @@ export class ContractWorkbenchUnifiedService {
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
       const bucket = classification.bucket;
       const stage = classification.stage;
-      // 草稿与退回待修改隐私边界：仅提交人本人或合同部主管（不含 super_admin）可见。
+      // 草稿与退回待修改隐私边界：非普通合同草稿仅提交人本人可见（不含合同部主管与 super_admin）。
       if (bucket === "my_drafts" || bucket === "returned_for_revision") {
         if (
           !canReadDraftRecord({
             status: bucket,
             draftStatuses: ["my_drafts", "returned_for_revision"],
             actorUserId,
-            ownerUserIds: [sc.submittedByUserId],
-            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+            ownerUserIds: [sc.submittedByUserId]
           })
         ) {
           continue;

@@ -636,9 +636,8 @@
 
 <script setup lang="ts">
 import {
-  hasNavigationEntryAccess,
-  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  PROJECT_OVERVIEW_READ_ROLE_KEYS
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  hasNavigationEntryAccess
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
@@ -729,11 +728,7 @@ const roleKeys = computed(() => auth.user?.roleKeys ?? []);
 const globalRoleKeys = computed(() => auth.user?.globalRoleKeys ?? []);
 const allActorRoleKeys = computed(() => [...roleKeys.value, ...globalRoleKeys.value]);
 
-const OPERATING_PROFILE_READ_ROLES = new Set<string>([
-  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
-  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  "contract_staff"
-]);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
 const canReadOperatingProfile = computed(() =>
   allActorRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
 );
