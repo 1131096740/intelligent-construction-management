@@ -3583,6 +3583,69 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
     expect(activeView.myQueueStage).toBe('pending_me');
   });
 
+  it('displays skipped nodes as 已跳过, excludes them from nodesAheadCount, and labels node_skipped logs as 已跳过', async () => {
+    const { service, instance, logs, users, db } = fixture();
+    users.push({ id: 'chair', name: '董事长', isActive: true, phone: '13800000099' });
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'project_manager' },
+      { id: 'p2', key: 'engineering_director' },
+      { id: 'p3', key: 'contract_director' },
+      { id: 'p4', key: 'chairman' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project' },
+      { userId: 'later', positionId: 'p3', projectId: null },
+      { userId: 'chair', positionId: 'p4', projectId: null }
+    ]);
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      { protocolVersion: 1, executionMode: 'serial', name: '项目经理', mode: 'any', roleKeys: ['project_manager'], candidateUserIdsByRole: { project_manager: ['first'] }, approvedRoleKeys: [] },
+      { protocolVersion: 1, executionMode: 'serial', name: '项目技术总工', mode: 'any', roleKeys: ['engineering_director'], candidateUserIdsByRole: { engineering_director: [] }, approvedRoleKeys: [], skipped: true, skipReason: 'project_engineering_director_unconfigured' },
+      { protocolVersion: 1, executionMode: 'serial', name: '合同部主管', mode: 'any', roleKeys: ['contract_director'], candidateUserIdsByRole: { contract_director: ['later'] }, approvedRoleKeys: [] },
+      { protocolVersion: 1, executionMode: 'serial', name: '董事长/总经理', mode: 'any', roleKeys: ['chairman'], candidateUserIdsByRole: { chairman: ['chair'] }, approvedRoleKeys: [] }
+    ] as FrozenApprovalNode[];
+
+    // While node 0 is pending and node 1 is skipped, node 2 (later) should see nodesAheadCount = 1 (not 2)
+    const upcomingView = await service.detail('flow', 'later');
+    expect(upcomingView.nodes[1].status).toBe('已跳过');
+    expect(upcomingView.nodes[1].participants).toEqual([]);
+    expect(upcomingView.myQueueStage).toBe('upcoming_me');
+    expect(upcomingView.nodesAheadCount).toBe(1);
+
+    // After node 0 approves and node 1 is skipped, history action label is 已跳过
+    instance.currentNodeIndex = 2;
+    logs.push(
+      { id: 'a0', approvalInstanceId: 'flow', actorUserId: 'first', action: 'approve', approvedRoleKey: 'project_manager', createdAt: new Date('2026-12-30T01:00:00Z'), metadata: { approverName: '项目经理', nodeIndex: 0 } } as unknown as ApprovalActionLog,
+      { id: 's1', approvalInstanceId: 'flow', actorUserId: 'first', action: 'node_skipped', approvedRoleKey: null, createdAt: new Date('2026-12-30T01:00:01Z'), comment: '该项目暂未配置启用中的项目技术总工，已自动跳过本环节', metadata: { nodeIndex: 1 } } as unknown as ApprovalActionLog
+    );
+    const activeAtNode2 = await service.detail('flow', 'later');
+    expect(activeAtNode2.nodes[0].status).toBe('已通过');
+    expect(activeAtNode2.nodes[1].status).toBe('已跳过');
+    expect(activeAtNode2.nodes[2].status).toBe('处理中');
+    expect(activeAtNode2.history.find((h) => h.id === 's1')?.action).toBe('已跳过');
+
+    // Verifier #13 regression: even if an engineering_director is later assigned to the project
+    // or candidateUserIds was non-empty on the skipped node, skipped node must NOT populate
+    // participants/pending or grant participant (viewerOnly=false) access.
+    users.push({ id: 'new-eng', name: '新配项目技术总工', isActive: true, phone: '13800000088' });
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project' },
+      { userId: 'new-eng', positionId: 'p2', projectId: 'project' },
+      { userId: 'later', positionId: 'p3', projectId: null },
+      { userId: 'chair', positionId: 'p4', projectId: null }
+    ]);
+    (instance.frozenNodes as FrozenApprovalNode[])[1] = {
+      ...(instance.frozenNodes as FrozenApprovalNode[])[1]!,
+      candidateUserIds: ['new-eng'],
+      candidateUserIdsByRole: { engineering_director: ['new-eng'] }
+    };
+    const afterAssignView = await service.detail('flow', 'later');
+    expect(afterAssignView.nodes[1].status).toBe('已跳过');
+    expect(afterAssignView.nodes[1].participants).toEqual([]);
+    expect(afterAssignView.nodes[1].pending).toEqual([]);
+    await expect(service.detail('flow', 'new-eng')).rejects.toThrow('无权查看');
+  });
+
   it('P1-G: filters ended approvals server-side beyond the first 30 rows by keyword, projectId, applicant, date range, and docType alias', async () => {
     const { service, db } = fixture();
     const baseTime = Date.parse('2026-12-30T10:00:00.000Z');

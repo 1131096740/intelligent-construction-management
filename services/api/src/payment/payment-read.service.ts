@@ -379,7 +379,13 @@ export class PaymentReadService {
   }
 
   private async paymentEvidenceFiles(
-    payment: { id: string; projectId: string; contractId: string | null },
+    payment: {
+      id: string;
+      projectId: string;
+      contractId: string | null;
+      status?: string;
+      signedSettlementId?: string | null;
+    },
     executions: Array<{
       id: string;
       voucherFileId?: string | null;
@@ -405,6 +411,24 @@ export class PaymentReadService {
           Array<{ id: string; name: string }>
         >;
       };
+      signedContractSettlement?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: {
+            id: true;
+            state: true;
+            reviewedByUserId: true;
+            reviewedAt: true;
+            attachments: { select: { fileId: true } };
+          };
+        }) => Promise<{
+          id: string;
+          state: string;
+          reviewedByUserId: string | null;
+          reviewedAt: Date | null;
+          attachments: Array<{ fileId: string }>;
+        } | null>;
+      };
     };
 
     if (!client.fileObject) {
@@ -419,6 +443,26 @@ export class PaymentReadService {
     const pdfDocuments = rawPdfDocuments.filter(
       (document) => document.templateKey === "payment_finance_archive"
     );
+    const confirmedSignedSettlement =
+      payment.signedSettlementId &&
+      payment.status !== "draft" &&
+      typeof client.signedContractSettlement?.findUnique === "function"
+        ? await client.signedContractSettlement.findUnique({
+            where: { id: payment.signedSettlementId },
+            select: {
+              id: true,
+              state: true,
+              reviewedByUserId: true,
+              reviewedAt: true,
+              attachments: { select: { fileId: true } }
+            }
+          })
+        : null;
+    const signedSettlementAttachments =
+      confirmedSignedSettlement?.state === "confirmed" &&
+      Array.isArray(confirmedSignedSettlement.attachments)
+        ? confirmedSignedSettlement.attachments
+        : [];
     const executionVoucherViews = await Promise.all(
       executions.map(async (execution) => ({
         ...execution,
@@ -432,7 +476,8 @@ export class PaymentReadService {
     const fileIds = Array.from(
       new Set([
         ...voucherRows.map((execution) => execution.voucherFileId as string),
-        ...pdfDocuments.map((document) => document.fileId)
+        ...pdfDocuments.map((document) => document.fileId),
+        ...signedSettlementAttachments.map((attachment) => attachment.fileId)
       ])
     );
     if (!fileIds.length) {
@@ -445,7 +490,10 @@ export class PaymentReadService {
     });
     const fileById = new Map(files.map((file) => [file.id, file]));
     const userIds = Array.from(
-      new Set(files.map((file) => file.uploadedByUserId))
+      new Set([
+        ...files.map((file) => file.uploadedByUserId),
+        ...(confirmedSignedSettlement?.reviewedByUserId ? [confirmedSignedSettlement.reviewedByUserId] : [])
+      ])
     );
     const users = client.user && userIds.length
       ? await client.user.findMany({ where: { id: { in: userIds } } })
@@ -499,6 +547,33 @@ export class PaymentReadService {
             uploadedAt: document.createdAt.toISOString(),
             confirmedByName: null,
             confirmedAt: null,
+            canDownload: true,
+            disabledReason: null
+          }
+        ];
+      }),
+      ...signedSettlementAttachments.flatMap((attachment) => {
+        const file = fileById.get(attachment.fileId);
+        if (!file || !confirmedSignedSettlement) {
+          return [];
+        }
+
+        return [
+          {
+            recordId: `signed-settlement:${confirmedSignedSettlement.id}:${attachment.fileId}`,
+            fileId: file.id,
+            fileName: file.originalName,
+            purpose: "关联已签结算单原件",
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+            status: "confirmed",
+            statusLabel: "已确认",
+            uploadedByName: userById.get(file.uploadedByUserId)?.name ?? "上传人未读取",
+            uploadedAt: file.createdAt.toISOString(),
+            confirmedByName: confirmedSignedSettlement.reviewedByUserId
+              ? (userById.get(confirmedSignedSettlement.reviewedByUserId)?.name ?? "确认人未读取")
+              : null,
+            confirmedAt: confirmedSignedSettlement.reviewedAt?.toISOString() ?? null,
             canDownload: true,
             disabledReason: null
           }

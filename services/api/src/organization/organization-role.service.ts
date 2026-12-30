@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -16,10 +16,12 @@ import type { PreviewRoleRemovalDto } from "./dto/preview-role-removal.dto";
 import {
   canManageRole,
   ORGANIZATION_MANAGER_ROLE_KEYS,
+  RETIRED_ROLE_ADDITION_ERROR,
   requiresDepartmentBoundary,
-  resolveRoleAssignmentScope
+  resolveRoleAssignmentScope,
+  type RemovableRoleKey
 } from "./organization-management-policy";
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { isRetiredRoleKey, ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { employeeTargetNeedsChairman, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
 import { recordPersonnelFact } from "./personnel-fact";
@@ -61,9 +63,14 @@ export class OrganizationRoleService {
     const operation = values.operation;
     const scope = values.scope;
     const projectId = values.projectId;
+    if (typeof roleKey === "string" && isRetiredRoleKey(roleKey) && operation === "grant") {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
+    const validRoleKey =
+      typeof roleKey === "string" &&
+      (ROLE_KEY_SET.has(roleKey) || (operation === "revoke" && isRetiredRoleKey(roleKey)));
     if (
-      typeof roleKey !== "string" ||
-      !ROLE_KEY_SET.has(roleKey) ||
+      !validRoleKey ||
       typeof operation !== "string" ||
       !["grant", "revoke"].includes(operation) ||
       (scope !== "global" && scope !== "project")
@@ -72,6 +79,28 @@ export class OrganizationRoleService {
     }
     if (projectId !== undefined && projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
       throw new ConflictException("请选择有效项目范围");
+    }
+    if (isRetiredRoleKey(roleKey)) {
+      if (scope === "project") {
+        if (typeof projectId !== "string" || !projectId.trim()) {
+          throw new ConflictException("请选择有效项目范围");
+        }
+        const project = await this.prisma.project.findUnique({
+          where: { id: projectId.trim(), isActive: true },
+          select: { id: true }
+        });
+        if (!project) throw new ConflictException("项目不存在或已停用");
+      } else if (projectId !== undefined && projectId !== null) {
+        throw new ConflictException("全局岗位不得提交项目标识");
+      }
+      await this.assertCanManageRoleInTransaction(
+        this.prisma,
+        actorUserId,
+        targetUserId,
+        roleKey,
+        "撤销"
+      );
+      return;
     }
     const expectedScope = resolveRoleAssignmentScope(roleKey as RoleKey, {
       scope, projectId: typeof projectId === "string" ? projectId : undefined
@@ -93,6 +122,9 @@ export class OrganizationRoleService {
   }
 
   async previewRoleAddition(actorUserId: string, input: PreviewRoleAdditionDto) {
+    if (isRetiredRoleKey(input.roleKey)) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
     await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey, "新增");
     return this.permissionImpacts.previewRoleAddition(input);
   }
@@ -148,7 +180,8 @@ export class OrganizationRoleService {
           }
 
           const roleRequiresChairman =
-            IMPORTANT_EMPLOYEE_ROLES.includes(evaluation.preview.change.roleKey) ||
+            (!isRetiredRoleKey(evaluation.preview.change.roleKey) &&
+              IMPORTANT_EMPLOYEE_ROLES.includes(evaluation.preview.change.roleKey)) ||
             evaluation.preview.change.roleKey === "super_admin";
           const requiresChairman =
             roleRequiresChairman ||
@@ -211,6 +244,9 @@ export class OrganizationRoleService {
     actorUserId: string,
     input: ApplyRoleAdditionDto
   ): Promise<ApplyRoleAdditionResult> {
+    if (isRetiredRoleKey(input.roleKey)) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
     if (typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function") {
       await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey, "新增");
       if (
@@ -420,9 +456,12 @@ export class OrganizationRoleService {
     tx: Prisma.TransactionClient | PrismaService,
     actorUserId: string,
     targetUserId: string,
-    roleKey: RoleKey,
+    roleKey: RemovableRoleKey,
     action: "撤销" | "新增" = "撤销"
   ) {
+    if (action === "新增" && isRetiredRoleKey(roleKey)) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+    }
     if (actorUserId === targetUserId) {
       throw new ForbiddenException("不能通过组织管理入口给自己授岗、撤岗或扩权");
     }

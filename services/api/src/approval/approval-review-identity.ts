@@ -43,6 +43,8 @@ export interface FrozenApprovalNode {
   roleScopesByRole?: unknown;
   selectedUserId?: unknown;
   assignments?: unknown;
+  skipped?: unknown;
+  skipReason?: unknown;
 }
 
 export interface ApprovalReviewIdentity {
@@ -335,6 +337,7 @@ export function resolveApprovalReviewIdentity(input: {
   now?: Date;
   delegateAssignmentVerification?: FrozenDelegateAssignmentVerification;
 }): ApprovalReviewIdentity | null {
+  if (input.node.skipped === true) return null;
   const pendingRoles = pendingRoleKeys(input.node);
   if (!pendingRoles.length) return null;
   if (
@@ -581,6 +584,8 @@ const LEGACY_CONTRACT_FROZEN_NODE_SCOPES: ReadonlyArray<{
   { name: "物资主管", roleScopes: { material_director: "global" } },
   { name: "所属项目总工", roleScopes: { engineering_director: "project" } },
   { name: "所属技术总工", roleScopes: { engineering_director: "project" } },
+  { name: "项目技术总工", roleScopes: { engineering_director: "project" } },
+  { name: "所属项目技术总工", roleScopes: { engineering_director: "project" } },
   { name: "项目经理", roleScopes: { project_manager: "project" } },
   { name: "综合部主管", roleScopes: { comprehensive_director: "global" } },
   { name: "财务主管", roleScopes: { finance_director: "global" } },

@@ -20,7 +20,6 @@ const UNAUTHORIZED_ROLES = [
   "employee",
   "super_admin",
   "engineering_foreman",
-  "engineering_tech",
   "engineering_director",
   "engineering_department_member",
   "engineering_department_director",
@@ -63,7 +62,6 @@ it.each(AUTHORIZED_ROLES)("有权岗位保持本范围结算及付款台账读�
 
 it.each([
   "engineering_foreman",
-  "engineering_tech",
   "material_staff",
   "budget_staff",
   "contract_staff",

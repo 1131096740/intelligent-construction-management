@@ -66,6 +66,17 @@ describe("approval flow readonly configuration", () => {
     });
     expect(JSON.stringify(routes.contract_generic_contract)).toContain("comprehensive_director");
     expect(JSON.stringify(Object.values(routes).slice(0, 4))).not.toContain("comprehensive_director");
+
+    for (const ruleId of ["contract_labor_subcontract", "contract_professional_subcontract"] as const) {
+      const rule = approvalFlowRules.find((item) => item.id === ruleId);
+      expect(rule?.nodes[1]).toEqual({
+        name: "项目技术总工",
+        mode: "any",
+        roleKeys: ["engineering_director"]
+      });
+      expect(rule?.guardrails.join(" ")).toContain("若该项目暂未配置启用中的项目技术总工，提交时自动跳过本环节直接流转合同部主管，后续配置启用后新提交合同自动恢复必审");
+      expect(JSON.stringify(rule)).not.toContain("所属技术总工");
+    }
   });
 
   it("distinguishes material/mechanical contract payments from other contract payments with project_manager first and contract before finance", () => {
@@ -131,6 +142,6 @@ describe("approval flow readonly configuration", () => {
     expect(roleNames(["contract_director", "budget_director"])).toBe("合同部主管、预算部主管");
     expect(roleNames(["deputy_general_manager"])).toBe("副总经理");
     expect(roleNames(["engineering_foreman"])).toBe("施工员");
-    expect(roleNames(["engineering_tech"])).toBe("技术负责人");
+    expect(roleNames(["engineering_director"])).toBe("项目技术总工");
   });
 });

@@ -410,7 +410,7 @@ describe("OrganizationService", () => {
     const result = await service.getDirectory();
 
     expect(result.positions).toContainEqual(
-      expect.objectContaining({ key: "super_admin", name: "超级管理员" })
+      expect.objectContaining({ key: "super_admin", name: "系统管理员" })
     );
     expect(result.users[0].projectPositions).toEqual([]);
   });
@@ -504,10 +504,70 @@ describe("OrganizationService", () => {
     const result = await service.getDirectory();
 
     expect(result.users[0].globalPositions).toEqual([
-      { key: "employee", name: "1-甲岗位" },
-      { key: "finance_staff", name: "2-乙岗位" },
-      { key: "budget_staff", name: "3-同名岗位" },
-      { key: "contract_staff", name: "3-同名岗位" }
+      { key: "finance_staff", name: "出纳" },
+      { key: "contract_staff", name: "合同员" },
+      { key: "budget_staff", name: "预算员" },
+      { key: "employee", name: "员工" }
+    ]);
+  });
+
+  it("统一按 roleLabel 规范化旧岗位中文名，并在目录隐藏已停用岗位 engineering_tech 同时保留历史任职展示", async () => {
+    const prisma = createPrisma({
+      users: [
+        {
+          id: "user-legacy",
+          name: "王工",
+          phone: "13800000099",
+          departmentId: null,
+          isActive: true,
+          mustChangePassword: false
+        }
+      ],
+      positions: [
+        { id: "pos-chief", key: "engineering_director", name: "项目总工" },
+        { id: "pos-dept-dir", key: "engineering_department_director", name: "工程技术部主管" },
+        { id: "pos-dept-member", key: "engineering_department_member", name: "公司工程技术部成员" },
+        { id: "pos-foreman", key: "engineering_foreman", name: "施工员/工长" },
+        { id: "pos-retired-tech", key: "engineering_tech", name: "技术负责人" }
+      ],
+      userPositions: [
+        { id: "up-dept-dir", userId: "user-legacy", positionId: "pos-dept-dir", projectId: null },
+        { id: "up-legacy-chief", userId: "user-legacy", positionId: "pos-chief", projectId: "project-1" }
+      ],
+      projectMembers: [
+        { id: "pm-chief", userId: "user-legacy", projectId: "project-1", positionKey: "engineering_director" },
+        { id: "pm-foreman", userId: "user-legacy", projectId: "project-1", positionKey: "engineering_foreman" },
+        { id: "pm-retired-tech", userId: "user-legacy", projectId: "project-1", positionKey: "engineering_tech" }
+      ],
+      projects: [{ id: "project-1", code: "XM-001", name: "一号项目", isActive: true }]
+    });
+    const service = new OrganizationService(prisma as never);
+
+    const result = await service.getDirectory();
+
+    // 岗位目录与计数彻底过滤 engineering_tech，并统一标准中文名
+    expect(result.summary.positions).toBe(4);
+    expect(result.positions.map((p) => p.key)).not.toContain("engineering_tech");
+    expect(result.positions).toEqual(
+      expect.arrayContaining([
+        { id: "pos-chief", key: "engineering_director", name: "项目技术总工" },
+        { id: "pos-dept-dir", key: "engineering_department_director", name: "工程技术部主管" },
+        { id: "pos-dept-member", key: "engineering_department_member", name: "工程技术部成员" },
+        { id: "pos-foreman", key: "engineering_foreman", name: "施工员" }
+      ])
+    );
+
+    // 员工历史遗留的 engineering_tech 仍在员工卡片可见并标为「技术负责人（已停用）」，便于清理
+    expect(result.users[0].globalPositions).toEqual([
+      { key: "engineering_department_director", name: "工程技术部主管" }
+    ]);
+    expect(result.users[0].projectPositions).toEqual([
+      expect.objectContaining({
+        projectId: "project-1",
+        keys: expect.arrayContaining(["engineering_director", "engineering_foreman", "engineering_tech"]),
+        names: expect.arrayContaining(["项目技术总工", "施工员", "技术负责人（已停用）"]),
+        legacyPositionNames: ["项目技术总工"]
+      })
     ]);
   });
 });
@@ -765,6 +825,27 @@ describe("OrganizationService permission integrity", () => {
           issue.assignmentIds.includes("missing-position")
       )
     ).toBe(false);
+  });
+
+  it("历史遗留已停用岗位 engineering_tech 不误报为 blocking invalid_role，避免锁死全站岗位新增", async () => {
+    const harness = createIntegrityHarness({
+      users: [{ id: "user-1" }],
+      positions: [{ id: "position-retired", key: "engineering_tech" }],
+      projects: [{ id: "project-1" }],
+      projectMembers: [
+        {
+          id: "member-retired-tech",
+          userId: "user-1",
+          projectId: "project-1",
+          positionKey: "engineering_tech"
+        }
+      ]
+    });
+
+    const result = await harness.service.getPermissionIntegrity();
+
+    expect(result.readiness.canonicalRoleWritesReady).toBe(true);
+    expect(result.issues.some((issue) => issue.code === "invalid_role")).toBe(false);
   });
 
   it("把两种项目来源中的 super_admin 都报告为 blocking", async () => {
@@ -1069,6 +1150,21 @@ describe("OrganizationService core writes", () => {
         })
       })
     );
+  });
+
+  it("代建员工选择已停用岗位 engineering_tech 时立即拒绝且不触发密码校验", async () => {
+    const harness = createWriteHarness();
+    await expect(
+      harness.service.createUser("actor-1", {
+        phone: "13800000009",
+        departmentId: "department-1",
+        initialRoleKey: "engineering_tech" as never,
+        projectId: "project-1",
+        confirmationPassword: "current-password"
+      })
+    ).rejects.toThrow("该岗位已停用移除，不能新增配置");
+    expect(harness.auth.confirmPassword).not.toHaveBeenCalled();
+    expect(harness.tx.user.create).not.toHaveBeenCalled();
   });
 
   it.each(["super_admin"] as const)(

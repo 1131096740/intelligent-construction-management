@@ -26,7 +26,6 @@ describe("ledger read position policy", () => {
       "engineering_department_member",
       "engineering_director",
       "engineering_foreman",
-      "engineering_tech",
       "employee"
     ]);
   });

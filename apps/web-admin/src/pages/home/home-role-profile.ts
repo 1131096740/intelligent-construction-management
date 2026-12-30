@@ -413,8 +413,7 @@ export function buildRoleHomeProfile(
     (allRoles.has("engineering_department_director") || allRoles.has("engineering_department_member")) &&
     !allRoles.has("project_manager") &&
     !allRoles.has("engineering_director") &&
-    !allRoles.has("engineering_foreman") &&
-    !allRoles.has("engineering_tech")
+    !allRoles.has("engineering_foreman")
   ) {
     badge = "工程技术层";
   } else if (persona === "project_site" && !visiblePaths.has("/项目经营")) {

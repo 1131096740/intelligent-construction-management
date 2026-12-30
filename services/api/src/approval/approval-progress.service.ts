@@ -2257,6 +2257,7 @@ export class ApprovalProgressService {
       }
     }
     const nodeIds = rawNodes.map((node, nodeIndex) => {
+      if (node.skipped === true) return [];
       if (parallelGeneral) return generalNodeIds[nodeIndex];
       const completedParallel = isParallelApprovalRound(instance.frozenNodes) && isApprovalDutyComplete(node as unknown as Record<string, unknown>);
       if (completedParallel) {
@@ -2530,7 +2531,7 @@ export class ApprovalProgressService {
     ) {
       for (let idx = instance.currentNodeIndex + 1; idx < rawNodes.length; idx += 1) {
         const node = rawNodes[idx];
-        if (!node || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
+        if (!node || node.skipped === true || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
         if (!nodeIds[idx]?.includes(actorId)) continue;
         if (instance.businessType === "company_transfer" && instance.applicantUserId === actorId) continue;
         const selfReview = instance.applicantUserId === actorId || legacyOriginators?.includes(actorId);
@@ -2661,7 +2662,16 @@ export class ApprovalProgressService {
                   : Math.max(0, cursor - 1);
               for (let i = cursor; i < buckets.length; i += 1) buckets[i] = [];
             } else if (log.action === "node_skipped") {
-              if (cursor < buckets.length) cursor += 1;
+              const meta = object(log.metadata);
+              const rawMetaIdx =
+                typeof meta.nodeIndex === "number" && Number.isInteger(meta.nodeIndex)
+                  ? meta.nodeIndex
+                  : null;
+              if (rawMetaIdx !== null && rawMetaIdx >= cursor && rawMetaIdx < buckets.length) {
+                cursor = rawMetaIdx + 1;
+              } else if (cursor < buckets.length) {
+                cursor += 1;
+              }
             } else if (log.action === "approve") {
               const meta = object(log.metadata);
               const rawMetaIdx =
@@ -2886,7 +2896,12 @@ export class ApprovalProgressService {
         : null;
     const nodesAheadCount =
       myUpcomingNodeIndex !== null
-        ? Math.max(1, myUpcomingNodeIndex - instance.currentNodeIndex)
+        ? Math.max(
+            1,
+            rawNodes
+              .slice(instance.currentNodeIndex, myUpcomingNodeIndex)
+              .filter((node) => node?.skipped !== true).length
+          )
         : null;
     const totalNodeCount = rawNodes.length;
     const hasApprovedByMe = roundApprovals.some(
@@ -2964,17 +2979,22 @@ export class ApprovalProgressService {
           nodeRejection?.action === "return_to_applicant" || isReturnedStatus
             ? "已退回"
             : "已驳回";
-        const status = parallel
-          ? (nodeRejection ? rejectStatusLabel : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
-          : nodeRejection ? rejectStatusLabel
-            : (signatures.length > 0 && (index < instance.currentNodeIndex || (!active && instance.status === "approved"))) ? "已通过"
-              : index === instance.currentNodeIndex ? (active ? (nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置") : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? (isReturnedStatus ? "已退回" : "已驳回") : "未审批")
-                : (active ? "未开始" : "未审批");
-        const displayIds = nodeRejection
-          ? [nodeRejection.actor.id]
-          : nodeIds[index].length > 0
-            ? nodeIds[index]
-            : (!active ? (fallbackDisplayNodeIds?.[index] ?? []) : []);
+        const isSkipped = node.skipped === true;
+        const status = isSkipped
+          ? "已跳过"
+          : parallel
+            ? (nodeRejection ? rejectStatusLabel : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
+            : nodeRejection ? rejectStatusLabel
+              : (signatures.length > 0 && (index < instance.currentNodeIndex || (!active && instance.status === "approved"))) ? "已通过"
+                : index === instance.currentNodeIndex ? (active ? (nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置") : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? (isReturnedStatus ? "已退回" : "已驳回") : "未审批")
+                  : (active ? "未开始" : "未审批");
+        const displayIds = isSkipped
+          ? []
+          : nodeRejection
+            ? [nodeRejection.actor.id]
+            : nodeIds[index].length > 0
+              ? nodeIds[index]
+              : (!active ? (fallbackDisplayNodeIds?.[index] ?? []) : []);
         return {
           name: formatApprovalNodeName(node), mode: node.mode === "all" ? "会签" : "或签",
           status, signatures, rejection: nodeRejection,
@@ -2999,7 +3019,7 @@ export class ApprovalProgressService {
             }
             return { id, name: actorName };
           }), legacyRoster: false,
-          pending: pendingByDuty[index].map(u => person(u.id))
+          pending: isSkipped ? [] : pendingByDuty[index].map(u => person(u.id))
         };
       }),
       pendingRecipients: pending.map(u => person(u.id)),
@@ -3075,7 +3095,7 @@ export class ApprovalProgressService {
               ? ({ accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消" } as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知"
               : actionKind === "in_app_request"
                 ? "发送站内催办"
-                : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录";
+                : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "已跳过" } as Record<string, string>)[log.action] ?? "流程记录";
             return {
               id: log.id,
               actor: isDutyNotice ? { id: "system", name: "系统" } : person(log.actorUserId),

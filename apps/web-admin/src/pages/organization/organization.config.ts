@@ -1,7 +1,9 @@
+import { isRetiredRoleKey, roleLabel } from "@jiangkong/shared-domain";
 import {
   GLOBAL_ORGANIZATION_ROLE_KEYS,
   DUAL_SCOPE_ORGANIZATION_ROLE_KEYS,
-  isOrganizationRoleKey
+  isOrganizationRoleKey,
+  type RemovableOrganizationRoleKey
 } from "../../api/organization.api";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type {
@@ -199,11 +201,19 @@ function requiredPassword(value: string | undefined) {
   return value;
 }
 
+function isRemovableOrganizationRoleKey(
+  value: unknown
+): value is RemovableOrganizationRoleKey {
+  return isOrganizationRoleKey(value) || (typeof value === "string" && isRetiredRoleKey(value));
+}
+
 function roleNameByKey(
   roleKey: string,
   positions: ReadonlyArray<{ id?: string; key: string; name: string }>
 ) {
-  return positions.find((position) => position.key === roleKey)?.name ?? "岗位名称未读取";
+  const matched = positions.find((position) => position.key === roleKey)?.name;
+  if (matched) return matched;
+  return isRetiredRoleKey(roleKey) ? roleLabel(roleKey) : "岗位名称未读取";
 }
 
 function normalizedRoleRemovalTarget(target: OrganizationRoleRemovalTarget) {
@@ -599,7 +609,7 @@ export function organizationBatchRoleRemovalOptions(
   const options = new Map<string, OrganizationBatchRoleRemovalOption>();
   for (const user of directory.users) {
     for (const row of buildOrganizationRoleRemovalTargets(user, directory.positions)) {
-      if (!isOrganizationRoleKey(row.roleKey)) continue;
+      if (!isRemovableOrganizationRoleKey(row.roleKey)) continue;
       if (row.scope === "project" && row.roleKey === "super_admin") continue;
       try {
         const target = normalizedRoleRemovalTarget(row);
@@ -639,7 +649,7 @@ export function buildOrganizationRoleRemovalBatchTargets(
     const option = optionByValue.get(value);
     if (!option) throw new Error("批量撤岗目标不在最新组织目录中，请刷新后重试");
     const target = normalizedRoleRemovalTarget(option.target);
-    if (!isOrganizationRoleKey(target.roleKey)) throw new Error("岗位键不正确");
+    if (!isRemovableOrganizationRoleKey(target.roleKey)) throw new Error("岗位键不正确");
     if (target.scope === "project" && target.roleKey === "super_admin") {
       throw new Error("项目岗位不得批量预览系统管理员清理");
     }
@@ -676,7 +686,7 @@ function normalizeBatchPreviewChange(
   if (typeof value.userId !== "string" || !value.userId.trim()) {
     throw new Error(`${label}人员标识缺失`);
   }
-  if (!isOrganizationRoleKey(value.roleKey)) {
+  if (!isRemovableOrganizationRoleKey(value.roleKey)) {
     throw new Error(`${label}岗位键不正确`);
   }
   if (value.scope === "global" && value.projectId !== null) {
@@ -749,7 +759,7 @@ function normalizeBatchPreviewStep(
       (impact.currentNodeName !== null && typeof impact.currentNodeName !== "string") ||
       (impact.mode !== null && impact.mode !== "any" && impact.mode !== "all") ||
       !Array.isArray(impact.pendingRoleKeys) ||
-      !impact.pendingRoleKeys.every(isOrganizationRoleKey) ||
+      !impact.pendingRoleKeys.every(isRemovableOrganizationRoleKey) ||
       typeof impact.blocking !== "boolean" ||
       (impact.reasonCode !== null &&
         (typeof impact.reasonCode !== "string" ||
@@ -840,7 +850,9 @@ function roleRemovalTargetLabel(
     target.scope === "project"
       ? directory.projects.find((item) => item.id === target.projectId)
       : null;
-  return `${user?.name ?? "人员未读取"} · ${target.scope === "global" ? "全局岗位 · 全公司" : `项目岗位 · ${project ? `${project.name}（${project.code}）` : "项目未读取"}`} · ${role?.name ?? "岗位未读取"}`;
+  const resolvedRoleName =
+    role?.name ?? (isRetiredRoleKey(target.roleKey) ? roleLabel(target.roleKey) : "岗位未读取");
+  return `${user?.name ?? "人员未读取"} · ${target.scope === "global" ? "全局岗位 · 全公司" : `项目岗位 · ${project ? `${project.name}（${project.code}）` : "项目未读取"}`} · ${resolvedRoleName}`;
 }
 
 export function roleRemovalBatchStepViews(
@@ -1100,7 +1112,9 @@ export function permissionIntegrityIssueRows(
   return issues.map((issue) => {
     const userName = directory?.users.find((user) => user.id === issue.userId)?.name;
     const projectName = directory?.projects.find((project) => project.id === issue.projectId)?.name;
-    const roleName = directory?.positions.find((position) => position.key === issue.roleKey)?.name;
+    const roleName =
+      directory?.positions.find((position) => position.key === issue.roleKey)?.name ??
+      (issue.roleKey && isRetiredRoleKey(issue.roleKey) ? roleLabel(issue.roleKey) : undefined);
     return {
       key: permissionIntegrityIssueKey(issue),
       severityLabel: issue.severity === "blocking" ? "阻断" : "警告",

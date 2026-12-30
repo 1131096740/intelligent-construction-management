@@ -1,5 +1,9 @@
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
-import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
+import {
+  SPOT_APPROVAL_DUTY_RESOURCE,
+  scopedSpotDutyNodeIndexes,
+  spotApprovalDutyId
+} from "../approval/spot-approval-duty-access";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -1393,67 +1397,200 @@ export class SpotProcurementAccessService {
       const activeApprovals = approvals.filter((approval) =>
         APPROVAL_ACTIVE_STATUSES.has(approval.status)
       );
-      if (activeApprovals.length && forApprovalForm) {
-        const now = new Date();
-        const delegationClient = (client as unknown as {
-          approvalDelegation?: {
-            findMany?: (args: {
-              where: {
-                toUserId: string;
-                enabled: boolean;
-                startsAt: { lte: Date };
-                endsAt: { gte: Date };
-              };
-              select: { fromUserId: true };
-            }) => Promise<Array<{ fromUserId: string }>>;
+      if (activeApprovals.length) {
+        const actorUserClient = (client as unknown as {
+          user?: {
+            findUnique?: (args: { where: { id: string }; select: { isActive: true } }) => Promise<{ isActive: boolean } | null>;
           };
-        }).approvalDelegation;
-        const delegations = typeof delegationClient?.findMany === "function"
-          ? await delegationClient.findMany({
-              where: {
-                toUserId: actorUserId,
-                enabled: true,
-                startsAt: { lte: now },
-                endsAt: { gte: now }
-              },
-              select: { fromUserId: true }
-            })
-          : [];
-        const delegatedFromIds = new Set(delegations.map((d) => d.fromUserId));
-        const candidateUserSet = new Set([actorUserId, ...delegatedFromIds]);
-        for (const approval of activeApprovals) {
-          const nodes = Array.isArray(approval.frozenNodes) ? approval.frozenNodes : [];
-          const indexes = isParallelApprovalRound(nodes)
-            ? activeApprovalNodeIndexes(nodes, approval.currentNodeIndex)
-            : [approval.currentNodeIndex];
-          const isCandidateOrDelegated = indexes.some((index) => {
-            const node = nodes[index];
-            if (!node || typeof node !== "object" || Array.isArray(node)) return false;
-            const rec = node as Record<string, unknown>;
-            const ids = Array.isArray(rec.candidateUserIds)
-              ? rec.candidateUserIds.filter((id): id is string => typeof id === "string")
-              : [];
-            return ids.some((id) => candidateUserSet.has(id));
-          });
-          if (isCandidateOrDelegated) return "allowed";
-        }
-        if (delegatedFromIds.size > 0) {
-          const delegatorIds = [...delegatedFromIds];
+        }).user;
+        const actorRow = typeof actorUserClient?.findUnique === "function"
+          ? await actorUserClient.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+          : { isActive: true };
+        const actorGlobalRoles = actorRow?.isActive !== false
+          ? await this.loadPositionRoleKeys(client, actorUserId, null)
+          : ["super_admin" as RoleKey];
+        if (actorRow?.isActive !== false && !actorGlobalRoles.includes("super_admin")) {
+          const now = new Date();
+          const delegationClient = (client as unknown as {
+            approvalDelegation?: {
+              findMany?: (args: {
+                where: {
+                  toUserId: string;
+                  enabled: boolean;
+                  startsAt: { lte: Date };
+                  endsAt: { gt: Date };
+                };
+                select: {
+                  fromUserId: true;
+                  actionKey: true;
+                  resourceType: true;
+                  resourceId: true;
+                };
+              }) => Promise<Array<{
+                fromUserId: string;
+                actionKey?: string | null;
+                resourceType?: string | null;
+                resourceId?: string | null;
+              }>>;
+            };
+          }).approvalDelegation;
+          const rawDelegations = typeof delegationClient?.findMany === "function"
+            ? await delegationClient.findMany({
+                where: {
+                  toUserId: actorUserId,
+                  enabled: true,
+                  startsAt: { lte: now },
+                  endsAt: { gt: now }
+                },
+                select: {
+                  fromUserId: true,
+                  actionKey: true,
+                  resourceType: true,
+                  resourceId: true
+                }
+              })
+            : [];
+
+          const isDelegationApplicableToNode = (
+            delegation: { actionKey?: string | null; resourceType?: string | null; resourceId?: string | null },
+            approval: (typeof activeApprovals)[number],
+            nodeIndex: number
+          ): boolean => {
+            if (delegation.actionKey == null && delegation.resourceType == null && delegation.resourceId == null) {
+              return true;
+            }
+            if (delegation.resourceType === approval.businessType && delegation.resourceId === approval.businessId) {
+              return true;
+            }
+            if (
+              delegation.actionKey === "spot_procurement.approve" &&
+              delegation.resourceType === SPOT_APPROVAL_DUTY_RESOURCE &&
+              delegation.resourceId === spotApprovalDutyId(approval.id, nodeIndex)
+            ) {
+              return true;
+            }
+            return false;
+          };
+
+          const loadUserProjectRoleKeys = async (userId: string, projectId: string): Promise<RoleKey[]> => {
+            const [positionRoles, members] = await Promise.all([
+              this.loadPositionRoleKeys(client, userId, projectId),
+              typeof client.projectMember?.findMany === "function"
+                ? client.projectMember.findMany({
+                    where: { userId, projectId },
+                    select: { positionKey: true }
+                  })
+                : Promise.resolve([])
+            ]);
+            return [...new Set([...positionRoles, ...members.map((m) => m.positionKey as RoleKey)])];
+          };
+
+          const actorProjectRolesCache = new Map<string, RoleKey[]>();
+          const loadActorRolesForProject = async (projectId?: string) => {
+            if (!projectId) return { global: actorGlobalRoles, project: [] as RoleKey[] };
+            let project = actorProjectRolesCache.get(projectId);
+            if (!project) {
+              project = await loadUserProjectRoleKeys(actorUserId, projectId);
+              actorProjectRolesCache.set(projectId, project);
+            }
+            return { global: actorGlobalRoles, project };
+          };
+
+          const activeDelegatorRolesCache = new Map<string, { global: RoleKey[]; byProject: Map<string, RoleKey[]> } | null>();
+          const loadActiveDelegatorRoles = async (fromUserId: string, projectId?: string) => {
+            let entry = activeDelegatorRolesCache.get(fromUserId);
+            if (entry === undefined) {
+              const principal = typeof actorUserClient?.findUnique === "function"
+                ? await actorUserClient.findUnique({ where: { id: fromUserId }, select: { isActive: true } })
+                : { isActive: true };
+              if (principal && principal.isActive === false) {
+                entry = null;
+              } else {
+                const global = await this.loadPositionRoleKeys(client, fromUserId, null);
+                entry = global.includes("super_admin") ? null : { global, byProject: new Map() };
+              }
+              activeDelegatorRolesCache.set(fromUserId, entry);
+            }
+            if (!entry) return null;
+            if (!projectId) return { global: entry.global, project: [] as RoleKey[] };
+            let project = entry.byProject.get(projectId);
+            if (!project) {
+              project = await loadUserProjectRoleKeys(fromUserId, projectId);
+              entry.byProject.set(projectId, project);
+            }
+            return { global: entry.global, project };
+          };
+
           for (const approval of activeApprovals) {
-            const activeRoleKeys = currentNodeRoleKeys(approval.frozenNodes, approval.currentNodeIndex);
-            if (!activeRoleKeys.length) continue;
+            const nodes = Array.isArray(approval.frozenNodes) ? approval.frozenNodes : [];
+            const isParallel = isParallelApprovalRound(nodes);
+            const activeIndexes = isParallel
+              ? activeApprovalNodeIndexes(nodes, approval.currentNodeIndex)
+              : nodes
+                  .map((_, idx) => idx)
+                  .filter((idx) => idx >= Math.max(0, approval.currentNodeIndex));
+            const pendingIndexes = activeIndexes.filter((idx) => {
+              const node = nodes[idx];
+              if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+              const rec = node as Record<string, unknown>;
+              return rec.skipped !== true;
+            });
             const version = versions.find((row) => row.id === approval.businessId);
             const payment = payments.find((row) => row.id === approval.businessId);
             const projectId = version
               ? procurements.find((p) => p.id === version.procurementId)?.projectId
               : payment?.projectId;
-            for (const fromUserId of delegatorIds) {
-              const fromRoles = [
-                ...(await this.loadPositionRoleKeys(client, fromUserId, null)),
-                ...(projectId ? await this.loadPositionRoleKeys(client, fromUserId, projectId) : [])
-              ];
-              if (fromRoles.some((role) => activeRoleKeys.includes(role))) {
-                return "allowed";
+            const actorRolesForProject = await loadActorRolesForProject(projectId);
+
+            for (const idx of pendingIndexes) {
+              const node = nodes[idx];
+              if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+              const rec = node as Record<string, unknown>;
+              const candidateIds = Array.isArray(rec.candidateUserIds)
+                ? rec.candidateUserIds.filter((id): id is string => typeof id === "string")
+                : [];
+              const roleKeys = Array.isArray(rec.roleKeys)
+                ? rec.roleKeys.filter((role): role is RoleKey => typeof role === "string")
+                : [];
+              const roleScopes =
+                rec.roleScopesByRole && typeof rec.roleScopesByRole === "object" && !Array.isArray(rec.roleScopesByRole)
+                  ? (rec.roleScopesByRole as Record<string, unknown>)
+                  : null;
+              const matchesNode = async (
+                uid: string,
+                userRoles: { global: RoleKey[]; project: RoleKey[] }
+              ): Promise<boolean> => {
+                if (candidateIds.length > 0 && !candidateIds.includes(uid)) {
+                  return false;
+                }
+                if (roleKeys.length > 0) {
+                  const effective = await currentSpotMaterialRoleKeys(
+                    client,
+                    uid,
+                    resolveEffectiveRoleKeys(userRoles.global, userRoles.project)
+                  );
+                  return roleKeys.some((role) => {
+                    if (!effective.includes(role)) return false;
+                    const scope = roleScopes?.[role];
+                    if (scope === "global") return userRoles.global.includes(role);
+                    if (scope === "project") return userRoles.project.includes(role);
+                    return true;
+                  });
+                }
+                return candidateIds.includes(uid);
+              };
+
+              if (await matchesNode(actorUserId, actorRolesForProject)) return "allowed";
+
+              const nodeDelegatorIds = new Set(
+                rawDelegations
+                  .filter((d) => isDelegationApplicableToNode(d, approval, idx))
+                  .map((d) => d.fromUserId)
+              );
+              for (const fromUserId of nodeDelegatorIds) {
+                const delegatorRoles = await loadActiveDelegatorRoles(fromUserId, projectId);
+                if (!delegatorRoles) continue;
+                if (await matchesNode(fromUserId, delegatorRoles)) return "allowed";
               }
             }
           }

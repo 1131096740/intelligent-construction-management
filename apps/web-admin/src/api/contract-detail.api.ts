@@ -41,9 +41,11 @@ interface SimpleContractFile {
   id: string;
   originalName: string;
   mimeType: string;
+  canDownload?: boolean;
 }
 
 export interface ContractDetailResponse extends ContractDetailReadModel {
+  canReadVersionFiles?: boolean;
   simpleForm?: SimpleContractForm;
   notionBill?: NotionBillDocument;
   qualificationFiles?: SimpleContractFile[];

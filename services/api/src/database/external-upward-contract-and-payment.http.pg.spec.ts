@@ -78,7 +78,7 @@ acceptance(
         { key: "contract_staff", name: "合同专员" },
         { key: "contract_director", name: "合同部主管" },
         { key: "comprehensive_director", name: "综合部主管" },
-        { key: "engineering_director", name: "项目总工", projectScoped: true },
+        { key: "engineering_director", name: "项目技术总工", projectScoped: true },
         { key: "material_director", name: "物资部主管" },
         { key: "budget_staff", name: "预算员甲", projectScoped: true },
         { key: "budget_staff_checker", positionKey: "budget_staff", name: "预算员乙", projectScoped: true },

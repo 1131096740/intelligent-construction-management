@@ -1,4 +1,9 @@
-import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  RETIRED_ROLE_LABELS,
+  ROLE_LABELS,
+  type RetiredRoleKey,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 
 /** 全站台账统一“当前待办人”列标题 */
 export const LEDGER_PENDING_HANDLER_COLUMN_TITLE = "当前待办人" as const;
@@ -117,6 +122,7 @@ const EXACT_STATUS_TOKEN_LABELS: Readonly<Record<string, string>> = Object.freez
 
 const INLINE_ENGLISH_TOKEN_MAP: Readonly<Record<string, string>> = Object.freeze({
   ...LEDGER_ROLE_LABELS,
+  ...RETIRED_ROLE_LABELS,
   ...SNAKE_CASE_WORKFLOW_TOKEN_LABELS
 });
 
@@ -157,7 +163,9 @@ export function formatLedgerRoleLabel(
   if (typeof roleKey !== "string") return fallback;
   const trimmed = roleKey.trim();
   if (!trimmed) return fallback;
-  const mapped = LEDGER_ROLE_LABELS[trimmed as RoleKey];
+  const mapped =
+    LEDGER_ROLE_LABELS[trimmed as RoleKey] ??
+    RETIRED_ROLE_LABELS[trimmed as RetiredRoleKey];
   if (mapped) return mapped;
   return sanitizeLedgerDisplayText(trimmed, fallback);
 }

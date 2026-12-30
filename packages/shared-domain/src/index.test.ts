@@ -122,7 +122,8 @@ describe("shared-domain public entry", () => {
   it("exports canonical ROLE_LABELS and roleLabel from the public package entry", () => {
     expect(Object.keys(ROLE_LABELS)).toHaveLength(ROLE_KEYS.length);
     expect(roleLabel("engineering_foreman")).toBe("施工员");
-    expect(roleLabel("engineering_tech")).toBe("技术负责人");
+    expect(roleLabel("engineering_director")).toBe("项目技术总工");
+    expect(roleLabel("engineering_tech")).toBe("技术负责人（已停用）");
   });
 
   it("exports workflow transitions, vocabulary normalizers, and sensitive action error codes", () => {

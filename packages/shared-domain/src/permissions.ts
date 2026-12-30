@@ -248,7 +248,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "contract.tax_fact.supplement": ["contract_staff"],
   "contract.tax_fact.finance_review": ["finance_director"],
   "contract.tax_fact.confirm": ["contract_director"],
-  "settlement.create": ["contract_staff", "engineering_tech", "engineering_foreman", "engineering_director"],
+  "settlement.create": ["contract_staff", "engineering_foreman", "engineering_director"],
   // 评审级；具体按合同类型的路由留待审批引擎，明确不含 chairman / general_manager / deputy_general_manager
   "settlement.approve": [
     "project_manager",
@@ -259,7 +259,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "material_director",
     "engineering_foreman",
     "engineering_director",
-    "engineering_tech",
   ],
   "settlement.archive.upload": ["contract_staff"],
   "settlement.archive.confirm": ["contract_director"],
@@ -499,7 +498,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "engineering_department_director",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "comprehensive_director",
   "comprehensive_staff",
   "employee",
@@ -523,7 +521,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "engineering_department_director",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "comprehensive_director",
   "comprehensive_staff",
   "employee",
@@ -556,7 +553,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "engineering_department_director",
     "engineering_director",
     "engineering_foreman",
-    "engineering_tech",
     "comprehensive_director",
     "comprehensive_staff",
     "employee"

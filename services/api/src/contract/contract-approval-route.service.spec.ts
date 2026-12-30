@@ -297,7 +297,142 @@ describe("ContractApprovalRouteService", () => {
 
     await expect(
       service.freezeNewContractRoute(tx as Prisma.TransactionClient, contract("labor_subcontract"), "staff-1")
-    ).rejects.toThrow("所属项目的技术总工配置缺失或冲突");
+    ).rejects.toThrow("所属项目的项目技术总工配置冲突");
+  });
+
+  it.each([
+    ["labor_subcontract", false],
+    ["labor_subcontract", "serial"],
+    ["labor_subcontract", "parallel"],
+    ["professional_subcontract", false],
+    ["professional_subcontract", "serial"],
+    ["professional_subcontract", "parallel"]
+  ] as const)(
+    "omits the project chief engineer node for %s (mode=%s) when no active engineering_director is configured",
+    async (contractTypeKey, mode) => {
+      const { tx } = txFor({
+        projectCandidates: [{ userId: "manager-2", roleKey: "project_manager" }]
+      });
+
+      const frozen = await service.freezeNewContractRoute(
+        tx as Prisma.TransactionClient,
+        contract(contractTypeKey),
+        "staff-1",
+        mode
+      );
+
+      expect(frozen.map((node) => node.roleKeys.join("|"))).toEqual([
+        "project_manager",
+        "contract_director",
+        "finance_director",
+        "deputy_general_manager",
+        "chairman|general_manager"
+      ]);
+      expect(frozen.some((node) => node.roleKeys.includes("engineering_director"))).toBe(false);
+    }
+  );
+
+  it.each(["labor_subcontract", "professional_subcontract"] as const)(
+    "automatically restores the 项目技术总工 node for %s once an active engineering_director is configured",
+    async (contractTypeKey) => {
+      const { tx } = txFor({
+        projectCandidates: [
+          { userId: "manager-2", roleKey: "project_manager" },
+          { userId: "engineer-2", roleKey: "engineering_director" }
+        ]
+      });
+
+      const frozen = await service.freezeNewContractRoute(
+        tx as Prisma.TransactionClient,
+        contract(contractTypeKey),
+        "staff-1",
+        "serial"
+      );
+
+      expect(frozen.map((node) => node.roleKeys.join("|"))).toEqual([
+        "project_manager",
+        "engineering_director",
+        "contract_director",
+        "finance_director",
+        "deputy_general_manager",
+        "chairman|general_manager"
+      ]);
+      expect(frozen[1]).toMatchObject({
+        name: "项目技术总工",
+        roleKeys: ["engineering_director"],
+        candidateUserIds: ["engineer-2"],
+        roleScopesByRole: { engineering_director: "project" }
+      });
+    }
+  );
+
+  it("retains the engineering_director node in relaxed V2 mode when multiple engineers exist, without skipping other unconfigured nodes", async () => {
+    const { tx: conflictSerialTx } = txFor({
+      projectCandidates: [
+        { userId: "manager-2", roleKey: "project_manager" },
+        { userId: "engineer-1", roleKey: "engineering_director" },
+        { userId: "engineer-2", roleKey: "engineering_director" }
+      ]
+    });
+    const serialNodes = await service.freezeNewContractRoute(
+      conflictSerialTx as Prisma.TransactionClient,
+      contract("labor_subcontract"),
+      "staff-1",
+      "serial"
+    );
+    expect(serialNodes[1]).toMatchObject({
+      name: "项目技术总工",
+      roleKeys: ["engineering_director"],
+      candidateUserIds: ["engineer-1", "engineer-2"]
+    });
+
+    // Non-engineer nodes (project_manager, material_director, comprehensive_director, contract_director, finance_director, deputy_general_manager, chairman|general_manager) must NEVER be auto-skipped
+    const { tx: missingPmSerialTx } = txFor({
+      projectCandidates: [{ userId: "engineer-2", roleKey: "engineering_director" }]
+    });
+    const withEmptyPm = await service.freezeNewContractRoute(
+      missingPmSerialTx as Prisma.TransactionClient,
+      contract("labor_subcontract"),
+      "staff-1",
+      "serial"
+    );
+    expect(withEmptyPm[0]).toMatchObject({
+      name: "项目经理",
+      roleKeys: ["project_manager"],
+      candidateUserIds: []
+    });
+
+    const { tx: missingMaterialV1Tx } = txFor({
+      globalCandidates: [
+        { userId: "contract-director-2", roleKey: "contract_director" },
+        { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "deputy-gm-2", roleKey: "deputy_general_manager" },
+        { userId: "chairman-2", roleKey: "chairman" }
+      ]
+    });
+    await expect(
+      service.freezeNewContractRoute(
+        missingMaterialV1Tx as Prisma.TransactionClient,
+        contract("material_purchase"),
+        "staff-1"
+      )
+    ).rejects.toThrow("物资主管没有可审批本合同的人员，请先完善岗位配置");
+
+    const { tx: missingCompV1Tx } = txFor({
+      globalCandidates: [
+        { userId: "contract-director-2", roleKey: "contract_director" },
+        { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "deputy-gm-2", roleKey: "deputy_general_manager" },
+        { userId: "chairman-2", roleKey: "chairman" }
+      ]
+    });
+    await expect(
+      service.freezeNewContractRoute(
+        missingCompV1Tx as Prisma.TransactionClient,
+        contract("generic_contract"),
+        "staff-1"
+      )
+    ).rejects.toThrow("综合部主管没有可审批本合同的人员，请先完善岗位配置");
   });
 
   it("retains the applicant as the project engineer approver", async () => {

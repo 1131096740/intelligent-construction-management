@@ -4,7 +4,16 @@ import { loadActiveApprovalSummaries } from "../approval/active-approval-summary
 import { resolveRoleHolderNamesBatch } from "../approval/pending-handler-display";
 import { isConfirmedTextAgreementContract } from "../payment/payment-text-agreement";
 import { isLegacyContractParallelRound, isPendingLegacyContractCutover } from "./contract-approval-cutover";
-import { contractApprovalFormHasReaderRole, contractParallelApprovalEpoch, contractParallelDutyIdentity, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "./contract-parallel-duty-access";
+import {
+  contractApprovalFormHasReaderRole,
+  contractParallelApprovalEpoch,
+  contractParallelDutyIdentity,
+  contractPendingApprovalSnapshot,
+  hasActiveContractVersionDelegation,
+  hasEffectiveContractPaymentReadAccess,
+  hasScopedContractApprovalFileRole,
+  pendingContractApprovalFormHasReaderRole
+} from "./contract-parallel-duty-access";
 import { directPendingNumbers, directPendingNumberLabel } from "./contract-direct-pending-numbers";
 import { hasDirectSigningInput } from "./contract-direct-pending-source";
 import { readContractV2LifecycleContext } from "./contract-v2-lifecycle-context";
@@ -185,6 +194,7 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES = new Set<RoleKey>([
   "general_manager",
   "deputy_general_manager",
   "comprehensive_director",
+  "comprehensive_staff",
   "project_manager"
 ]);
 
@@ -205,6 +215,13 @@ type SimpleWorkbenchDetail = {
   counterpartyScans?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["counterpartyScans"];
   richBody?: NonNullable<ReturnType<typeof readRichBodyDocument>> & { pdfDownloadUrl: string | null };
   canEditInSimpleWorkbench?: boolean;
+  canReadVersionFiles?: boolean;
+  formalFiles?: Array<
+    NonNullable<ContractDetailReadModel["formalFiles"]>[number] & {
+      canDownload?: boolean;
+      disabledReason?: string | null;
+    }
+  >;
 };
 
 @Injectable()
@@ -234,25 +251,79 @@ export class ContractReadService {
     const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
     if (!version || !contract) throw denied();
     const visible = await this.projectVisibility.visibleRequestedProjectIdsInTransaction(tx, actorUserId, [contract.projectId]);
-    if (!visible.includes(contract.projectId)) throw denied();
+    const projectVisible = visible.includes(contract.projectId);
     const actor = await this.actorRoles(actorUserId, contract.projectId, tx);
     const roles = actor.roleKeys;
+    const isSuperAdmin =
+      Boolean(actor.roleScopes?.globalRoleKeys.includes("super_admin")) ||
+      Boolean(actor.roleScopes?.projectRoleKeys.includes("super_admin"));
     const lifecycle = (await this.contractDraftLifecycleByVersion([version], tx)).get(version.id);
     if (!lifecycle || lifecycle.contractLifecycleStage === "deleting" || !this.canReadContractVersionDraft(version, contract.ownerUserId, actorUserId, roles)) throw denied();
     const retainedHistory = lifecycle.contractLifecycleStage === "ended_retained";
-    if (retainedHistory && this.getContractVisibilityLevel(roles) !== "full") throw denied();
-    if (
-      (lifecycle.contractLifecycleStage === "unsubmitted_draft" ||
-        lifecycle.contractLifecycleStage === "returned_editable") &&
-      contract.ownerUserId !== actorUserId &&
-      !canReadContractDraftAsDirector(roles)
-    ) throw denied();
-    const review = retainedHistory ? emptyCurrentContractApprovalReview() : await this.canReviewCurrentApproval("contract_version", version.id, contract.projectId, roles, actorUserId, actor.roleScopes, tx);
-    if (!review.access.canAct) {
-      const versions = await tx.contractVersion.findMany({ where: { contractId: contract.id, status: { not: "deleting" } }, orderBy: { versionNo: "desc" } });
-      const participants = await this.contractParticipantIds([contract], versions, new Map([[contract.projectId, roles]]), actorUserId, tx);
-      if (this.resolveLedgerVisibility(roles, contract, actorUserId, participants) !== "full") throw denied();
+    if (retainedHistory && (!projectVisible || this.getContractVisibilityLevel(roles) !== "full")) throw denied();
+    const isDraftStage =
+      version.status === "draft" ||
+      lifecycle.contractLifecycleStage === "unsubmitted_draft" ||
+      lifecycle.contractLifecycleStage === "returned_editable";
+    if (isDraftStage) {
+      if (!projectVisible) throw denied();
+      if (contract.ownerUserId !== actorUserId && !canReadContractDraftAsDirector(roles)) throw denied();
     }
+    const review = retainedHistory ? emptyCurrentContractApprovalReview() : await this.canReviewCurrentApproval("contract_version", version.id, contract.projectId, roles, actorUserId, actor.roleScopes, tx, version);
+    if (review.access.canAct) return;
+
+    if (!retainedHistory && !isDraftStage && !contract.voidedAt && !isSuperAdmin) {
+      if (contract.ownerUserId === actorUserId) return;
+      const approvalClient = (tx as unknown as {
+        approvalInstance?: {
+          findFirst?: (args: Record<string, unknown>) => Promise<{
+            id: string;
+            businessId?: string;
+            status: string;
+            applicantUserId: string;
+            currentNodeIndex?: number | null;
+            frozenNodes?: unknown;
+          } | null>;
+        };
+      }).approvalInstance;
+      const instance = typeof approvalClient?.findFirst === "function"
+        ? await approvalClient.findFirst({
+            where: { businessType: "contract_version", businessId: version.id },
+            orderBy: version.status === "in_approval"
+              ? [{ createdAt: "desc" }, { id: "desc" }]
+              : [{ updatedAt: "desc" }, { id: "desc" }]
+          })
+        : null;
+      if (instance) {
+        if (instance.applicantUserId === actorUserId) return;
+        if (await hasActiveContractVersionDelegation(tx, instance, contract.projectId, actorUserId)) return;
+        const actionLogClient = (tx as unknown as {
+          approvalActionLog?: { findFirst?: (args: Record<string, unknown>) => Promise<{ id: string } | null> };
+        }).approvalActionLog;
+        if (typeof actionLogClient?.findFirst === "function") {
+          const participated = await actionLogClient.findFirst({
+            where: {
+              approvalInstanceId: instance.id,
+              OR: [{ actorUserId }, { representedUserId: actorUserId }],
+              action: { in: ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant", "transfer", "delegate"] }
+            },
+            select: { id: true }
+          });
+          if (participated) return;
+        }
+      }
+      if (
+        version.status === "effective" &&
+        (await hasEffectiveContractPaymentReadAccess(tx, contract.id, actorUserId, roles))
+      ) {
+        return;
+      }
+    }
+
+    if (!projectVisible) throw denied();
+    const versions = await tx.contractVersion.findMany({ where: { contractId: contract.id, status: { not: "deleting" } }, orderBy: { versionNo: "desc" } });
+    const participants = await this.contractParticipantIds([contract], versions, new Map([[contract.projectId, roles]]), actorUserId, tx);
+    if (this.resolveLedgerVisibility(roles, contract, actorUserId, participants) !== "full") throw denied();
   }
 
   private async confirmedHistoricalBalanceForContract(contractId: string) {
@@ -2189,10 +2260,8 @@ export class ContractReadService {
       });
       if (candidate) {
         const candidateVersions = await this.prisma.contractVersion.findMany({
-          where: { contractId: candidate.id },
-          orderBy: { versionNo: "desc" },
-          take: 1,
-          select: { id: true }
+          where: { contractId: candidate.id, status: { not: "deleting" } },
+          orderBy: { versionNo: "desc" }
         });
         const handlerTask = candidateVersions[0]
           ? await this.prisma.contractSealTask.findFirst({
@@ -2204,7 +2273,97 @@ export class ContractReadService {
               select: { id: true }
             })
           : null;
-        if (handlerTask) contract = candidate;
+        if (handlerTask) {
+          contract = candidate;
+        } else if (!candidate.voidedAt) {
+          const actorRecord =
+            typeof this.prisma.user?.findUnique === "function"
+              ? await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+              : { isActive: true };
+          const candidateActorRoles = actorRecord?.isActive !== false
+            ? await this.actorRoles(actorUserId, candidate.projectId)
+            : null;
+          const isCandidateSuperAdmin = Boolean(
+            candidateActorRoles &&
+              (candidateActorRoles.roleScopes?.globalRoleKeys.includes("super_admin") ||
+                candidateActorRoles.roleScopes?.projectRoleKeys.includes("super_admin"))
+          );
+          if (candidateActorRoles && !isCandidateSuperAdmin) {
+            const nonDraftVersions = candidateVersions.filter((v) => v.status !== "draft");
+            let crossProjectAllowed = false;
+            for (const candidateVersion of nonDraftVersions) {
+              if (candidateVersion.status === "in_approval") {
+                const review = await this.canReviewCurrentApproval(
+                  "contract_version",
+                  candidateVersion.id,
+                  candidate.projectId,
+                  candidateActorRoles.roleKeys,
+                  actorUserId,
+                  candidateActorRoles.roleScopes,
+                  this.prisma,
+                  candidateVersion
+                );
+                if (review.access.canAct) {
+                  crossProjectAllowed = true;
+                  break;
+                }
+              }
+              const latestInst =
+                typeof this.prisma.approvalInstance?.findFirst === "function"
+                  ? await this.prisma.approvalInstance.findFirst({
+                      where: { businessType: "contract_version", businessId: candidateVersion.id },
+                      orderBy: candidateVersion.status === "in_approval"
+                        ? [{ createdAt: "desc" }, { id: "desc" }]
+                        : [{ updatedAt: "desc" }, { id: "desc" }]
+                    })
+                  : null;
+              if (latestInst) {
+                if (latestInst.applicantUserId === actorUserId) {
+                  crossProjectAllowed = true;
+                  break;
+                }
+                if (
+                  await hasActiveContractVersionDelegation(
+                    this.prisma,
+                    latestInst,
+                    candidate.projectId,
+                    actorUserId
+                  )
+                ) {
+                  crossProjectAllowed = true;
+                  break;
+                }
+                if (typeof this.prisma.approvalActionLog?.findFirst === "function") {
+                  const participated = await this.prisma.approvalActionLog.findFirst({
+                    where: {
+                      approvalInstanceId: latestInst.id,
+                      OR: [{ actorUserId }, { representedUserId: actorUserId }],
+                      action: { in: ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant", "transfer", "delegate"] }
+                    },
+                    select: { id: true }
+                  });
+                  if (participated) {
+                    crossProjectAllowed = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (
+              !crossProjectAllowed &&
+              nonDraftVersions.some((v) => v.status === "effective") &&
+              (await hasEffectiveContractPaymentReadAccess(
+                this.prisma,
+                candidate.id,
+                actorUserId,
+                candidateActorRoles.roleKeys
+              ))
+            ) {
+              crossProjectAllowed = true;
+            }
+            if (crossProjectAllowed) contract = candidate;
+          }
+        }
       }
     }
 
@@ -2345,7 +2504,19 @@ export class ContractReadService {
         }
       }) ?? Promise.resolve([])
     ]);
-    const [allowedSettlementIds, allowedPaymentIds] = actorUserId
+    const nonDraftPaymentPlanIds = [
+      ...new Set(
+        allPaymentRequests
+          .filter(
+            (row) =>
+              row.status !== "draft" &&
+              typeof row.paymentPlanId === "string" &&
+              row.paymentPlanId.length > 0
+          )
+          .map((row) => row.paymentPlanId as string)
+      )
+    ];
+    const [allowedSettlementIds, allowedPaymentIds, allowedPaymentPlanIds] = actorUserId
       ? await Promise.all([
           sensitiveBusinessReadAllowedBatch(
             this.prisma,
@@ -2365,9 +2536,47 @@ export class ContractReadService {
               businessId: row.id,
               roleKeys
             }))
-          )
+          ),
+          nonDraftPaymentPlanIds.length
+            ? (async () => {
+                const planClient = (this.prisma as unknown as {
+                  paymentPlan?: {
+                    findMany?: (args: Record<string, unknown>) => Promise<
+                      Array<{ id: string; createdByUserId?: string | null; submittedByUserId?: string | null }>
+                    >;
+                  };
+                }).paymentPlan;
+                const planRows = typeof planClient?.findMany === "function"
+                  ? await planClient.findMany({
+                      where: { id: { in: nonDraftPaymentPlanIds } },
+                      select: { id: true, createdByUserId: true, submittedByUserId: true }
+                    })
+                  : [];
+                const planById = new Map(
+                  (Array.isArray(planRows) ? planRows : []).map((plan) => [plan.id, plan])
+                );
+                return sensitiveBusinessReadAllowedBatch(
+                  this.prisma,
+                  "project_fund_plan",
+                  actorUserId,
+                  nonDraftPaymentPlanIds.map((planId) => {
+                    const plan = planById.get(planId);
+                    const preparedByUserId =
+                      plan &&
+                      (plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId)
+                        ? actorUserId
+                        : null;
+                    return {
+                      businessId: planId,
+                      roleKeys,
+                      preparedByUserId
+                    };
+                  })
+                );
+              })()
+            : Promise.resolve(new Set<string>())
         ])
-      : [null, null];
+      : [null, null, null];
     const settlements = allowedSettlementIds
       ? allSettlements.filter((row) => allowedSettlementIds.has(row.id))
       : allSettlements;
@@ -2501,10 +2710,152 @@ export class ContractReadService {
           this.prisma,
           version
         );
-    if (actorUserId && !currentApprovalReview.access.canAct) {
+    const isSuperAdminActor =
+      Boolean(actorRoles.roleScopes?.globalRoleKeys.includes("super_admin")) ||
+      Boolean(actorRoles.roleScopes?.projectRoleKeys.includes("super_admin"));
+    const isDraftVersion =
+      version.status === "draft" ||
+      draftLifecycle.contractLifecycleStage === "unsubmitted_draft" ||
+      draftLifecycle.contractLifecycleStage === "returned_editable";
+    const hasActiveContractDelegation =
+      !readOnlyHistory &&
+      !isDraftVersion &&
+      !contract.voidedAt &&
+      !isSuperAdminActor &&
+      Boolean(
+        actorUserId &&
+          latestApprovalInstance &&
+          (await hasActiveContractVersionDelegation(
+            this.prisma,
+            latestApprovalInstance,
+            contract.projectId,
+            actorUserId
+          ))
+      );
+    const hasApprovalActionHistory =
+      !isDraftVersion &&
+      !contract.voidedAt &&
+      !isSuperAdminActor &&
+      Boolean(
+        actorUserId &&
+          latestApprovalInstance &&
+          typeof this.prisma.approvalActionLog?.findFirst === "function" &&
+          (await this.prisma.approvalActionLog.findFirst({
+            where: {
+              approvalInstanceId: latestApprovalInstance.id,
+              OR: [{ actorUserId }, { representedUserId: actorUserId }],
+              action: {
+                in: [
+                  "approve",
+                  "reject",
+                  "reject_previous",
+                  "return_to_previous",
+                  "return_to_applicant",
+                  "transfer",
+                  "delegate"
+                ]
+              }
+            },
+            select: { id: true }
+          }))
+      );
+    const hasRelatedNonDraftPaymentAccess =
+      !isDraftVersion &&
+      version.status === "effective" &&
+      !contract.voidedAt &&
+      !isSuperAdminActor &&
+      Boolean(
+        actorUserId &&
+          allPaymentRequests.some(
+            (payment) =>
+              payment.status !== "draft" &&
+              (Boolean(allowedPaymentIds?.has(payment.id)) ||
+                Boolean(payment.paymentPlanId && allowedPaymentPlanIds?.has(payment.paymentPlanId)))
+          )
+      );
+    const isDynamicContractFileReader = Boolean(
+      actorUserId &&
+        !contract.voidedAt &&
+        !isSuperAdminActor &&
+        (contract.ownerUserId === actorUserId ||
+          (!isDraftVersion &&
+            (currentApprovalReview.access.canAct ||
+              latestApprovalInstance?.applicantUserId === actorUserId ||
+              hasApprovalActionHistory ||
+              hasActiveContractDelegation ||
+              hasRelatedNonDraftPaymentAccess)))
+    );
+    const hasScopedTypeApprovalRole = Boolean(
+      actorUserId &&
+        !isDraftVersion &&
+        !contract.voidedAt &&
+        project?.isActive !== false &&
+        hasScopedContractApprovalFileRole(contract.contractTypeKey, actorRoles.roleScopes)
+    );
+    let hasFullLedgerVisibility = true;
+    if (actorUserId && !currentApprovalReview.access.canAct && !isDynamicContractFileReader) {
       const participantIds = await this.contractParticipantIds([contract], versions, new Map([[contract.projectId, roleKeys]]), actorUserId);
-      if (this.resolveLedgerVisibility(roleKeys, contract, actorUserId, participantIds) !== "full") throw new NotFoundException("未找到合同，请刷新合同台账后重试");
+      hasFullLedgerVisibility =
+        this.resolveLedgerVisibility(roleKeys, contract, actorUserId, participantIds) === "full";
+      if (!hasFullLedgerVisibility) throw new NotFoundException("未找到合同，请刷新合同台账后重试");
     }
+    const canReadArchiveOrFormalByAcl =
+      !actorUserId || !this.ledgerRoleResolutionAvailable()
+        ? true
+        : isDraftVersion
+          ? (!contract.voidedAt && !isSuperAdminActor && contract.ownerUserId === actorUserId) ||
+            canReadContractDraftAsDirector(roleKeys)
+          : roleKeys.some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES.has(role)) ||
+            hasScopedTypeApprovalRole ||
+            isDynamicContractFileReader;
+    const resolvedContractArchiveFiles = contractArchiveFiles.map((item) => {
+      const isConfirmed = item.status === "confirmed" || Boolean(item.confirmedAt);
+      const canDownload = isConfirmed && canReadArchiveOrFormalByAcl;
+      return {
+        ...item,
+        canDownload,
+        disabledReason: !isConfirmed
+          ? "归档确认后开放下载"
+          : !canReadArchiveOrFormalByAcl
+            ? "当前角色无归档原件下载权限"
+            : null
+      };
+    });
+    const resolvedFormalFiles = signingFacts.formalFiles.map((item) => {
+      const isActive = item.status === "active";
+      const canDownload =
+        isActive &&
+        (!actorUserId ||
+          !this.ledgerRoleResolutionAvailable() ||
+          canReadArchiveOrFormalByAcl ||
+          item.uploadedByUserId === actorUserId ||
+          item.confirmedByUserId === actorUserId ||
+          signingFacts.sealTask?.handlerUserId === actorUserId);
+      return {
+        ...item,
+        canDownload,
+        disabledReason: !isActive
+          ? "该正式文件已失效，暂不能下载"
+          : !canDownload
+            ? "当前角色无权下载该正式签署文件"
+            : null
+      };
+    });
+    const canReadVersionFiles =
+      !actorUserId || !this.ledgerRoleResolutionAvailable()
+        ? true
+        : draftLifecycle.contractLifecycleStage === "deleting"
+          ? false
+          : isDraftVersion
+            ? contract.ownerUserId === actorUserId || canReadContractDraftAsDirector(roleKeys)
+            : readOnlyHistory
+              ? contractInReadScope && this.getContractVisibilityLevel(roleKeys) === "full"
+              : contractInReadScope
+                ? currentApprovalReview.access.canAct ||
+                  isDynamicContractFileReader ||
+                  hasScopedTypeApprovalRole ||
+                  hasFullLedgerVisibility
+                : currentApprovalReview.access.canAct || isDynamicContractFileReader;
     const candidateReviewApprovalContext =
       currentApprovalReview.access.canReview &&
       version.updatedAt instanceof Date &&
@@ -2602,10 +2953,17 @@ export class ContractReadService {
     const approvalParticipant = !readOnlyHistory && actorUserId && latestApprovalInstance &&
       (pendingApprovalForm
         ? latestApprovalInstance.applicantUserId === actorUserId ||
-          pendingContractApprovalFormHasReaderRole(latestApprovalInstance.frozenNodes, actorRoles.roleScopes, actorUserId)
+          pendingContractApprovalFormHasReaderRole(latestApprovalInstance.frozenNodes, actorRoles.roleScopes, actorUserId) ||
+          hasActiveContractDelegation
         : approvedApprovalForm && (latestApprovalInstance.applicantUserId === actorUserId ||
+          hasScopedTypeApprovalRole ||
+          hasRelatedNonDraftPaymentAccess ||
           await this.prisma.approvalActionLog?.findFirst({
-            where: { approvalInstanceId: latestApprovalInstance.id, actorUserId, action: "approve" },
+            where: {
+              approvalInstanceId: latestApprovalInstance.id,
+              OR: [{ actorUserId }, { representedUserId: actorUserId }],
+              action: "approve"
+            },
             select: { id: true }
           })));
     const currentApproval = historicalApprovedInstances.find(
@@ -2621,7 +2979,7 @@ export class ContractReadService {
       version.status,
       roleKeys,
       approvalReviewAccess,
-      contractArchiveFiles,
+      resolvedContractArchiveFiles,
       {
         actorUserId,
         ownerUserId: contract.ownerUserId,
@@ -2966,12 +3324,13 @@ export class ContractReadService {
       })) : [],
       settlementBlockMessage: this.settlementBlockMessage(version.status, contract.contractTypeKey),
       settlementPayment: financialReadModel,
-      archiveFiles: contractArchiveFiles,
+      canReadVersionFiles,
+      archiveFiles: resolvedContractArchiveFiles,
       ...simpleDetail,
       ...(richBodyDocument ? { richBodyDocument } : {}),
       ...(richBodyLifecycle ? { richBodyLifecycle } : {}),
       ...(v2Lifecycle ? { v2Lifecycle } : {}),
-      formalFiles: signingFacts.formalFiles,
+      formalFiles: resolvedFormalFiles,
       ...(ownerContractRiskReadModel
         ? { ownerContractRisk: ownerContractRiskReadModel }
         : {}),
@@ -3033,8 +3392,9 @@ export class ContractReadService {
     });
   }
 
-  private sampleDetail(contractId: string): ContractDetailReadModel {
+  private sampleDetail(contractId: string): ContractDetailReadModel & SimpleWorkbenchDetail {
     return {
+      canReadVersionFiles: true,
       id: contractId,
       contractVersionId: "contract-version-sample",
       title: "HT-2026-001 · 钢材采购合同",

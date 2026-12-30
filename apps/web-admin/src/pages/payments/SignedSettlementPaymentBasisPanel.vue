@@ -8,12 +8,25 @@ import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 
-const props = defineProps<{ projectId: string; contractId: string }>();
+const props = defineProps<{ projectId: string; contractId: string; contractTypeKey?: string }>();
 const auth = useAuthStore();
 const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET = new Set<string>(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS);
-const canReadContractAttachments = computed(() =>
-  (auth.user?.roleKeys ?? []).some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET.has(role))
-);
+const MATERIAL_MECHANICAL_CONTRACT_TYPES = new Set(["material_purchase", "equipment_rental"]);
+const SUBCONTRACT_CONTRACT_TYPES = new Set(["labor_subcontract", "professional_subcontract"]);
+const canReadContractAttachments = computed(() => {
+  const serverCanRead = basis.value?.canReadContractAttachments;
+  if (typeof serverCanRead === "boolean") return serverCanRead;
+  const roles = auth.user?.roleKeys ?? [];
+  if (roles.some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET.has(role))) return true;
+  const typeKey = props.contractTypeKey ?? "";
+  if (MATERIAL_MECHANICAL_CONTRACT_TYPES.has(typeKey) && roles.includes("material_director")) {
+    return true;
+  }
+  if (SUBCONTRACT_CONTRACT_TYPES.has(typeKey) && roles.includes("engineering_director")) {
+    return true;
+  }
+  return false;
+});
 const basis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>>>();
 const busy = ref(false);
 const error = ref("");

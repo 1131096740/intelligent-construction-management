@@ -2413,24 +2413,39 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET = new Set<string>(CONTRACT_ARCHIVE
 const canDownloadContractFilesByRole = computed(() =>
   (auth.user?.roleKeys ?? []).some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET.has(role))
 );
-
-function resolveContractFileCanDownload(file?: { canDownload?: boolean } | null): boolean {
-  if (file && typeof file.canDownload === "boolean") return file.canDownload;
+const canReadContractVersionFiles = computed(() => {
+  const detail = contractDetail.value;
+  if (!detail) return false;
+  if (typeof detail.canReadVersionFiles === "boolean") {
+    return detail.canReadVersionFiles;
+  }
   return canDownloadContractFilesByRole.value;
+});
+
+function resolveContractFileCanDownload(
+  file?: { canDownload?: boolean } | null,
+  fallback = canReadContractVersionFiles.value
+): boolean {
+  if (file && typeof file.canDownload === "boolean") return file.canDownload;
+  return fallback;
 }
 
 const documentGroups = computed(() => {
   const detail = contractDetail.value;
   if (!detail) return [];
   const bodyName = detail.richBody?.pdfFileName ?? detail.richBodyDocument?.pdfFileName;
+  const bodyCanDownload = resolveContractFileCanDownload(
+    detail.richBody as { canDownload?: boolean } | undefined,
+    canReadContractVersionFiles.value
+  );
   const body: ContractDocument[] = bodyName
-    ? [{ id: "contract-body", name: bodyName, source: "body", canDownload: canDownloadContractFilesByRole.value, previewType: "pdf" }]
+    ? [{ id: "contract-body", name: bodyName, source: "body", canDownload: bodyCanDownload, previewType: "pdf" }]
     : [];
   const simpleDocument = (file: NonNullable<ContractDetailResponse["qualificationFiles"]>[number]): ContractDocument => ({
     id: file.id,
     name: file.originalName,
     source: "simple",
-    canDownload: resolveContractFileCanDownload(file as { canDownload?: boolean }),
+    canDownload: resolveContractFileCanDownload(file, canReadContractVersionFiles.value),
     previewType: documentPreviewType(file.mimeType)
   });
   const scans = (detail.counterpartyScans ?? []).map(simpleDocument);
@@ -2440,19 +2455,40 @@ const documentGroups = computed(() => {
         id: file.fileId,
         name: file.originalName,
         source: "scan",
-        canDownload: resolveContractFileCanDownload(file as { canDownload?: boolean }),
+        canDownload: resolveContractFileCanDownload(
+          file as { canDownload?: boolean },
+          canReadContractVersionFiles.value
+        ),
         previewType: /\.(jpe?g|png|webp)$/iu.test(file.originalName) ? "image" : "pdf"
       });
     }
   }
   const original = activeApprovalOriginal.value;
   if (original && !scans.some(scan => scan.id === original.fileId)) {
-    scans.push(formalDocument(original.fileId, original.fileName, resolveContractFileCanDownload(original as { canDownload?: boolean })));
+    scans.push(
+      formalDocument(
+        original.fileId,
+        original.fileName,
+        resolveContractFileCanDownload(
+          original as { canDownload?: boolean },
+          canDownloadContractFilesByRole.value
+        )
+      )
+    );
   }
   const archived = detail.archiveFiles.map(file => formalDocument(file.fileId, file.fileName, file.canDownload, file.mimeType));
   const finalFile = activeMutuallySignedFinal.value;
   if (finalFile && !archived.some(file => file.id === finalFile.fileId)) {
-    archived.push(formalDocument(finalFile.fileId, finalFile.fileName, resolveContractFileCanDownload(finalFile as { canDownload?: boolean })));
+    archived.push(
+      formalDocument(
+        finalFile.fileId,
+        finalFile.fileName,
+        resolveContractFileCanDownload(
+          finalFile as { canDownload?: boolean },
+          canDownloadContractFilesByRole.value
+        )
+      )
+    );
   }
   return [
     { label: "合同正文 PDF", files: body },

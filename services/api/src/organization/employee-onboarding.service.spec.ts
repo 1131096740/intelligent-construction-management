@@ -76,6 +76,17 @@ describe("EmployeeOnboardingService password order", () => {
       })
     ).rejects.toBeInstanceOf(ConflictException);
 
+    await expect(
+      service.review("reg-1", "actor-director", {
+        revision: 2,
+        decision: "approve",
+        departmentId: "dept-1",
+        roles: [{ roleKey: "engineering_tech" as never, scope: "project", projectId: "project-1" }],
+        identityVerified: true,
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toThrow("该岗位已停用移除，不能新增配置");
+
     expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
     expect(auth.confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();

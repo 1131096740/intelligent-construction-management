@@ -326,6 +326,7 @@ const canReadLoanEvidence = computed(() => {
   if (!row) return false;
   if (hasLoanLedgerRole.value) return true;
   if (auth.user?.id && row.createdBy?.id === auth.user.id) return true;
+  if (row.canApprove || (row.approvalDuties?.length ?? 0) > 0) return true;
   if (row.canResubmitApproval || row.canResubmitBackfill || row.canWithdraw || row.canCancelBackfill) return true;
   return row.entryMode === "approval" && (auth.user?.roleKeys ?? []).includes("project_manager");
 });
@@ -334,14 +335,14 @@ const canReadDisbursementVoucher = computed(() => {
   if (!row) return false;
   if (hasLoanLedgerRole.value) return true;
   if (auth.user?.id && row.createdBy?.id === auth.user.id) return true;
+  if (row.canApprove || (row.approvalDuties?.length ?? 0) > 0) return true;
   return Boolean(row.canResubmitApproval || row.canResubmitBackfill || row.canWithdraw || row.canCancelBackfill);
 });
 
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
-  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
-  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadLoanEvidence.value;
+  const canDownload = typeof file.canDownload === "boolean" ? file.canDownload : canReadLoanEvidence.value;
   return [
     {
       id: `outbound-loan-evidence-${file.id}`,
@@ -359,8 +360,7 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
 function disbursementVoucherItems(disb: OutboundLoanDisbursementRecord): InlineFileGalleryItem[] {
   if (!disb.voucherFile) return [];
   const file = disb.voucherFile;
-  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
-  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadDisbursementVoucher.value;
+  const canDownload = typeof file.canDownload === "boolean" ? file.canDownload : canReadDisbursementVoucher.value;
   return [
     {
       id: `outbound-loan-disb-voucher-${disb.id}-${file.id}`,

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS, isRetiredRoleKey, roleLabel, type RoleKey } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { employeeManagerRoles, employeeTargetNeedsChairman, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
+import type { RemovableRoleKey } from "./organization-management-policy";
 import { PermissionImpactService } from "./permission-impact.service";
 import { type ApplyProjectRosterChangeDto, type ProjectRosterChangeDto } from "./dto/project-roster-change.dto";
 import { personnelFingerprint, recordPersonnelFact } from "./personnel-fact";
@@ -115,7 +116,7 @@ export class ProjectRosterManagementService {
         }
         const at = new Date();
         await tx.user.update({ where: { id: input.userId }, data: { sessionVersion: { increment: 1 },
-          ...(preview.projectRoleKeys.some((role) => IMPORTANT_EMPLOYEE_ROLES.includes(role) || role === "super_admin")
+          ...(preview.projectRoleKeys.some((role) => (!isRetiredRoleKey(role) && IMPORTANT_EMPLOYEE_ROLES.includes(role)) || role === "super_admin")
             ? { requiresChairmanManagement: true } : {}) } });
         await tx.refreshToken.updateMany({ where: { userId: input.userId, revokedAt: null }, data: { revokedAt: at } });
         await this.audit.record(tx, {
@@ -161,7 +162,7 @@ export class ProjectRosterManagementService {
     if (input.operation === "leave" && legacy.length) blockingReasons.push("该人员存在待核对的旧任职关系，请先核对组织岗位后再调出");
     const batch = input.operation === "leave" && members.length
       ? await this.impacts.evaluateRoleRemovalBatch(tx, { targets: members.map((row) => ({
-          operation: "remove" as const, scope: "project" as const, userId: row.userId, projectId: row.projectId, roleKey: row.positionKey as RoleKey
+          operation: "remove" as const, scope: "project" as const, userId: row.userId, projectId: row.projectId, roleKey: row.positionKey as RemovableRoleKey
         })) }) : null;
     if (batch && !batch.canApply) {
       blockingReasons.push("调出会导致待办审批无人办理或岗位关系异常，请先完成现有审批交接后再调出");
@@ -171,14 +172,16 @@ export class ProjectRosterManagementService {
     if (departure?.indirectApprovalIds.length) blockingReasons.push("该人员还有本项目的转审或委托待办，请先办完任务或完成相应交接后再调出");
     const globalRoleKeys = assignments.filter((row) => row.projectId === null)
       .map((row) => positions.find((position) => position.id === row.positionId)?.key as RoleKey);
-    const projectRoleKeys = members.map((row) => row.positionKey as RoleKey);
+    const projectRoleKeys = members.map((row) => row.positionKey as RemovableRoleKey);
     const change = { operation: input.operation, projectId: input.projectId, userId: input.userId, reason: input.reason.trim() };
     const snapshotHash = `sha256:${createHash("sha256").update(JSON.stringify({ change, project, person, roster, members, assignments,
       batchHash: batch?.combinedSnapshotHash ?? null, departureHash: departure?.snapshotHash ?? null })).digest("hex")}`;
     return {
       ...change, projectName: project.name, personName: person.name, snapshotHash,
       canApply: blockingReasons.length === 0, blockingReasons, projectRoleKeys,
-      projectRoleNames: projectRoleKeys.map((role) => positions.find((position) => position.key === role)?.name ?? "待核对岗位"),
+      projectRoleNames: projectRoleKeys.map((role) =>
+        roleLabel(role, positions.find((position) => position.key === role)?.name ?? "待核对岗位")
+      ),
       affectedApprovals: new Set([...(batch?.steps.flatMap((step) => step.impacts.map((impact) => impact.approvalInstanceId)) ?? []),
         ...(departure?.indirectApprovalIds ?? [])]).size,
       retainsGlobalAccess: globalRoleKeys.some((role) => GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS.includes(role))

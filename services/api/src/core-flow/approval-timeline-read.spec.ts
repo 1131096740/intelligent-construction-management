@@ -223,9 +223,18 @@ describe("approvalTimelineForBusiness", () => {
             action: "approve",
             actorUserId: "u-4",
             comment: "同意",
-            metadata: { nodeName: "技术总工审核" },
+            metadata: { nodeName: "项目技术总工审核" },
             approvedRoleKey: "engineering_director",
             createdAt: new Date("2026-12-24T01:15:00.000Z")
+          },
+          {
+            id: "log-skip-eng",
+            action: "node_skipped",
+            actorUserId: "u-1",
+            comment: "该项目暂未配置启用中的项目技术总工，已自动跳过本环节",
+            metadata: { nodeName: "项目技术总工" },
+            approvedRoleKey: null,
+            createdAt: new Date("2026-12-24T01:18:00.000Z")
           },
           {
             id: "log-comp-staff",
@@ -252,9 +261,10 @@ describe("approvalTimelineForBusiness", () => {
     const timeline = await approvalTimelineForBusiness(prisma, "settlement", "set-1");
     expect(timeline.map((item) => [item.actionLabel, item.roleName])).toEqual([
       ["提交审批", "施工员"],
-      ["退回上一节点", "技术负责人"],
+      ["退回上一节点", "技术负责人（已停用）"],
       ["同意", "工程技术部主管"],
-      ["同意", "技术总工"],
+      ["同意", "项目技术总工"],
+      ["已跳过", null],
       ["同意", "综合部综合员"]
     ]);
   });

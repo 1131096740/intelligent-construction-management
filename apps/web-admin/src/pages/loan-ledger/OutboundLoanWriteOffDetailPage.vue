@@ -76,8 +76,10 @@ const draftUploading = computed(() =>
   draftEvidenceFiles.value.some((entry) => entry.uploadState === "uploading")
 );
 function setDraftEvidenceFile(
-  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number } | null
+  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number; canDownload?: boolean } | null
 ) {
+  const canDownload =
+    file && typeof file.canDownload === "boolean" ? file.canDownload : canReadWriteOffEvidence.value;
   draftEvidenceFiles.value = file
     ? [
         {
@@ -88,7 +90,7 @@ function setDraftEvidenceFile(
           sizeBytes: file.sizeBytes,
           uploadState: "uploaded",
           uploadedInSession: false,
-          canDownload: canReadWriteOffEvidence.value,
+          canDownload,
           canRemove: true
         }
       ]
@@ -308,14 +310,15 @@ const canReadWriteOffEvidence = computed(() => {
   const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
   if (roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))) return true;
   if (auth.user?.id && row.requestedByUserId === auth.user.id) return true;
+  if (row.canApprove || (row.approvalDuties?.length ?? 0) > 0) return true;
+  if (row.canWithdraw || row.canEditDraft || row.canResubmit) return true;
   return Boolean(row.projectId && (auth.user?.roleKeys ?? []).includes("project_manager"));
 });
 
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
-  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
-  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadWriteOffEvidence.value;
+  const canDownload = typeof file.canDownload === "boolean" ? file.canDownload : canReadWriteOffEvidence.value;
   return [
     {
       id: `outbound-loan-wo-evidence-${file.id}`,

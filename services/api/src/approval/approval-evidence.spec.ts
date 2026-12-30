@@ -112,4 +112,47 @@ describe("formal approval evidence", () => {
     expect(() => finalApprovalEvidence("approved", nodes, [{ ...logs[0], signatureVersionIdSnapshot: null }, ...logs.slice(1)])).toThrow();
     expect(() => finalApprovalEvidence("approved", nodes, [{ ...logs[0], metadata: {} }, ...logs.slice(1)])).toThrow();
   });
+
+  it("verifies approved serial rounds with dynamically skipped engineering_director and return_to_previous recovery", () => {
+    const serialNodesWithSkip = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "项目技术总工", mode: "any", roleKeys: ["engineering_director"], skipped: true },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+    ];
+    const pm = approve("pm-1", "project_manager");
+    const skip = { id: "skip-1", action: "node_skipped", actorUserId: "u-pm", approvedRoleKey: null, metadata: { nodeIndex: 1 } };
+    const chair = approve("ch-1", "chairman");
+
+    expect(finalApprovalEvidence("approved", serialNodesWithSkip, [pm, skip, chair])).toEqual([pm, chair]);
+
+    // After return_to_previous rewinds across skipped node 1 and clears skipped flag, node 1 is later signed normally
+    const recoveredNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "项目技术总工", mode: "any", roleKeys: ["engineering_director"] },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+    ];
+    const ret = { id: "ret-1", action: "return_to_previous", actorUserId: "u-ch", metadata: { nodeIndex: 2, targetNodeIndex: 0 } };
+    const pm2 = approve("pm-2", "project_manager");
+    const eng2 = approve("eng-2", "engineering_director");
+    const chair2 = approve("ch-2", "chairman");
+    expect(
+      finalApprovalEvidence("approved", recoveredNodes, [pm, skip, ret, pm2, eng2, chair2])
+    ).toEqual([pm2, eng2, chair2]);
+
+    // Security fail-closed checks: skipped flag mismatch, skipping final node, or signed node_skipped must reject
+    expect(() => finalApprovalEvidence("approved", recoveredNodes, [pm, skip, chair])).toThrow("冻结节点不一致");
+    expect(() =>
+      finalApprovalEvidence("approved", [
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+        { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"], skipped: true }
+      ], [pm, { id: "skip-final", action: "node_skipped", metadata: { nodeIndex: 1 } }])
+    ).toThrow("冻结节点不一致");
+    expect(() =>
+      finalApprovalEvidence("approved", serialNodesWithSkip, [
+        pm,
+        { ...skip, signatureFileIdSnapshot: "file-bad" },
+        chair
+      ])
+    ).toThrow("冻结节点不一致");
+  });
 });

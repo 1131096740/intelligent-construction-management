@@ -1917,7 +1917,7 @@ describe("ContractReadService", () => {
     await expect(service.getDetail("HT-2026-009",["project-1"],"reader")).rejects.toThrow("未找到合同");
   });
 
-  it.each(["material_director","material_staff","budget_staff","engineering_tech","engineering_foreman"])("台账可见业务岗位%s可只读查看合同详情（200 OK，无审批写动作）", async role => {
+  it.each(["material_director","material_staff","budget_staff","engineering_foreman"])("台账可见业务岗位%s可只读查看合同详情（200 OK，无审批写动作）", async role => {
     const db = contractDetailDatabaseFixture();
     const scopeDb = {userPosition:{findMany:async({where}:{where:{projectId:unknown}})=>where.projectId===null?[]:[{projectId:"project-1",positionId:"role"}]},position:{findMany:async()=>[{id:"role",key:role}]},projectMember:{findMany:async()=>[]}};
     const service = new ContractReadService(db as never,new ProjectVisibilityService(scopeDb as never));
@@ -3724,7 +3724,7 @@ describe("ContractReadService", () => {
       expect(result.rows).toHaveLength(0);
     });
 
-    it.each(["material_director", "material_staff", "budget_staff", "engineering_tech", "engineering_foreman"])("grants full read-only formal_ledger visibility to ledger-visible business role %s", async (role) => {
+    it.each(["material_director", "material_staff", "budget_staff", "engineering_foreman"])("grants full read-only formal_ledger visibility to ledger-visible business role %s", async (role) => {
       const formalContracts = [
         { id: "c1", projectId: "p1", code: "HT-1", temporaryCode: null, name: "正式合同", counterparty: "甲方", ownerUserId: "u1", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" },
         { id: "c2", projectId: "p1", code: null, temporaryCode: "CG-2", name: "他人草稿", counterparty: "乙方", ownerUserId: "u2", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" }

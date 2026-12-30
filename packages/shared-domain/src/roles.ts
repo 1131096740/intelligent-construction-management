@@ -16,7 +16,6 @@ export const ROLE_KEYS = [
   "engineering_department_director",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "comprehensive_director",
   "comprehensive_staff",
   "employee",
@@ -25,13 +24,26 @@ export const ROLE_KEYS = [
 
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
+/** 已退役移除的历史岗位代码（禁止新分配、组织目录与下拉框隐藏，仅保留历史日志中文翻译兼容）。 */
+export const RETIRED_ROLE_KEYS = ["engineering_tech"] as const;
+
+export type RetiredRoleKey = (typeof RETIRED_ROLE_KEYS)[number];
+
+export const RETIRED_ROLE_LABELS = Object.freeze({
+  engineering_tech: "技术负责人（已停用）"
+} as const satisfies Readonly<Record<RetiredRoleKey, string>>);
+
+export function isRetiredRoleKey(role: string): role is RetiredRoleKey {
+  return (RETIRED_ROLE_KEYS as readonly string[]).includes(role.trim());
+}
+
 /**
- * 全站唯一 22 个正式岗位标准中文名称映射。
+ * 全站唯一 21 个正式岗位标准中文名称映射。
  *
  * 注意：
  * - `engineering_foreman` 统一为「施工员」
- * - `engineering_tech` 统一为「技术负责人」
- * - `engineering_director`（「技术总工」）与 `engineering_department_director`（「工程技术部主管」）严格区分，绝不撞名
+ * - `engineering_director` 统一为「项目技术总工」，与 `engineering_department_director`（「工程技术部主管」）严格区分，绝不撞名
+ * - 原 `engineering_tech`（「技术负责人」）已于 2026-12-30 老板拍板永久移除
  */
 export const ROLE_LABELS = Object.freeze({
   chairman: "董事长",
@@ -49,9 +61,8 @@ export const ROLE_LABELS = Object.freeze({
   material_staff: "物资员",
   engineering_department_member: "工程技术部成员",
   engineering_department_director: "工程技术部主管",
-  engineering_director: "技术总工",
+  engineering_director: "项目技术总工",
   engineering_foreman: "施工员",
-  engineering_tech: "技术负责人",
   comprehensive_director: "综合部主管",
   comprehensive_staff: "综合部综合员",
   employee: "员工",
@@ -61,9 +72,13 @@ export const ROLE_LABELS = Object.freeze({
 export function roleLabel(role: string, fallback = "其他岗位"): string {
   const normalized = role.trim();
   if (!normalized) return fallback;
-  return Object.hasOwn(ROLE_LABELS, normalized)
-    ? ROLE_LABELS[normalized as RoleKey]
-    : fallback;
+  if (Object.hasOwn(ROLE_LABELS, normalized)) {
+    return ROLE_LABELS[normalized as RoleKey];
+  }
+  if (Object.hasOwn(RETIRED_ROLE_LABELS, normalized)) {
+    return RETIRED_ROLE_LABELS[normalized as RetiredRoleKey];
+  }
+  return fallback;
 }
 
 export const BUSINESS_APPROVAL_ROLES = ROLE_KEYS.filter(
@@ -179,8 +194,7 @@ export const CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS = [
   "project_manager",
   "engineering_department_member",
   "engineering_director",
-  "engineering_foreman",
-  "engineering_tech"
+  "engineering_foreman"
 ] as const satisfies readonly RoleKey[];
 
 /**

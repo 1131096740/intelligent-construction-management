@@ -354,7 +354,6 @@ describe("archive ledger page configuration", () => {
 
     for (const deniedRole of [
       "engineering_foreman",
-      "engineering_tech",
       "material_staff",
       "budget_staff",
       "contract_staff",

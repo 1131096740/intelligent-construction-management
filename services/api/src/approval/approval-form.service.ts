@@ -161,6 +161,7 @@ interface FrozenNode {
   name: string;
   mode: string;
   roleKeys: RoleKey[];
+  skipped?: boolean;
 }
 
 interface FrozenApprovalRelationship {
@@ -497,7 +498,9 @@ function expenseApprovalRows(
   });
   if (!incomplete) return approvals.map(signed);
 
-  return nodes.flatMap<ExpenseClaimApprovalFormInput["approvals"][number]>(node => {
+  return nodes
+    .filter(node => node.skipped !== true)
+    .flatMap<ExpenseClaimApprovalFormInput["approvals"][number]>(node => {
     if (node.mode === "all") {
       return node.roleKeys.map(role => {
         const log = approvals.find(approval => approval.approvedRoleKey === role);

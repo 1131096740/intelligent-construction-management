@@ -49,7 +49,7 @@ describe("7-persona home profile and launcher ordering", () => {
   });
 
   it("surfaces expense claim, spot procurement, and my approvals for employees and foremen", () => {
-    for (const role of ["employee", "engineering_foreman", "engineering_tech"] as const) {
+    for (const role of ["employee", "engineering_foreman"] as const) {
       const profile = buildRoleHomeProfile([role], [role]);
       const paths = profile.quickActions.map((item) => item.path);
       expect(paths).toContain("/费用与报销工作台");

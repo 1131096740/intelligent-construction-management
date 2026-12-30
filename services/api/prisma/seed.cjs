@@ -43,9 +43,8 @@ const positions = [
   ["material_staff", "材料部成员"],
   ["engineering_department_member", "工程技术部成员"],
   ["engineering_department_director", "工程技术部主管"],
-  ["engineering_director", "技术总工"],
-  ["engineering_foreman", "施工员/工长"],
-  ["engineering_tech", "技术负责人"],
+  ["engineering_director", "项目技术总工"],
+  ["engineering_foreman", "施工员"],
   ["comprehensive_director", "综合部主管"],
   ["comprehensive_staff", "综合部综合员"],
   ["employee", "普通员工"],
@@ -115,21 +114,15 @@ const authSeedUsers = [
   },
   {
     id: "seed-user-engineering-director",
-    name: "工程部主管 卫工",
+    name: "项目技术总工 卫工",
     phone: "13800001010",
     positionKey: "engineering_director"
   },
   {
     id: "seed-user-engineering-foreman",
-    name: "工长 蒋工",
+    name: "施工员 蒋工",
     phone: "13800001011",
     positionKey: "engineering_foreman"
-  },
-  {
-    id: "seed-user-engineering-tech",
-    name: "技术负责人 沈工",
-    phone: "13800001012",
-    positionKey: "engineering_tech"
   },
   {
     id: "seed-user-comprehensive-director",

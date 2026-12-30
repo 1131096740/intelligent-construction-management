@@ -289,6 +289,9 @@ const nodePeople = (flow: ApprovalProgress, node: DisplayFlowNode | ApprovalProg
   if (!list.length && node.name.includes("免我方用章")) {
     return "免我方用章";
   }
+  if (!list.length && node.status === "已跳过") {
+    return "未配置，已自动跳过";
+  }
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
 const time = (value: string) => splitBeijingDateTime(value)?.full ?? "—";
@@ -338,7 +341,10 @@ const formatRecordAction = (rawAction: string): string => {
   if (lower === "close" || lower === "closed" || lower === "complete" || lower === "completed") {
     return "已完成";
   }
-  if (lower === "skip" || lower === "skipped" || lower === "auto_approve" || lower === "auto_approved") {
+  if (lower === "node_skipped" || lower === "skip" || lower === "skipped" || normalized === "已跳过") {
+    return "已跳过";
+  }
+  if (lower === "auto_approve" || lower === "auto_approved") {
     return "自动通过";
   }
   if (/[\u4e00-\u9fff]/u.test(normalized) && !/[A-Za-z_]/u.test(normalized)) {
@@ -360,7 +366,7 @@ const formatRecordActionTheme = (
   if (label === "已驳回" || label === "退回修改" || label === "退回上一节点") {
     return "danger";
   }
-  if (label === "已撤回" || label === "已作废" || label === "已放弃") {
+  if (label === "已撤回" || label === "已作废" || label === "已放弃" || label === "已跳过") {
     return "default";
   }
   if (label === "转办审批" || label === "委托代办") {
@@ -1663,6 +1669,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
 .approval-progress__nodes--diagram > li[data-status="已退回"] {
   border-color: var(--jg-color-warning);
 }
+.approval-progress__nodes--diagram > li[data-status="已跳过"] {
+  border-style: dashed;
+  border-color: var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
+}
 .approval-progress__rejection-comment {
   grid-column: 1 / -1;
   margin: var(--jg-space-xs) 0 0;
@@ -1682,7 +1693,8 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
 .approval-progress__nodes--diagram > li[data-status="已退回"] .approval-progress__node-status { background: var(--jg-color-bg-warning-soft); }
 .approval-progress__nodes--diagram > li[data-status="未审批"] .approval-progress__node-status,
 .approval-progress__nodes--diagram > li[data-status="未开始"] .approval-progress__node-status,
-.approval-progress__nodes--diagram > li[data-status="未执行"] .approval-progress__node-status {
+.approval-progress__nodes--diagram > li[data-status="未执行"] .approval-progress__node-status,
+.approval-progress__nodes--diagram > li[data-status="已跳过"] .approval-progress__node-status {
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-tertiary);
 }

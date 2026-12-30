@@ -203,6 +203,7 @@ describe("OrganizationController", () => {
     [{ name: "人".repeat(101) }, "人员姓名不能超过 100 个字符"],
     [{ phone: "12800000001" }, "手机号格式不正确"],
     [{ departmentId: "   " }, "部门标识不能为空白"],
+    [{ initialRoleKey: "engineering_tech" }, "该岗位已停用移除，不能新增配置"],
     [{ confirmationPassword: "   " }, "请输入当前登录密码"]
   ])("人员创建拒绝非法字段 %#", async (override, message) => {
     const response = await validationResponse("createUser", {
@@ -337,6 +338,12 @@ describe("OrganizationController", () => {
       "岗位范围不正确"
     ],
     [
+      "preview retired roleKey",
+      "previewRoleAddition",
+      { operation: "add", userId: "user-1", scope: "project", projectId: "project-1", roleKey: "engineering_tech" },
+      "该岗位已停用移除，不能新增配置"
+    ],
+    [
       "apply hash",
       "applyRoleAddition",
       {
@@ -367,7 +374,7 @@ describe("OrganizationController", () => {
     expect(response.errors).toContain(message);
   });
 
-  it("接受规范化岗位撤销预览请求且请求体没有密码或登录态字段", async () => {
+  it("接受规范化岗位撤销预览请求（含历史已停用岗位 engineering_tech 清理）且请求体没有密码或登录态字段", async () => {
     await expect(
       validateBody("previewRoleRemoval", {
         operation: "remove",
@@ -383,6 +390,32 @@ describe("OrganizationController", () => {
       projectId: null,
       roleKey: "super_admin"
     });
+    await expect(
+      validateBody("previewRoleRemoval", {
+        operation: "remove",
+        userId: "user-legacy",
+        scope: "project",
+        projectId: "project-1",
+        roleKey: "engineering_tech"
+      })
+    ).resolves.toEqual({
+      operation: "remove",
+      userId: "user-legacy",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_tech"
+    });
+    await expect(
+      validateBody("applyRoleRemoval", {
+        operation: "remove",
+        userId: "user-legacy",
+        scope: "project",
+        projectId: "project-1",
+        roleKey: "engineering_tech",
+        snapshotHash: `sha256:${"a".repeat(64)}`,
+        confirmationPassword: "password"
+      })
+    ).resolves.toMatchObject({ roleKey: "engineering_tech" });
   });
 
   it.each([

@@ -1,6 +1,8 @@
 import {
   DUAL_SCOPE_ROLE_KEYS,
   GLOBAL_USER_POSITION_ROLE_KEYS,
+  isRetiredRoleKey,
+  type RetiredRoleKey,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
@@ -28,7 +30,6 @@ export const ORGANIZATION_ROLE_KEYS = [
   "engineering_department_director",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "comprehensive_director",
   "comprehensive_staff",
   "employee",
@@ -42,8 +43,16 @@ export const DUAL_SCOPE_ORGANIZATION_ROLE_KEYS: readonly RoleKey[] =
 
 const ORGANIZATION_ROLE_KEY_SET = new Set<string>(ORGANIZATION_ROLE_KEYS);
 
+export type RemovableOrganizationRoleKey = RoleKey | RetiredRoleKey;
+
 export function isOrganizationRoleKey(value: unknown): value is RoleKey {
   return typeof value === "string" && ORGANIZATION_ROLE_KEY_SET.has(value);
+}
+
+function isRemovableOrganizationRoleKey(
+  value: unknown
+): value is RemovableOrganizationRoleKey {
+  return isOrganizationRoleKey(value) || (typeof value === "string" && isRetiredRoleKey(value));
 }
 
 export interface OrganizationDepartmentNode {
@@ -62,16 +71,16 @@ export interface OrganizationDirectoryUser {
   departmentName: string;
   status: "active" | "inactive";
   mustChangePassword: boolean;
-  globalPositions: Array<{ key: RoleKey; name: string }>;
+  globalPositions: Array<{ key: RemovableOrganizationRoleKey; name: string }>;
   projectPositions: Array<{
     projectId: string;
     projectCode: string;
     projectName: string;
-    keys: RoleKey[];
+    keys: RemovableOrganizationRoleKey[];
     names: string[];
     needsReconciliation?: boolean;
     legacySource?: "user_position";
-    legacyPositionKeys?: RoleKey[];
+    legacyPositionKeys?: RemovableOrganizationRoleKey[];
     legacyPositionNames?: string[];
   }>;
   rosterProjects?: Array<{
@@ -80,7 +89,7 @@ export interface OrganizationDirectoryUser {
     projectName: string;
     needsReconciliation?: boolean;
     legacySource?: "user_position";
-    legacyPositionKeys?: RoleKey[];
+    legacyPositionKeys?: RemovableOrganizationRoleKey[];
     legacyPositionNames?: string[];
   }>;
 }
@@ -154,7 +163,7 @@ export interface OrganizationRoleRemovalTarget {
   userId: string;
   scope: OrganizationRoleScope;
   projectId?: string | null;
-  roleKey: RoleKey;
+  roleKey: RemovableOrganizationRoleKey;
 }
 
 export type RoleRemovalBlockingIssueCode =
@@ -177,7 +186,7 @@ export interface RoleRemovalImpactPreview {
     userId: string;
     scope: OrganizationRoleScope;
     projectId: string | null;
-    roleKey: RoleKey;
+    roleKey: RemovableOrganizationRoleKey;
   };
   evaluatedAt: string;
   snapshotHash: string;
@@ -192,11 +201,11 @@ export interface RoleRemovalImpactPreview {
     currentNodeIndex: number;
     currentNodeName: string | null;
     mode: "any" | "all" | null;
-    pendingRoleKeys: RoleKey[];
+    pendingRoleKeys: RemovableOrganizationRoleKey[];
     blocking: boolean;
     reasonCode: RoleRemovalImpactReasonCode | null;
     roleCoverage: Array<{
-      roleKey: RoleKey;
+      roleKey: RemovableOrganizationRoleKey;
       targetStillDirectAfter: boolean;
       otherDirectApproverUserIds: string[];
       directApproverUserIdsAfter: string[];
@@ -518,7 +527,7 @@ function roleRemovalRequestTarget(payload: OrganizationRoleRemovalTarget) {
   if (operation !== "remove") throw new Error("岗位变更操作不正确");
   if (scope !== "global" && scope !== "project") throw new Error("岗位范围不正确");
   if (!payload.userId.trim()) throw new Error("人员标识缺失");
-  if (!isOrganizationRoleKey(payload.roleKey)) throw new Error("岗位键不正确");
+  if (!isRemovableOrganizationRoleKey(payload.roleKey)) throw new Error("岗位键不正确");
   if (payload.scope === "global") {
     if (payload.projectId !== undefined && payload.projectId !== null) {
       throw new Error("全局岗位不得提交项目标识");

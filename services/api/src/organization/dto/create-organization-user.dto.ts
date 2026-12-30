@@ -1,9 +1,13 @@
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
-import { IsIn, IsOptional, IsString, Matches, ValidateIf } from "class-validator";
+import { RETIRED_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { IsIn, IsNotIn, IsOptional, IsString, Matches, ValidateIf } from "class-validator";
 import {
   IsMaxUnicodeTextLength,
   IsRequiredText
 } from "../../validation/static-field-validation";
+import {
+  REMOVABLE_ROLE_KEYS,
+  RETIRED_ROLE_ADDITION_ERROR
+} from "../organization-management-policy";
 
 export class CreateOrganizationUserDto {
   @IsOptional()
@@ -29,7 +33,8 @@ export class CreateOrganizationUserDto {
   departmentId!: string;
 
   @IsOptional()
-  @IsIn(ROLE_KEYS, { message: "初始岗位不在固定岗位清单中" })
+  @IsNotIn(RETIRED_ROLE_KEYS, { message: RETIRED_ROLE_ADDITION_ERROR })
+  @IsIn(REMOVABLE_ROLE_KEYS, { message: "初始岗位不在固定岗位清单中" })
   initialRoleKey?: RoleKey;
 
   @IsOptional()

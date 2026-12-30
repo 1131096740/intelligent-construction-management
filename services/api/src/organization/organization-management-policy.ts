@@ -1,11 +1,24 @@
 import {
   DUAL_SCOPE_ROLE_KEYS,
   GLOBAL_USER_POSITION_ROLE_KEYS,
+  isRetiredRoleKey,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
+  RETIRED_ROLE_KEYS,
+  ROLE_KEYS,
+  type RetiredRoleKey,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { BadRequestException } from "@nestjs/common";
 import { ORDINARY_EMPLOYEE_ROLES } from "./employee-management-policy";
+
+export const RETIRED_ROLE_ADDITION_ERROR = "该岗位已停用移除，不能新增配置";
+
+export type RemovableRoleKey = RoleKey | RetiredRoleKey;
+
+export const REMOVABLE_ROLE_KEYS: readonly RemovableRoleKey[] = [
+  ...ROLE_KEYS,
+  ...RETIRED_ROLE_KEYS
+];
 
 /** 组织目录与人员管理的岗位集合由 shared-domain 单点定义，导航矩阵同源引用。 */
 export const ORGANIZATION_MANAGER_ROLE_KEYS: readonly RoleKey[] =
@@ -19,6 +32,9 @@ export function resolveRoleAssignmentScope(
   roleKey: RoleKey,
   input: { scope?: "global" | "project"; projectId?: string | null } = {}
 ): "global" | "project" {
+  if (isRetiredRoleKey(roleKey)) {
+    throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
+  }
   const projectId = input.projectId?.trim();
   if (input.projectId !== undefined && input.projectId !== null && !projectId) {
     throw new BadRequestException("请选择有效项目");
@@ -38,9 +54,10 @@ export function resolveRoleAssignmentScope(
   return scope;
 }
 
-export function canManageRole(actorRoles: readonly RoleKey[], roleKey: RoleKey) {
+export function canManageRole(actorRoles: readonly RoleKey[], roleKey: RemovableRoleKey) {
   if (roleKey === "super_admin") return actorRoles.includes("super_admin");
   if (actorRoles.includes("chairman")) return true;
+  if (isRetiredRoleKey(roleKey)) return actorRoles.includes("comprehensive_director");
   return actorRoles.includes("comprehensive_director") && ORDINARY_EMPLOYEE_ROLES.includes(roleKey);
 }
 
