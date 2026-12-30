@@ -1060,6 +1060,9 @@ function unscheduledSystemAdvanceOccupancyCents(
   const scheduledTermsIds = scheduledAdvanceDeductionTermsIds(stages);
   let total = 0n;
   for (const payment of advancePaymentRequests) {
+    if (payment.sourceType && payment.sourceType !== "contract_advance") {
+      continue;
+    }
     if (
       payment.paymentTermsVersionId &&
       scheduledTermsIds.has(payment.paymentTermsVersionId)

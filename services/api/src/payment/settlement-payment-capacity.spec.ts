@@ -2964,6 +2964,16 @@ describe("simple takeover historical paid capacity combinations (P0-6)", () => {
           approvedAmountCents: 150_000n,
           paidAmountCents: 50_000n,
           remainingWithdrawnCents: 100_000n
+        },
+        {
+          // Defensive guard: a non-contract_advance row must never be double-counted as unscheduled advance
+          sourceType: "settlement",
+          paymentTermsVersionId: "terms-559",
+          status: "partially_paid",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 40_000n,
+          remainingWithdrawnCents: 60_000n
         }
       ]
     });

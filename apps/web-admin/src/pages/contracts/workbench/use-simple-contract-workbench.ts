@@ -481,7 +481,15 @@ export function useSimpleContractWorkbench() {
           const detail = await fetchContractDetail(original);
           const [parent, signedChanges] = await Promise.all([
             fetchSimpleContractWorkbench(detail.contractVersionId),
-            fetchSignedContractChanges(detail.contractVersionId).catch(() => null)
+            (async () => {
+              try {
+                return typeof fetchSignedContractChanges === "function"
+                  ? await fetchSignedContractChanges(detail.contractVersionId)
+                  : null;
+              } catch {
+                return null;
+              }
+            })()
           ]);
           if (sequence !== loadSequence) return;
           projectId.value ||= parent.contract.projectId;
