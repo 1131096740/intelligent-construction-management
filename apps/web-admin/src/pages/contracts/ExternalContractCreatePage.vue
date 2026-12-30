@@ -37,6 +37,11 @@ import {
   validateContractDocumentFile
 } from "../../components/file-upload-policy.config";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgContractTypeSettlementPicker from "../../components/JgContractTypeSettlementPicker.vue";
+import {
+  contractTypeSelectionIncompleteMessage,
+  type ContractPrimaryCategoryKey
+} from "../../components/contract-type-picker.config";
 import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -62,7 +67,8 @@ const applicationType = ref<ExternalContractApplicationType>(
   route.query.type === "upward" ? "upward" : "outside"
 );
 const projectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
-const contractTypeKey = ref<ExternalContractTypeKey>("material_purchase");
+const contractTypeKey = ref<ExternalContractTypeKey | "">("");
+const contractTypePickerRef = ref<{ primaryCategory: ContractPrimaryCategoryKey | "" } | null>(null);
 const contractName = ref("");
 const paperContractNumber = ref("");
 const counterpartyName = ref("");
@@ -182,31 +188,15 @@ const leaveGuard = useUnsavedChangesGuard({
   message: "当前表外/对上合同申请有未保存的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 
-const contractTypeOptions = computed(() =>
-  applicationType.value === "outside"
-    ? [
-        { label: "材料采购合同", value: "material_purchase" },
-        { label: "设备租赁合同", value: "equipment_rental" },
-        { label: "劳务分包合同", value: "labor_subcontract" },
-        { label: "专业分包合同", value: "professional_subcontract" },
-        { label: "其他合同", value: "other" },
-        { label: "直接付款合同", value: "general_direct_payment" }
-      ]
-    : [
-        { label: "材料采购合同", value: "material_purchase" },
-        { label: "设备租赁合同", value: "equipment_rental" },
-        { label: "劳务分包合同", value: "labor_subcontract" },
-        { label: "专业分包合同", value: "professional_subcontract" },
-        { label: "其他合同", value: "other" }
-      ]
-);
+function onContractTypeChange(nextValue: string) {
+  contractTypeKey.value = nextValue as ExternalContractTypeKey | "";
+}
 
 watch(applicationType, (next) => {
-  const validValues = contractTypeOptions.value.map((o) => o.value);
-  if (!validValues.includes(contractTypeKey.value)) {
-    contractTypeKey.value = next === "outside" ? "material_purchase" : "other";
-  }
   if (next === "upward") {
+    if (isDirectPaymentContract(contractTypeKey.value)) {
+      contractTypeKey.value = "other";
+    }
     advanceAllowed.value = false;
     advanceLimitYuan.value = "";
     advanceTermsSummary.value = "";
@@ -255,7 +245,7 @@ function resetFormFieldsForCreateMode() {
   submittedResult.value = null;
   applicationType.value = route.query.type === "upward" ? "upward" : "outside";
   projectId.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
-  contractTypeKey.value = "material_purchase";
+  contractTypeKey.value = "";
   contractName.value = "";
   paperContractNumber.value = "";
   counterpartyName.value = "";
@@ -445,6 +435,16 @@ function buildPayload() {
   if (isSelfOperatedProject.value) {
     throw new Error("自营总包项目仅办理表内合同，无表外/对上合同");
   }
+  const resolvedContractTypeKey = contractTypeKey.value.trim() as ExternalContractTypeKey | "";
+  if (!resolvedContractTypeKey) {
+    throw new Error(
+      contractTypeSelectionIncompleteMessage(
+        contractTypePickerRef.value?.primaryCategory ?? "",
+        contractTypeKey.value,
+        applicationType.value === "upward" ? "upward" : "outside"
+      )
+    );
+  }
   if (!contractName.value.trim()) throw new Error("请填写合同名称");
   if (!summary.value.trim()) throw new Error("请填写合同主要内容与权利义务摘要");
 
@@ -486,7 +486,7 @@ function buildPayload() {
   return {
     applicationType: applicationType.value,
     projectId: projectId.value,
-    contractTypeKey: contractTypeKey.value,
+    contractTypeKey: resolvedContractTypeKey,
     contractName: contractName.value.trim(),
     paperContractNumber: paperContractNumber.value.trim() || undefined,
     counterpartyName:
@@ -596,6 +596,7 @@ function confirmProjectSwitch() {
 const missingRequiredItems = computed(() => {
   const items: string[] = [];
   if (!projectId.value) items.push("所属项目");
+  if (!contractTypeKey.value.trim()) items.push("合同类型与结算方式");
   if (applicationType.value === "outside" && !counterpartyName.value.trim()) {
     items.push("乙方（下游合作单位）");
   }
@@ -622,6 +623,7 @@ const actionBarAmountCents = computed(() => {
 
 function handleCreateAnother() {
   submittedResult.value = null;
+  contractTypeKey.value = "";
   contractName.value = "";
   paperContractNumber.value = "";
   counterpartyName.value = "";
@@ -892,18 +894,18 @@ onMounted(() => {
           </t-form-item>
         </div>
 
-        <div class="ext-grid-3">
-          <t-form-item label="合同类型（决定审批路线与合作单位分类）" required-mark>
-            <t-select v-model="contractTypeKey" placeholder="请选择合同类型">
-              <t-option
-                v-for="opt in contractTypeOptions"
-                :key="opt.value"
-                :value="opt.value"
-                :label="opt.label"
-              />
-            </t-select>
-          </t-form-item>
+        <t-form-item label="合同类型（决定审批路线、合作单位分类与结算口径）" required-mark>
+          <JgContractTypeSettlementPicker
+            ref="contractTypePickerRef"
+            :model-value="contractTypeKey"
+            :relationship="applicationType === 'upward' ? 'upward' : 'outside'"
+            :disabled="loading || saving"
+            test-id-prefix="ext-contract-type-picker"
+            @update:model-value="onContractTypeChange"
+          />
+        </t-form-item>
 
+        <div class="ext-grid-2">
           <t-form-item label="合同名称" required-mark>
             <t-input v-model="contractName" placeholder="例如：XX项目钢筋采购合同" />
           </t-form-item>
@@ -988,11 +990,13 @@ onMounted(() => {
           />
         </t-form-item>
 
-        <t-form-item label="付款及结算条款摘要（选填）">
+        <t-form-item :label="isDirectPaymentContract(contractTypeKey) ? '付款条款摘要（选填）' : '付款及结算条款摘要（选填）'">
           <t-textarea
             v-model="paymentTermsSummary"
             :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="例如：按月进度结算80%，竣工验收合格后付至95%，质保金5%"
+            :placeholder="isDirectPaymentContract(contractTypeKey)
+              ? '例如：按合同约定的触发节点、比例或金额直接申请付款'
+              : '例如：按月进度结算80%，竣工验收合格后付至95%，质保金5%'"
           />
         </t-form-item>
 
@@ -1112,6 +1116,7 @@ onMounted(() => {
   flex-direction: column;
   gap: var(--jg-space-md);
 }
+.ext-create-page :deep(.jg-contract-type-picker) { width: 100%; }
 .ext-alert {
   margin-bottom: var(--jg-space-md);
 }
@@ -1154,8 +1159,7 @@ onMounted(() => {
   margin-top: var(--jg-space-sm);
 }
 @media (max-width: 767px) {
-  .ext-grid-2,
-  .ext-grid-3 {
+  .ext-grid-2, .ext-grid-3 {
     grid-template-columns: minmax(0, 1fr);
   }
 

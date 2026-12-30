@@ -13,6 +13,8 @@ export type SimpleContractTypeKey =
   | "generic"
   | "change_supplement";
 
+export type SimpleContractFormContractTypeKey = SimpleContractTypeKey | "";
+
 export interface SimpleContractParty {
   companyId?: string | null;
   name: string;
@@ -28,7 +30,7 @@ export type SimpleContractAmountNature = "fixed" | "uncapped";
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
-  contractTypeKey: SimpleContractTypeKey;
+  contractTypeKey: SimpleContractFormContractTypeKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
   amountNature?: SimpleContractAmountNature;
   advanceLimitYuan?: number | null;
@@ -101,7 +103,11 @@ export interface SimpleContractWorkbench extends SimpleContractFiles {
 }
 export interface SimpleContractSave {
   projectId?: string;
-  form: Omit<SimpleContractForm, "partyA" | "partyB"> & { partyA?: SimpleContractParty; partyB?: SimpleContractParty };
+  form: Omit<SimpleContractForm, "partyA" | "partyB" | "contractTypeKey"> & {
+    contractTypeKey: SimpleContractTypeKey;
+    partyA?: SimpleContractParty;
+    partyB?: SimpleContractParty;
+  };
   notionBill: NotionBillDocument;
 }
 

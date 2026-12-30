@@ -150,4 +150,20 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain('{ label: "待主管复核", value: "pending_review" }');
     expect(page).toContain('{ label: "已归档生效", value: "confirmed" }');
   });
+
+  it("Handfeel B: uses JgContractTypeSettlementPicker on step 1 and dual badges across list, mobile cards, and step 2 review", () => {
+    const step1 = readFileSync(new URL("./workbench/SimpleContractStep1Form.vue", import.meta.url), "utf8");
+    expect(step1).toContain("<JgContractTypeSettlementPicker");
+    expect(step1).toContain('class="field-group field-group--full"');
+    expect(step1).toContain("合同约定结算条款（文本）");
+    expect(step1).toContain('v-if="!isDirectPayment"');
+
+    expect(page).toContain("resolveContractTypeDisplayBadges");
+    expect(page).toContain("<JgStatusTag");
+    expect(page).toContain('data-testid="takeover-checklist-contract-type"');
+    expect(page).toContain('data-testid="takeover-summary-contract-type"');
+    expect(page).toContain("合同类型与结算口径");
+    expect(page).toContain("if (!hasContractType.value)");
+    expect(page).toContain('if (effectiveRelationship === "upward" && isDirectPaymentContract(form.value.contractTypeKey))');
+  });
 });
