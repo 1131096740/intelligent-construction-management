@@ -38,6 +38,10 @@ import {
   summarizeCompanyEntityInvoiceReceipts,
   summarizeContractInvoiceReceiptsByContractIds
 } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
+import {
+  allocatedProxyAmountForRefs,
+  loadContractProxyExecutionsForSourceRefs
+} from "../contract-ledger/contract-proxy-capacity";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { InternalBankLedgerService } from "../fund-account/internal-bank-ledger.service";
@@ -1259,7 +1263,28 @@ export class FinanceReportsService {
       }
 
       const uniqueSettlementIds = [...new Set(allSettlementIds)];
-      const [executions, proxyPayments] = await Promise.all([
+      const contractProxyRefsByContractId = new Map<string, string[]>();
+      const allContractProxySourceRefs: string[] = [];
+      for (const c of filteredContracts) {
+        const effVersion = effectiveVersionByContractId.get(c.id);
+        const cSetts = settlementsByContractId.get(c.id) ?? [];
+        const cSignedSetts = signedSettlementsByContractId.get(c.id) ?? [];
+        const cTakeover = takeoverByContractId.get(c.id);
+        const refs = [
+          `contract:${c.id}`,
+          ...(effVersion ? [`contract_version:${effVersion.id}`] : []),
+          ...cSetts.map((s) => `settlement:${s.id}`),
+          ...(cTakeover?.historicalInitialSettlementId
+            ? [`settlement:${cTakeover.historicalInitialSettlementId}`]
+            : []),
+          ...cSignedSetts.map((ss) => `signed_settlement:${ss.id}`)
+        ];
+        const uniqueRefs = [...new Set(refs)];
+        contractProxyRefsByContractId.set(c.id, uniqueRefs);
+        allContractProxySourceRefs.push(...uniqueRefs);
+      }
+
+      const [executions, proxyPayments, contractProxyExecutions] = await Promise.all([
         allPaymentRequestIds.length
           ? tx.paymentExecution.findMany({
               where: { paymentRequestId: { in: allPaymentRequestIds } },
@@ -1280,6 +1305,12 @@ export class FinanceReportsService {
                     : [])
                 ]
               }
+            })
+          : Promise.resolve([]),
+        allContractProxySourceRefs.length
+          ? loadContractProxyExecutionsForSourceRefs(tx, allContractProxySourceRefs, {
+              includePending: false,
+              unlinkedOnly: true
             })
           : Promise.resolve([])
       ]);
@@ -1598,6 +1629,15 @@ export class FinanceReportsService {
           if (seenProxyIds.has(proxy.id)) continue;
           seenProxyIds.add(proxy.id);
           paidCashCents += proxy.amountCents;
+        }
+        // 补算存量 ContractProxyExecution（未关联付款申请的已确认受控代付及代付退款）
+        const contractProxyRefs = contractProxyRefsByContractId.get(contract.id) ?? [];
+        if (contractProxyRefs.length && contractProxyExecutions.length) {
+          for (const proxyExec of contractProxyExecutions) {
+            const allocated = allocatedProxyAmountForRefs(proxyExec, contractProxyRefs);
+            if (allocated <= 0n) continue;
+            paidCashCents += proxyExec.entryKind === "refund" ? -allocated : allocated;
+          }
         }
 
         const isOffBookAffiliateContract =

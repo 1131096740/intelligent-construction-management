@@ -326,7 +326,8 @@ export async function summarizeContractInvoiceReceiptsByContractIds(
           select: {
             id: true,
             contractId: true,
-            historicalInvoicedCents: true
+            historicalInvoicedCents: true,
+            historicalBalanceConfirmedAt: true
           }
         })
       : Promise.resolve([]),
@@ -350,6 +351,13 @@ export async function summarizeContractInvoiceReceiptsByContractIds(
   for (const takeover of takeovers) {
     const summary = summaries.get(takeover.contractId);
     if (!summary) continue;
+    if (
+      options.cutoffEnd &&
+      takeover.historicalBalanceConfirmedAt &&
+      takeover.historicalBalanceConfirmedAt > options.cutoffEnd
+    ) {
+      continue;
+    }
     if (!summary.confirmedTakeoverId) {
       summary.confirmedTakeoverId = takeover.id;
     }

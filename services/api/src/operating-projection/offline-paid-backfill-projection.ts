@@ -228,8 +228,10 @@ export function offlinePaidBackfillProjectionFacts(
     });
   }
 
+  let emittedFundsOutflowCents = 0n;
   if (fundsOutflowCents > 0n) {
     if (row.accountKind === "public_cash") {
+      emittedFundsOutflowCents = fundsOutflowCents;
       impacts.push({
         id: `offline-backfill:funds:${row.id}:impact`,
         impactKind: "public_cash_funds_decrease",
@@ -245,6 +247,7 @@ export function offlinePaidBackfillProjectionFacts(
       companySubject &&
       (!participatingCompanies || isCompanyParticipatingOnDate(row, participatingCompanies))
     ) {
+      emittedFundsOutflowCents = fundsOutflowCents;
       impacts.push({
         id: `offline-backfill:funds:${row.id}:impact`,
         impactKind: "company_project_funds_decrease",
@@ -263,7 +266,7 @@ export function offlinePaidBackfillProjectionFacts(
 
   const totalEconomicCents = costAmountCents + receivableLoanCents;
   const factAmountCents =
-    fundsOutflowCents > totalEconomicCents ? fundsOutflowCents : totalEconomicCents;
+    emittedFundsOutflowCents > totalEconomicCents ? emittedFundsOutflowCents : totalEconomicCents;
 
   return [
     {
@@ -282,7 +285,7 @@ export function offlinePaidBackfillProjectionFacts(
       factKind:
         row.businessType === "employee_loan" && costAmountCents <= 0n
           ? "employee_loan"
-          : fundsOutflowCents > 0n
+          : emittedFundsOutflowCents > 0n
             ? "downstream_payment"
             : "expense",
       operatingLevel: companySubject ? "participating_company" : "project",

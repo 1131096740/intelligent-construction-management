@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import {
   resolveActorNameFromRejectionLog,
@@ -405,6 +406,8 @@ async function resolveUnresolvedBusinesses(
             contractId: true,
             status: true,
             amountCents: true,
+            amountYuan: true,
+            numericProtocolVersion: true,
             signingSubjectType: true,
             companyEntityNameSnapshot: true,
             affiliateNameSnapshot: true
@@ -752,6 +755,19 @@ async function resolveUnresolvedBusinesses(
       version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
         ? (version.affiliateNameSnapshot?.trim() || contract.companyEntityName?.trim() || version.companyEntityNameSnapshot?.trim() || null)
         : (contract.companyEntityName?.trim() || version.companyEntityNameSnapshot?.trim() || null);
+    const versionAmountCents =
+      version.numericProtocolVersion === 2
+        ? version.amountYuan !== null && version.amountYuan !== undefined
+          ? BigInt(
+              new Prisma.Decimal(version.amountYuan.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : version.amountCents !== 0n
+            ? version.amountCents
+            : null
+        : version.amountCents;
     result.set(`contract_version:${version.id}`, {
       businessId: version.id,
       businessCode: code,
@@ -760,7 +776,7 @@ async function resolveUnresolvedBusinesses(
       payerName,
       payeeName: contract.counterparty?.trim() || null,
       projectId: contract.projectId,
-      amountText: formatAmount(version.amountCents),
+      amountText: versionAmountCents == null ? "预计金额待明确" : formatAmount(versionAmountCents),
       targetPath: `/合同管理/${encodeURIComponent(routeKey)}`,
       canResubmit: version.status === "draft"
     });

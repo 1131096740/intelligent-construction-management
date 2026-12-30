@@ -589,11 +589,43 @@ export class ProjectAffiliateBusinessService {
         return toContractReadModel(created, roleKeys, actorUserId);
       });
       if (confirmImmediately && recorded.status === "pending_confirm") {
-        return (await this.confirmContractFact(projectId, recorded.id, actorUserId, {
-          confirmationPassword: immediatePassword!,
-          confirmationActionId: input.confirmationActionId ?? randomUUID(),
-          selfConfirmReason: immediateSelfConfirmReason!
-        })) as ReturnType<typeof toContractReadModel>;
+        try {
+          return (await this.confirmContractFact(projectId, recorded.id, actorUserId, {
+            confirmationPassword: immediatePassword!,
+            confirmationActionId: input.confirmationActionId ?? randomUUID(),
+            selfConfirmReason: immediateSelfConfirmReason!
+          })) as ReturnType<typeof toContractReadModel>;
+        } catch (confirmError) {
+          if (this.independentNotifications) {
+            try {
+              const directorIds = await loadActiveRoleHolderUserIds(
+                this.prisma as unknown as Prisma.TransactionClient,
+                ["contract_director"],
+                { projectId, scope: "global_or_project" }
+              );
+              if (directorIds.length) {
+                const queued = await this.independentNotifications.queueDuty(
+                  this.prisma as unknown as Prisma.TransactionClient,
+                  {
+                    domain: "seal_archive",
+                    reviewKind: "affiliate_contract",
+                    businessId: recorded.id,
+                    recipientUserIds: directorIds,
+                    actorUserId,
+                    eventKey: `record:${recorded.id}`,
+                    stage: "confirm"
+                  }
+                );
+                if (queued) {
+                  void this.independentNotifications.afterCommit();
+                }
+              }
+            } catch {
+              // 兜底补发待确认通知失败不影响原自确认异常透传
+            }
+          }
+          throw confirmError;
+        }
       }
       if (queuedDutyNotice && this.independentNotifications) {
         void this.independentNotifications.afterCommit();

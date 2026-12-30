@@ -299,7 +299,7 @@ export class ContractRelationshipLedgerService {
               ? null
               : baseUnits % 100n === 0n
                 ? (baseUnits / 100n).toString()
-                : v.amountCents.toString();
+                : roundUnits4ToCents(baseUnits).toString();
           const netDeltaUnits = isUnlimited ? 0n : (signedChangeDeltaByVersion.get(v.id) ?? 0n);
           if (netDeltaUnits !== 0n && baseUnits !== null) {
             const effectiveUnits = baseUnits + netDeltaUnits;
@@ -972,8 +972,37 @@ export class ContractRelationshipLedgerService {
           const bankMatches = matchesByReceiptFactId.get(bank.id) ?? [];
           const matched=bankMatches.reduce((sum,m)=>sum+(m.originalId?-m.amountCents:m.amountCents),0n);
           const frozen=bankMatches[0]?.frozenSource as {companyName?:string}|undefined;
-          const reversalFacts=await tx.operatingFact.findMany({where:{projectId:bank.projectId,sourceType:"fund_execution",occurredAt:{lte:cutoff},impacts:{some:{impactSnapshot:{path:["originalOperatingImpactEntryId"],equals:bank.impacts.find(i=>i.impactKind==="company_project_funds_increase"&&i.direction==="increase")?.id??""}}}},include:{impacts:true}});
-          const reversed=reversalFacts.flatMap(f=>f.impacts).filter(i=>i.direction==="decrease").reduce((sum,i)=>sum+requireLegacyOperatingCents(i),0n);
+          const bankIncreaseImpactId = bank.impacts.find(i=>i.impactKind==="company_project_funds_increase"&&i.direction==="increase")?.id;
+          const reversalFacts = bankIncreaseImpactId
+            ? await tx.operatingFact.findMany({
+                where: {
+                  projectId: bank.projectId,
+                  sourceType: "fund_execution",
+                  status: "confirmed",
+                  occurredAt: { lte: cutoff },
+                  impacts: {
+                    some: {
+                      impactKind: { in: ["company_project_funds_increase", "company_project_funds_decrease"] },
+                      direction: "decrease",
+                      impactSnapshot: {
+                        path: ["originalOperatingImpactEntryId"],
+                        equals: bankIncreaseImpactId
+                      }
+                    }
+                  }
+                },
+                include: { impacts: true }
+              })
+            : [];
+          const reversed = reversalFacts
+            .flatMap((f) => f.impacts)
+            .filter(
+              (i) =>
+                (i.impactKind === "company_project_funds_increase" ||
+                  i.impactKind === "company_project_funds_decrease") &&
+                i.direction === "decrease"
+            )
+            .reduce((sum, i) => sum + requireLegacyOperatingCents(i), 0n);
           const available=requireLegacyOperatingCents(bank)-reversed;
           for(const [relationship,value] of [["upward",matched],["unclassified",available-matched]] as const){
             if(value===0n)continue;

@@ -1227,10 +1227,42 @@ export class ProjectOwnerContractService {
       });
 
       if (confirmImmediately && created.status === "pending_confirm") {
-        return await this.confirmSupplement(projectId, ownerContractId, created.id, actorUserId, {
-          confirmationPassword: immediatePassword!,
-          selfConfirmReason: immediateSelfConfirmReason!
-        });
+        try {
+          return await this.confirmSupplement(projectId, ownerContractId, created.id, actorUserId, {
+            confirmationPassword: immediatePassword!,
+            selfConfirmReason: immediateSelfConfirmReason!
+          });
+        } catch (confirmError) {
+          if (this.independentNotifications) {
+            try {
+              const directorIds = await loadActiveRoleHolderUserIds(
+                this.prisma as unknown as Prisma.TransactionClient,
+                ["contract_director"],
+                { projectId, scope: "global_or_project" }
+              );
+              if (directorIds.length) {
+                const queued = await this.independentNotifications.queueDuty(
+                  this.prisma as unknown as Prisma.TransactionClient,
+                  {
+                    domain: "seal_archive",
+                    reviewKind: "owner_contract_supplement",
+                    businessId: created.id,
+                    recipientUserIds: directorIds,
+                    actorUserId,
+                    eventKey: `record:${created.id}`,
+                    stage: "confirm"
+                  }
+                );
+                if (queued) {
+                  void this.independentNotifications.afterCommit();
+                }
+              }
+            } catch {
+              // 兜底补发待确认通知失败不影响原自确认异常透传
+            }
+          }
+          throw confirmError;
+        }
       }
       if (queuedDutyNotice && this.independentNotifications) {
         void this.independentNotifications.afterCommit();

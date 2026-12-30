@@ -716,7 +716,7 @@ export class GeneralProcurementService {
           throw new ConflictException("当前采购申请状态不允许放弃，仅退回修改的单据可放弃");
         }
       }
-      const [activeBatchCount, activePaymentCount] = await Promise.all([
+      const [activeBatchCount, activePaymentCount, activeProcurementLinkCount] = await Promise.all([
         typeof tx.actualPurchaseBatch?.count === "function"
           ? tx.actualPurchaseBatch.count({
               where: { procurementId: row.id }
@@ -729,9 +729,40 @@ export class GeneralProcurementService {
                 status: { notIn: ["voided", "rejected", "withdrawn"] }
               }
             })
+          : Promise.resolve(0),
+        typeof (tx as unknown as {
+          expenseClaimProcurementLink?: {
+            count?: (args: {
+              where: {
+                generalProcurementId: string;
+                isActive: boolean;
+                expenseClaim: { status: { notIn: string[] } };
+              };
+            }) => Promise<number>;
+          };
+        }).expenseClaimProcurementLink?.count === "function"
+          ? (tx as unknown as {
+              expenseClaimProcurementLink: {
+                count: (args: {
+                  where: {
+                    generalProcurementId: string;
+                    isActive: boolean;
+                    expenseClaim: { status: { notIn: string[] } };
+                  };
+                }) => Promise<number>;
+              };
+            }).expenseClaimProcurementLink.count({
+              where: {
+                generalProcurementId: row.id,
+                isActive: true,
+                expenseClaim: {
+                  status: { notIn: ["voided", "rejected", "withdrawn", "abandoned"] }
+                }
+              }
+            })
           : Promise.resolve(0)
       ]);
-      if (activeBatchCount > 0 || activePaymentCount > 0) {
+      if (activeBatchCount > 0 || activePaymentCount > 0 || activeProcurementLinkCount > 0) {
         throw new ConflictException("该采购申请已关联实际采购或付款单据，不可放弃");
       }
       const updated = await tx.generalProcurement.update({

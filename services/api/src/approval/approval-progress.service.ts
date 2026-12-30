@@ -1889,8 +1889,8 @@ export class ApprovalProgressService {
     const externalContract = round.businessType === "external_contract_application";
     const paymentPlan = round.businessType === "project_fund_plan";
     if (externalContract) {
-      if (correction ? !["returned", "returned_to_applicant", "rejected"].includes(round.status) : round.status !== "in_progress") return [];
-    } else if (round.status !== (correction ? "rejected" : "in_progress")) {
+      if (correction ? !["returned", "returned_to_applicant", "rejected"].includes(round.status) : !ACTIVE.has(round.status)) return [];
+    } else if (correction ? !["rejected", "returned", "returned_to_applicant"].includes(round.status) : !ACTIVE.has(round.status)) {
       return [];
     }
     const latest = await db.approvalInstance.findFirst({
@@ -2001,11 +2001,11 @@ export class ApprovalProgressService {
       (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) &&
       "claimType" in business && supportsExpenseParallelApproval(business);
     const expenseUnavailable = parallelExpense && (
-      business.status !== "approval_pending" || business.approvalInstanceId !== instance.id || instance.status !== "in_progress"
+      business.status !== "approval_pending" || business.approvalInstanceId !== instance.id || !ACTIVE.has(instance.status)
     );
     const parallelGeneral = instance.businessType === "general_procurement" && "requestProtocolVersion" in business && business.requestProtocolVersion === 2 && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes));
     const contractRound = instance.businessType === "contract_version" && instance.flowType === "contract.approve" &&
-      instance.status === "in_progress" && "numericProtocolVersion" in business && business.numericProtocolVersion === 2;
+      ACTIVE.has(instance.status) && "numericProtocolVersion" in business && business.numericProtocolVersion === 2;
     const contractSnapshot = contractRound ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
     const contractDutyIndexes = contractSnapshot ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex) : [];
     const allFrozenNodeIndexes = Array.isArray(instance.frozenNodes) ? instance.frozenNodes.map((_, index) => index) : [];
@@ -2792,6 +2792,10 @@ export class ApprovalProgressService {
         pendingByDuty.some((people, index) => cooldowns.has(index) && people.some(p => p.id === user.id))
       );
     const nextRemindAt = cooldowns.size ? new Date(Math.min(...cooldowns.values())).toISOString() : null;
+    const isTerminalCompanyTransferReject =
+      instance.businessType === "company_transfer" &&
+      "status" in business &&
+      business.status === "rejected";
     const rejectionSummary = roundRejectionLog ? {
       nodeName: rejectionNodeIndex >= 0 && typeof rawNodes[rejectionNodeIndex]?.name === "string"
         ? rawNodes[rejectionNodeIndex].name
@@ -2800,7 +2804,7 @@ export class ApprovalProgressService {
       action: roundRejectionLog.action as "reject" | "return_to_applicant",
       comment: roundRejectionLog.comment?.trim() || null,
       actedAt: roundRejectionLog.createdAt.toISOString(),
-      canResubmit: instance.status === "returned" || instance.status === "returned_to_applicant" || roundRejectionLog.action === "return_to_applicant"
+      canResubmit: !isTerminalCompanyTransferReject && (instance.status === "returned" || instance.status === "returned_to_applicant" || roundRejectionLog.action === "return_to_applicant")
     } : null;
     const meta = (business as { _meta?: ApprovalProgressBusinessMeta })._meta;
     const businessTypeLabel =
@@ -2833,7 +2837,16 @@ export class ApprovalProgressService {
       instance,
       business as unknown as Record<string, unknown>
     );
-    const effectiveStatus = voidedApprovedAdvance ? "voided" : instance.status;
+    const withdrawnApprovedPrincipalReturn =
+      instance.businessType === "registered_principal_return" &&
+      instance.status === "approved" &&
+      "status" in business &&
+      business.status === "withdrawn";
+    const effectiveStatus = voidedApprovedAdvance
+      ? "voided"
+      : withdrawnApprovedPrincipalReturn
+        ? "withdrawn"
+        : instance.status;
     const resultLabel = resolveApprovalProgressResultLabel(effectiveStatus);
     const activeNodeIndexes = active
       ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).filter(

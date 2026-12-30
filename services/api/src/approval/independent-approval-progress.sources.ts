@@ -641,9 +641,11 @@ const contractPostApproval = source(
   { status: { in: ["approved_pending_seal", "seal_approved_pending_archive", "pending_archive_confirm"] } },
   { supportsUpdatedAtPushdown: false, excludeFromMergedList: true, overdueNodeIndexes: [1] }
 );
-const settlementArchive = source("settlement_archive", "结算归档确认", "settlement", { status: { in: ["pending_archive_confirm", "effective", "partially_paid", "paid"] } }, async (db, row, identity) => {
-  if (!["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(str(row, "status")))
+const settlementArchive = source("settlement_archive", "结算归档确认", "settlement", { status: { in: ["pending_archive_confirm", "archive_pending", "effective", "partially_paid", "paid"] } }, async (db, row, identity) => {
+  const rowStatus = str(row, "status");
+  if (!["pending_archive_confirm", "archive_pending", "effective", "partially_paid", "paid"].includes(rowStatus))
     return null;
+  const isPendingArchiveConfirm = rowStatus === "pending_archive_confirm" || rowStatus === "archive_pending";
   const approvals = await many(db, "approvalInstance", { businessType: "settlement", businessId: str(row, "id") });
   const records = await many(db, "settlementArchiveFile", { settlementId: str(row, "id") });
   const signed = await many(db, "settlementSignedDocument", { settlementId: str(row, "id"), purpose: "final_internal_signed_copy", status: "active" });
@@ -659,9 +661,9 @@ const settlementArchive = source("settlement_archive", "结算归档确认", "se
     payerName: contractPartyAName(contract, contractVersion),
     payeeName: contract ? (str(contract, "counterparty") || null) : null,
     targetPath: `/结算管理/${encodeURIComponent(str(row, "id"))}`,
-    roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
+    roles: ["contract_director"], pending: isPendingArchiveConfirm && ready, approved: !isPendingArchiveConfirm, participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
   });
-}, { status: "pending_archive_confirm" });
+}, { status: { in: ["pending_archive_confirm", "archive_pending"] } });
 const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt", { firstSubmittedAt: { not: null } }, async (db, row, identity) => {
   if (!date(row, "firstSubmittedAt") && !date(row, "submittedAt"))
     return null;

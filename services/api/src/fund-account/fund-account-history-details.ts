@@ -3103,6 +3103,7 @@ export async function buildFundAccountHistoryDetails(
     const entriesAsc: FundAccountLedgerEntry[] = [];
     let sequence = 0;
     let runningBalance: Prisma.Decimal | null = null;
+    let lastKnownRunningBalance: Prisma.Decimal | null = null;
     let prevConfirmedReg: PersistedRegistration | null = null;
     const activeUncoveredPayments = new Map<string, Prisma.Decimal>();
     const consumedFundingExecIds = new Set<string>();
@@ -3111,6 +3112,9 @@ export async function buildFundAccountHistoryDetails(
       let delta: Prisma.Decimal | null = null;
       if (reg.kind === "opening") {
         runningBalance = reg.balanceYuan === null ? null : new Decimal(reg.balanceYuan.toFixed(4));
+        if (runningBalance !== null) {
+          lastKnownRunningBalance = runningBalance;
+        }
         delta = null;
       } else if (reg.kind === "correction") {
         for (const coveredId of reg.coveredExecutionIds ?? []) {
@@ -3120,8 +3124,12 @@ export async function buildFundAccountHistoryDetails(
         const newBalance = reg.balanceYuan === null
           ? null
           : new Decimal(reg.balanceYuan.toFixed(4)).minus(uncoveredSum);
-        delta = runningBalance !== null && newBalance !== null ? newBalance.minus(runningBalance) : null;
+        const deltaBaseBalance = runningBalance ?? lastKnownRunningBalance;
+        delta = deltaBaseBalance !== null && newBalance !== null ? newBalance.minus(deltaBaseBalance) : null;
         runningBalance = newBalance;
+        if (newBalance !== null) {
+          lastKnownRunningBalance = newBalance;
+        }
       } else {
         const regBalance = reg.balanceYuan === null ? null : new Decimal(reg.balanceYuan.toFixed(4));
         const prevBalance = prevConfirmedReg?.balanceYuan == null ? null : new Decimal(prevConfirmedReg.balanceYuan.toFixed(4));
@@ -3129,9 +3137,19 @@ export async function buildFundAccountHistoryDetails(
           delta = regBalance.minus(prevBalance);
         }
         const uncoveredSum = [...activeUncoveredPayments.values()].reduce((sum, item) => sum.plus(item), new Decimal(0));
-        runningBalance = regBalance !== null
+        const nextRunningBalance: Prisma.Decimal | null = regBalance !== null
           ? regBalance.minus(uncoveredSum)
           : (runningBalance !== null && delta !== null ? runningBalance.plus(delta) : null);
+        if (delta === null && nextRunningBalance !== null) {
+          const deltaBaseBalance = runningBalance ?? lastKnownRunningBalance;
+          if (deltaBaseBalance !== null) {
+            delta = nextRunningBalance.minus(deltaBaseBalance);
+          }
+        }
+        runningBalance = nextRunningBalance;
+        if (runningBalance !== null) {
+          lastKnownRunningBalance = runningBalance;
+        }
       }
 
       const meta = buildRegistrationMetadata(account, scope, reg, delta);
@@ -3208,6 +3226,9 @@ export async function buildFundAccountHistoryDetails(
         if (runningBalance !== null) {
           runningBalance = runningBalance.minus(amountDecimal);
         }
+        if (lastKnownRunningBalance !== null) {
+          lastKnownRunningBalance = lastKnownRunningBalance.minus(amountDecimal);
+        }
         const entry = buildContractPaymentEntry(funding, true, runningBalance, ++sequence);
         if (entry) entriesAsc.push(entry);
       }
@@ -3225,6 +3246,9 @@ export async function buildFundAccountHistoryDetails(
       activeUncoveredPayments.set(funding.executionId, amountDecimal);
       if (runningBalance !== null) {
         runningBalance = runningBalance.minus(amountDecimal);
+      }
+      if (lastKnownRunningBalance !== null) {
+        lastKnownRunningBalance = lastKnownRunningBalance.minus(amountDecimal);
       }
       const entry = buildContractPaymentEntry(funding, true, runningBalance, ++sequence);
       if (entry) entriesAsc.push(entry);

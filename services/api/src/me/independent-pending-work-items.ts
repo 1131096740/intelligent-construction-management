@@ -1257,13 +1257,20 @@ export async function independentPendingWorkItems(
           : visibleProjectIds;
       if (!eligibleProjects.length) return;
       const takeovers = await prisma.contractTakeover.findMany({
-        where: { projectId: { in: eligibleProjects }, activatedAt: null },
+        where: {
+          projectId: { in: eligibleProjects },
+          activatedAt: null,
+          takeoverStatus: { notIn: ["abandoned", "voided"] }
+        },
         orderBy: { updatedAt: "desc" },
         take: 100,
-        select: { id: true, projectId: true, contractId: true, createdByUserId: true, updatedAt: true }
+        select: { id: true, projectId: true, contractId: true, takeoverStatus: true, createdByUserId: true, updatedAt: true }
       });
-      if (!takeovers.length) return;
-      const takeoverIds = takeovers.map((t) => t.id);
+      const activeTakeovers = takeovers.filter(
+        (t) => !["abandoned", "voided"].includes((t as { takeoverStatus?: string | null }).takeoverStatus ?? "")
+      );
+      if (!activeTakeovers.length) return;
+      const takeoverIds = activeTakeovers.map((t) => t.id);
       const [contractFactsList, financeFactsList, contracts] = await Promise.all([
         hasFindMany(prisma, "contractTakeoverContractFacts")
           ? prisma.contractTakeoverContractFacts.findMany({
@@ -1293,8 +1300,8 @@ export async function independentPendingWorkItems(
           : Promise.resolve([]),
         hasFindMany(prisma, "contract")
           ? prisma.contract.findMany({
-              where: { id: { in: [...new Set(takeovers.map((t) => t.contractId))] } },
-              select: { id: true, code: true, temporaryCode: true, name: true }
+              where: { id: { in: [...new Set(activeTakeovers.map((t) => t.contractId))] } },
+              select: { id: true, code: true, temporaryCode: true, name: true, voidedAt: true }
             })
           : Promise.resolve([])
       ]);
@@ -1302,8 +1309,9 @@ export async function independentPendingWorkItems(
       const financeFactsByTakeover = new Map(financeFactsList.map((f) => [f.takeoverId, f]));
       const contractById = new Map(contracts.map((c) => [c.id, c]));
 
-      for (const takeover of takeovers) {
+      for (const takeover of activeTakeovers) {
         const contract = contractById.get(takeover.contractId);
+        if ((contract as { voidedAt?: Date | null } | undefined)?.voidedAt) continue;
         const code = contract?.code ?? contract?.temporaryCode ?? takeover.contractId;
         const cFacts = contractFactsByTakeover.get(takeover.id);
         const fFacts = financeFactsByTakeover.get(takeover.id);

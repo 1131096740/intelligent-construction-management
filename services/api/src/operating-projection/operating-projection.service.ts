@@ -2242,6 +2242,14 @@ export class OperatingProjectionService {
           paidAmountCents: row.paidAmountCents.toString(),
           loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
           confirmedAt: row.confirmedAt.toISOString()
+        })),
+        legacyDebtOffsets: activeLegacyDebtOffsets.map((row) => ({
+          id: row.id,
+          sourceKind: row.sourceKind,
+          linkedCompanyEntityId: row.linkedCompanyEntityId,
+          occurredOn: row.occurredOn,
+          amountCents: row.amountCents.toString(),
+          confirmedAt: row.confirmedAt.toISOString()
         })) });
       const readContext: ProjectionReadContext = {
         readAt,
@@ -2471,6 +2479,17 @@ export class OperatingProjectionService {
           AND account."createdAt" <= ${readAt} AND account."createdAt" <= refund."createdAt"
           AND refund."executionType" = 'payment_execution' AND refund."receivedAt" <= ${chinaDateOnly(cutoffAt)}::date
           AND refund."createdAt" <= ${readAt} AND execution."createdAt" <= ${readAt} AND request."createdAt" <= ${readAt}
+        UNION
+        SELECT claim."projectId"
+        FROM "PaymentExecutionRefund" refund
+        JOIN "RegisteredFundAccount" account ON account.id = refund."accountId"
+        JOIN "ExpenseClaimPaymentExecution" execution ON execution.id = refund."expenseClaimPaymentExecutionId"
+        JOIN "ExpenseClaim" claim ON claim.id = execution."expenseClaimId"
+        WHERE claim."projectId" IS NOT NULL
+          AND account.kind = 'company' AND account."companyEntityId" = ${companyEntityId}
+          AND account."createdAt" <= ${readAt} AND account."createdAt" <= refund."createdAt"
+          AND refund."executionType" = 'expense_claim_payment_execution' AND refund."receivedAt" <= ${chinaDateOnly(cutoffAt)}::date
+          AND refund."createdAt" <= ${readAt} AND execution."createdAt" <= ${readAt} AND claim."createdAt" <= ${readAt}
         UNION
         SELECT income."projectId"
         FROM "NonOperatingIncomeRegistration" income

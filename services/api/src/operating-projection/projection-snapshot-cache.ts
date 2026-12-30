@@ -74,6 +74,7 @@ interface WatermarkRow {
   cashReturnWm?: string | null;
   offlineBackfillWm?: string | null;
   nonOperatingIncomeWm?: string | null;
+  legacyDebtOffsetWm?: string | null;
 }
 
 interface FastWatermarkProjectEntry {
@@ -563,7 +564,12 @@ async function readLegacyProjectionLedgerWatermark(
         FROM "NonOperatingIncomeRegistration"
         WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
           AND "createdAt" <= ${input.readAt}
-      ) AS "nonOperatingIncomeWm"
+      ) AS "nonOperatingIncomeWm",
+      (SELECT COUNT(*)::text || ':' || COALESCE(COUNT(*) FILTER (WHERE status = 'confirmed')::text, '0') || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
+        FROM "ContractLegacyDebtOffset"
+        WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
+          AND "createdAt" <= ${input.readAt}
+      ) AS "legacyDebtOffsetWm"
   `);
 
   const row = Array.isArray(rows) ? rows[0] : undefined;
@@ -596,6 +602,7 @@ async function readLegacyProjectionLedgerWatermark(
         row.cashReturnWm ?? "",
         row.offlineBackfillWm ?? "",
         row.nonOperatingIncomeWm ?? "",
+        row.legacyDebtOffsetWm ?? "",
         correctionWm
       ]),
       "utf8"

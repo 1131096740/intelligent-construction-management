@@ -1472,6 +1472,10 @@ export class ExpenseClaimService {
       (claim.handledByUserId === actorUserId ||
         claim.applicantUserId === actorUserId ||
         roles.some((role) => ["comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)));
+    const canAppendExpenseEvidence =
+      canReadExistingExpenseEvidence &&
+      !["voided", "withdrawn", "abandoned"].includes(claim.status) &&
+      !claim.voidedAt;
     const canReadByOversightRole =
       claim.status !== "draft" &&
       roles.some((role) =>
@@ -1703,7 +1707,7 @@ export class ExpenseClaimService {
         : roles.some((role) => batchGlobalReaderRoles.includes(role)));
     const batchSiblingExecutions = paymentBatchIds.length
       ? await this.prisma.expenseClaimPaymentExecution.findMany({
-          where: { paymentBatchId: { in: paymentBatchIds } },
+          where: { paymentBatchId: { in: paymentBatchIds }, status: "confirmed" },
           select: {
             paymentBatchId: true,
             expenseClaimId: true,
@@ -1787,10 +1791,15 @@ export class ExpenseClaimService {
       }
     }
     const canReadBatchVoucherByBatchId = new Map<string, boolean>();
+    const batchConfirmedTotalsByBatchId = new Map<string, { claimCount: number; totalAmountCents: bigint }>();
     const siblingClaimsByBatchId = new Map<string, Array<{ id: string; code: string; projectId: string | null; amountCents: string }>>();
     for (const batchId of paymentBatchIds) {
       const isBatchRecorder = batchRecorderByBatchId.get(batchId) === actorUserId;
       const batchSiblings = batchSiblingExecutions.filter((s) => s.paymentBatchId === batchId);
+      batchConfirmedTotalsByBatchId.set(batchId, {
+        claimCount: batchSiblings.length,
+        totalAmountCents: batchSiblings.reduce((sum, s) => sum + s.amountCents, 0n)
+      });
       const inAnyBatchApproval = batchSiblings.some((s) => {
         const sc = siblingClaimById.get(s.expenseClaimId);
         return Boolean(sc?.approvalInstanceId && actorBatchApprovalInstanceIds.has(sc.approvalInstanceId));
@@ -1928,18 +1937,30 @@ export class ExpenseClaimService {
           ? (canReadBatchVoucher ? paymentBatch.voucherFileId : null)
           : execution.voucherFileId ?? null,
         amountCents: moneyCentsToApi(execution.amountCents),
-        ...(paymentBatch ? {
-          paymentBatch: {
-            id: paymentBatch.id,
-            code: paymentBatch.code,
-            voucherFileId: canReadBatchVoucher ? paymentBatch.voucherFileId : null,
-            paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
-            totalAmountCents: canReadBatchVoucher ? moneyCentsToApi(paymentBatch.totalAmountCents) : null,
-            claimCount: paymentBatch.claimCount,
-            paidAt: paymentBatch.paidAt,
-            siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
-          }
-        } : {}),
+        ...(paymentBatch ? (() => {
+          const confirmedBatchSummary = batchConfirmedTotalsByBatchId.get(paymentBatch.id);
+          const useLiveConfirmedTotals =
+            confirmedBatchSummary !== undefined &&
+            (confirmedBatchSummary.claimCount > 0 || execStatus === "reversed");
+          const effectiveBatchTotalCents = useLiveConfirmedTotals
+            ? confirmedBatchSummary.totalAmountCents
+            : paymentBatch.totalAmountCents;
+          const effectiveBatchClaimCount = useLiveConfirmedTotals
+            ? confirmedBatchSummary.claimCount
+            : paymentBatch.claimCount;
+          return {
+            paymentBatch: {
+              id: paymentBatch.id,
+              code: paymentBatch.code,
+              voucherFileId: canReadBatchVoucher ? paymentBatch.voucherFileId : null,
+              paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
+              totalAmountCents: canReadBatchVoucher ? moneyCentsToApi(effectiveBatchTotalCents) : null,
+              claimCount: effectiveBatchClaimCount,
+              paidAt: paymentBatch.paidAt,
+              siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
+            }
+          };
+        })() : {}),
         ...(registeredOperationalPayment ? {
           registeredFunding: {
             actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
@@ -2169,7 +2190,7 @@ export class ExpenseClaimService {
         ...(usesScopeProtocol ? { approvalInstanceId: instance?.id } : {}),
         ...(parallel ? { actionableDuties: duties } : {})
       } : null,
-      attachmentPermissions: { canAppendEvidence: canReadExistingExpenseEvidence },
+      attachmentPermissions: { canAppendEvidence: canAppendExpenseEvidence },
       paymentSubjectPermissions: { canAdjust: canAdjustPaymentSubject },
       paymentSubjectCompanyEntities,
       fundsPermissions: {
@@ -2256,7 +2277,8 @@ export class ExpenseClaimService {
           loanRepayments.some((repayment) => repayment.status === "confirmed"),
         canReversePaymentExecution,
         canRecordRefund: claim.claimType === "incidental_expense" &&
-          ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
+          ["partially_paid", "paid"].includes(claim.status) &&
+          paymentCapacity.netPaidCents > 0n &&
           ["finance_staff", "finance_director", "comprehensive_director"].some((role) => roles.includes(role as RoleKey)),
         canCorrectAmount: claim.claimType === "incidental_expense" &&
           ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
@@ -2705,12 +2727,16 @@ export class ExpenseClaimService {
     if (!this.files) throw new ServiceUnavailableException("费用附件服务暂不可用，请稍后重试");
     const fileId = requiredText(input.fileId, "请选择费用附件");
     return this.prisma.$transaction(async (tx) => {
-      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; applicantUserId: string | null; handledByUserId: string; requestedAmountCents: bigint }>>(
-        Prisma.sql`SELECT "id", "claimType", "status", "projectId", "applicantUserId", "handledByUserId", "requestedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`
+      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; applicantUserId: string | null; handledByUserId: string; requestedAmountCents: bigint; voidedAt?: Date | null }>>(
+        Prisma.sql`SELECT "id", "claimType", "status", "projectId", "applicantUserId", "handledByUserId", "requestedAmountCents", "voidedAt" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`
       );
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
-      if (claim.status === "draft" || claim.status === "rejected" || (claim.status === "offset_completed" && claim.requestedAmountCents !== 0n)) {
+      if (
+        ["draft", "rejected", "voided", "withdrawn", "abandoned"].includes(claim.status) ||
+        claim.voidedAt != null ||
+        (claim.status === "offset_completed" && claim.requestedAmountCents !== 0n)
+      ) {
         throw new BadRequestException("当前费用申请不允许追加资料");
       }
       const roleKeys = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
@@ -2796,7 +2822,7 @@ export class ExpenseClaimService {
       if (attachment.stage !== "appended") {
         throw new BadRequestException("费用申请提交后不能移除已冻结附件");
       }
-      if (claim.status === "rejected" || claim.status === "voided") {
+      if (["rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)) {
         throw new BadRequestException("当前费用申请状态不允许移除审后追加附件");
       }
       if (attachment.attachedByUserId !== actorUserId) {
@@ -5260,6 +5286,15 @@ export class ExpenseClaimService {
       correctionBusinessId = `${claim.id}:void_remaining:${existingList.length + 1}`;
     }
 
+    const reimbursementLines =
+      claim.claimType === "reimbursement" &&
+      typeof tx.expenseClaimLine?.findMany === "function"
+        ? await tx.expenseClaimLine.findMany({
+            where: { expenseClaimId: claim.id },
+            select: { expenseCategory: true, amountCents: true },
+            orderBy: { sortOrder: "asc" }
+          })
+        : undefined;
     const snapshot = buildExpenseClaimVoidRemainingOperatingSnapshot({
       claim: {
         ...claim,
@@ -5277,7 +5312,8 @@ export class ExpenseClaimService {
       actorUserId,
       reason,
       confirmedAt,
-      sourceBusinessId: correctionBusinessId
+      sourceBusinessId: correctionBusinessId,
+      reimbursementLines
     });
     const mapped = new ExpenseClaimApprovalOperatingSourceAdapter().toOperatingFactInput(
       snapshot

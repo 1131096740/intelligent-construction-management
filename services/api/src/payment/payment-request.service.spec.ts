@@ -1921,7 +1921,7 @@ describe("PaymentRequestService", () => {
         settlementId: "settlement-1",
         allocationType: { in: ["contract_due_payment", "advance_deduction"] }
       },
-      select: { amountCents: true }
+      select: { paymentExecutionId: true, allocationType: true, amountCents: true }
     });
     expect(tx.paymentRequest.create).not.toHaveBeenCalled();
   });
@@ -7425,7 +7425,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         settlementId: "settlement-1",
         allocationType: { in: ["contract_due_payment", "advance_deduction"] }
       },
-      select: { amountCents: true }
+      select: { paymentExecutionId: true, allocationType: true, amountCents: true }
     });
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
     expect(tx.settlement.update).not.toHaveBeenCalled();

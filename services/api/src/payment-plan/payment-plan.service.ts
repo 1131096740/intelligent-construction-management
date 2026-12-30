@@ -693,6 +693,40 @@ export class PaymentPlanService {
         });
       }
 
+      const nextItemsData = normalizedItems.map((item) => {
+        const key = this.itemReuseMatchKey(item);
+        const queue = oldLastIdsByKey.get(key);
+        const lastPaymentRequestId = queue && queue.length > 0 ? queue.shift()! : null;
+        return {
+          ...item,
+          lastPaymentRequestId
+        };
+      });
+
+      if (
+        !isSwitchingProject &&
+        existing.submissionCount > 0 &&
+        typeof tx.paymentRequest?.updateMany === "function"
+      ) {
+        const retainedDraftIds = nextItemsData
+          .map((item) => item.lastPaymentRequestId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0);
+        const now = new Date();
+        await tx.paymentRequest.updateMany({
+          where: {
+            paymentPlanId: existing.id,
+            status: "draft",
+            ...(retainedDraftIds.length ? { id: { notIn: retainedDraftIds } } : {})
+          },
+          data: {
+            status: "abandoned",
+            abandonedAt: now,
+            abandonedByUserId: actorUserId,
+            abandonReason: "资金计划表修改时移除该明细行，对应草稿子付款单自动作废"
+          }
+        });
+      }
+
       // 严格顺序：先清空旧项目 PaymentPlanItem，再更新 PaymentPlan.projectId 并写入新项目明细
       await tx.paymentPlanItem.deleteMany({ where: { paymentPlanId: existing.id } });
       await tx.paymentPlan.update({
@@ -708,15 +742,7 @@ export class PaymentPlanService {
           affiliateTotalCents,
           itemCount: normalizedItems.length,
           items: {
-            create: normalizedItems.map((item) => {
-              const key = this.itemReuseMatchKey(item);
-              const queue = oldLastIdsByKey.get(key);
-              const lastPaymentRequestId = queue && queue.length > 0 ? queue.shift()! : null;
-              return {
-                ...item,
-                lastPaymentRequestId
-              };
-            })
+            create: nextItemsData
           }
         }
       });

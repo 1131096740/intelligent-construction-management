@@ -651,7 +651,13 @@ export function projectInternalBankLedger(
       if (bucket.kind === "skip_baseline") {
         continue;
       }
-      const deltaUnits = toUnits(entry.changeYuan);
+      let deltaUnits = toUnits(entry.changeYuan);
+      if (deltaUnits === null && bucket.kind === "balance_correction") {
+        const afterUnits = toUnits(entry.balanceAfterYuan);
+        if (afterUnits !== null) {
+          deltaUnits = afterUnits - accountReplayUnits;
+        }
+      }
       if (deltaUnits === null) {
         continue;
       }

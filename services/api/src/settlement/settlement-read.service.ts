@@ -4,6 +4,10 @@ import {
 } from "../auth/sensitive-business-read";
 import { downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
+import {
+  allocatedProxyAmount,
+  loadContractProxyExecutionsForSourceRefs
+} from "../contract-ledger/contract-proxy-capacity";
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
@@ -657,8 +661,17 @@ export class SettlementReadService {
       };
     };
 
+    const proxyPaidAmountCents = (
+      await this.proxyPaidBySettlementIds(client, [settlementId])
+    ).get(settlementId) ?? 0n;
+
     if (!client.paymentRequest?.findMany) {
-      return { requestedAmountCents: 0n, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
+      return {
+        requestedAmountCents: proxyPaidAmountCents,
+        paidAmountCents: proxyPaidAmountCents,
+        activeRequestCount: 0,
+        activeRequests: []
+      };
     }
 
     const requests = await client.paymentRequest.findMany({
@@ -677,7 +690,12 @@ export class SettlementReadService {
       (request) => !INACTIVE_PAYMENT_REQUEST_STATUSES.has(request.status)
     );
     if (!activeRequests.length) {
-      return { requestedAmountCents: 0n, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
+      return {
+        requestedAmountCents: proxyPaidAmountCents,
+        paidAmountCents: proxyPaidAmountCents,
+        activeRequestCount: 0,
+        activeRequests: []
+      };
     }
 
     const { actualPaidAmountCents, netPaidByRequestId } = await this.resolveNetPaidForRequests(
@@ -702,15 +720,69 @@ export class SettlementReadService {
     const capacity = calculateSettlementPaymentCapacityBigInt({
       payableAmountCents: 0n,
       actualPaidAmountCents,
-      proxyPaidAmountCents: 0n,
+      proxyPaidAmountCents,
       paymentRequests: capacityRequests
     });
     return {
       requestedAmountCents: capacity.occupiedCents,
-      paidAmountCents: actualPaidAmountCents,
+      paidAmountCents: actualPaidAmountCents + proxyPaidAmountCents,
       activeRequestCount: activeRequests.length,
       activeRequests
     };
+  }
+
+  private async proxyPaidBySettlementIds(
+    client: unknown,
+    settlementIds: readonly string[]
+  ): Promise<Map<string, bigint>> {
+    const result = new Map<string, bigint>();
+    const uniqueIds = [...new Set(settlementIds.filter(Boolean))];
+    if (!uniqueIds.length) return result;
+    const tx = client as {
+      projectProxyPayment?: {
+        findMany?: (args: {
+          where: { voidedAt: null; settlementId: { in: string[] } };
+          select: { settlementId: true; amountCents: true };
+        }) => Promise<Array<{ settlementId: string | null; amountCents: bigint }>>;
+      };
+    };
+    const sourceRefs = uniqueIds.map((id) => `settlement:${id}`);
+    const [projectProxies, contractProxies] = await Promise.all([
+      typeof tx.projectProxyPayment?.findMany === "function"
+        ? tx.projectProxyPayment.findMany({
+            where: { voidedAt: null, settlementId: { in: uniqueIds } },
+            select: { settlementId: true, amountCents: true }
+          })
+        : Promise.resolve([]),
+      loadContractProxyExecutionsForSourceRefs(
+        client as Prisma.TransactionClient,
+        sourceRefs,
+        { includePending: false, unlinkedOnly: true }
+      )
+    ]);
+    for (const row of projectProxies) {
+      if (!row.settlementId) continue;
+      result.set(
+        row.settlementId,
+        (result.get(row.settlementId) ?? 0n) + dbMoneyToBigInt(row.amountCents, "项目代付金额")
+      );
+    }
+    if (contractProxies.length) {
+      for (const sid of uniqueIds) {
+        const ref = `settlement:${sid}`;
+        let net = 0n;
+        for (const row of contractProxies) {
+          const allocated = allocatedProxyAmount(row, ref);
+          if (allocated <= 0n) continue;
+          net += row.entryKind === "refund" ? -allocated : allocated;
+        }
+        if (net !== 0n) {
+          const next = (result.get(sid) ?? 0n) + net;
+          result.set(sid, next > 0n ? next : 0n);
+        }
+      }
+    }
+    return result;
   }
 
   private async resolveNetPaidForRequests(
@@ -900,7 +972,13 @@ export class SettlementReadService {
         }): Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
       };
     };
-    if (typeof client.paymentRequest?.findMany !== "function") return result;
+    const proxyBySettlementId = await this.proxyPaidBySettlementIds(client, settlementIds);
+    if (typeof client.paymentRequest?.findMany !== "function") {
+      for (const [sid, proxyPaid] of proxyBySettlementId) {
+        if (proxyPaid > 0n) result.set(sid, proxyPaid);
+      }
+      return result;
+    }
     const rows = await client.paymentRequest.findMany({
       where: { settlementId: { in: [...settlementIds] } },
       select: {
@@ -916,7 +994,12 @@ export class SettlementReadService {
     const activeRows = rows.filter(
       (row) => Boolean(row?.settlementId) && !INACTIVE_PAYMENT_REQUEST_STATUSES.has(row.status)
     );
-    if (!activeRows.length) return result;
+    if (!activeRows.length) {
+      for (const [sid, proxyPaid] of proxyBySettlementId) {
+        if (proxyPaid > 0n) result.set(sid, proxyPaid);
+      }
+      return result;
+    }
 
     const { netPaidByRequestId } = await this.resolveNetPaidForRequests(client, activeRows);
     const bySettlement = new Map<string, typeof activeRows>();
@@ -925,6 +1008,11 @@ export class SettlementReadService {
       const list = bySettlement.get(sid);
       if (list) list.push(row);
       else bySettlement.set(sid, [row]);
+    }
+    for (const [sid, proxyPaid] of proxyBySettlementId) {
+      if (!bySettlement.has(sid) && proxyPaid > 0n) {
+        result.set(sid, proxyPaid);
+      }
     }
     for (const [sid, group] of bySettlement) {
       let actualPaidAmountCents = 0n;
@@ -952,7 +1040,7 @@ export class SettlementReadService {
       const capacity = calculateSettlementPaymentCapacityBigInt({
         payableAmountCents: 0n,
         actualPaidAmountCents,
-        proxyPaidAmountCents: 0n,
+        proxyPaidAmountCents: proxyBySettlementId.get(sid) ?? 0n,
         paymentRequests: capacityRequests
       });
       result.set(sid, capacity.occupiedCents);
@@ -1551,7 +1639,8 @@ export class SettlementReadService {
       visibleProjectIds,
       actorUserId
     );
-    const targetView = rawFilters?.view ?? "all";
+    const hasExplicitView = rawFilters?.view !== undefined;
+    const targetView = rawFilters?.view ?? "effective";
     const page = await this.workbenchLedger(
       targetView,
       1,
@@ -1561,7 +1650,15 @@ export class SettlementReadService {
       rawFilters,
       { unpaged: true }
     );
-    const sourceRows: ReadonlyArray<Record<string, unknown>> = page.rows;
+    const sourceRows: ReadonlyArray<Record<string, unknown>> = hasExplicitView
+      ? page.rows
+      : page.rows.filter((row) => {
+          const label =
+            typeof row.contractRelationshipLabel === "string"
+              ? row.contractRelationshipLabel
+              : "";
+          return !label.includes("对上");
+        });
     const rows = sourceRows.map((row) => ({
       settlementNo: row.settlementNo,
       contractNo: row.contractNo,

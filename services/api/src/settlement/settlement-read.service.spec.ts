@@ -74,7 +74,7 @@ describe("SettlementReadService", () => {
     await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
 
     expect(service.workbenchLedger).toHaveBeenCalledWith(
-      "all",
+      "effective",
       1,
       10_000,
       ["project-1"],
@@ -1524,7 +1524,7 @@ describe("SettlementReadService", () => {
 
     await service.exportLedger(["project-a", "project-b"], "staff-1");
     expect(workbenchSpy).toHaveBeenCalledWith(
-      "all",
+      "effective",
       1,
       10_000,
       ["project-a"],
@@ -2417,8 +2417,20 @@ describe("SettlementReadService", () => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
     const sheet = workbook.getWorksheet("结算台账");
-    expect(sheet!.rowCount).toBeGreaterThanOrEqual(121);
+    expect(sheet!.rowCount).toBeGreaterThanOrEqual(120);
     expect(audit.record).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        metadata: expect.objectContaining({ exportedRows: 119 })
+      })
+    );
+
+    const exportedAll = await service.exportLedger(["p-1"], "u-1", { projectId: "p-1", view: "all" });
+    const workbookAll = new ExcelJS.Workbook();
+    await workbookAll.xlsx.load(exportedAll.buffer as unknown as ExcelJS.Buffer);
+    const sheetAll = workbookAll.getWorksheet("结算台账");
+    expect(sheetAll!.rowCount).toBeGreaterThanOrEqual(121);
+    expect(audit.record).toHaveBeenLastCalledWith(
       prisma,
       expect.objectContaining({
         metadata: expect.objectContaining({ exportedRows: 120 })

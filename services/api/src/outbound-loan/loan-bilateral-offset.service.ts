@@ -169,10 +169,22 @@ export class LoanBilateralOffsetService {
         throw new ForbiddenException("仅财务主管或出纳可发起同人双向显式互抵");
       }
 
-      const [outboundData, inboundData] = await Promise.all([
+      const [outboundData, inboundData, pendingBilateralRows] = await Promise.all([
         loadAllOutboundLoanRollingData(tx),
-        loadInboundRollingDataWithBilateralOffsets(tx)
+        loadInboundRollingDataWithBilateralOffsets(tx),
+        typeof tx.loanBilateralOffsetRecord?.findMany === "function"
+          ? tx.loanBilateralOffsetRecord.findMany({
+              where: { status: "pending_review", reversedAt: null },
+              select: { counterpartyKey: true, status: true, reversedAt: true, amountYuan: true }
+            })
+          : Promise.resolve([])
       ]);
+      const pendingBilateralByKey = new Map<string, Prisma.Decimal>();
+      for (const row of pendingBilateralRows) {
+        if (row.status !== "pending_review" || row.reversedAt) continue;
+        const prev = pendingBilateralByKey.get(row.counterpartyKey) ?? new RegisteredBalanceDecimal(0);
+        pendingBilateralByKey.set(row.counterpartyKey, prev.plus(row.amountYuan.toFixed(4)));
+      }
 
       const candidates = [];
       for (const [key, outboundLedger] of outboundData.ledgersByCounterpartyKey.entries()) {
@@ -180,12 +192,19 @@ export class LoanBilateralOffsetService {
         const inboundLedger = inboundData.ledgersByContributorKey.get(key);
         if (!inboundLedger) continue;
 
-        const outboundNet = new RegisteredBalanceDecimal(
+        const pendingBilateral = pendingBilateralByKey.get(key) ?? new RegisteredBalanceDecimal(0);
+        const rawOutboundNet = new RegisteredBalanceDecimal(
           outboundLedger.summary.netRemainingPrincipalYuan
         );
-        const inboundAvailable = new RegisteredBalanceDecimal(
+        const rawInboundAvailable = new RegisteredBalanceDecimal(
           inboundLedger.summary.totalAvailableForFormalApplyYuan
         );
+        const outboundNet = rawOutboundNet.gt(pendingBilateral)
+          ? rawOutboundNet.minus(pendingBilateral)
+          : new RegisteredBalanceDecimal(0);
+        const inboundAvailable = rawInboundAvailable.gt(pendingBilateral)
+          ? rawInboundAvailable.minus(pendingBilateral)
+          : new RegisteredBalanceDecimal(0);
         const inboundNet = new RegisteredBalanceDecimal(
           inboundLedger.summary.netRemainingPrincipalYuan
         );
@@ -1352,21 +1371,51 @@ export class LoanBilateralOffsetService {
       excludeBilateralOffsetId?: string | null;
     }
   ) {
-    const [outboundSnapshot, inboundSnapshot] = await Promise.all([
+    const [outboundSnapshot, inboundSnapshot, pendingBilateralRows] = await Promise.all([
       loadSingleOutboundLoanRollingSnapshot(tx, params.counterpartyKey, {
         excludeBilateralOffsetId: params.excludeBilateralOffsetId ?? null
       }),
       loadSingleInboundRollingSnapshotWithBilateralOffsets(tx, params.counterpartyKey, {
         excludeBilateralOffsetId: params.excludeBilateralOffsetId ?? null
-      })
+      }),
+      typeof tx.loanBilateralOffsetRecord?.findMany === "function"
+        ? tx.loanBilateralOffsetRecord.findMany({
+            where: {
+              counterpartyKey: params.counterpartyKey,
+              status: "pending_review",
+              reversedAt: null,
+              ...(params.excludeBilateralOffsetId
+                ? { id: { not: params.excludeBilateralOffsetId } }
+                : {})
+            },
+            select: { id: true, status: true, reversedAt: true, amountYuan: true }
+          })
+        : Promise.resolve([])
     ]);
 
-    const outboundNet = new RegisteredBalanceDecimal(
+    let pendingBilateralYuan = new RegisteredBalanceDecimal(0);
+    for (const row of pendingBilateralRows) {
+      if (
+        row.status === "pending_review" &&
+        !row.reversedAt &&
+        row.id !== params.excludeBilateralOffsetId
+      ) {
+        pendingBilateralYuan = pendingBilateralYuan.plus(row.amountYuan.toFixed(4));
+      }
+    }
+
+    const rawOutboundNet = new RegisteredBalanceDecimal(
       outboundSnapshot.ledger.summary.netRemainingPrincipalYuan
     );
-    const inboundAvailable = new RegisteredBalanceDecimal(
+    const rawInboundAvailable = new RegisteredBalanceDecimal(
       inboundSnapshot.ledger.summary.totalAvailableForFormalApplyYuan
     );
+    const outboundNet = rawOutboundNet.gt(pendingBilateralYuan)
+      ? rawOutboundNet.minus(pendingBilateralYuan)
+      : new RegisteredBalanceDecimal(0);
+    const inboundAvailable = rawInboundAvailable.gt(pendingBilateralYuan)
+      ? rawInboundAvailable.minus(pendingBilateralYuan)
+      : new RegisteredBalanceDecimal(0);
     const requested = new RegisteredBalanceDecimal(params.amountYuan);
 
     if (outboundNet.lte(0)) {

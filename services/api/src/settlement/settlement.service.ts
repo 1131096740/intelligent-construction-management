@@ -234,7 +234,11 @@ export class SettlementService {
         throw new Error("未找到结算单，请刷新结算台账后重试");
       }
       if (preSettlement) {
-        if (typeof preSettlement.status === "string" && preSettlement.status !== "pending_archive_confirm") {
+        if (
+          typeof preSettlement.status === "string" &&
+          preSettlement.status !== "pending_archive_confirm" &&
+          preSettlement.status !== "archive_pending"
+        ) {
           throw new Error("当前结算单尚不能确认归档，请先上传已签署的结算归档文件");
         }
         if (
@@ -292,7 +296,10 @@ export class SettlementService {
         throw new Error("未找到结算单，请刷新结算台账后重试");
       }
 
-      if (settlement.status !== "pending_archive_confirm") {
+      if (
+        settlement.status !== "pending_archive_confirm" &&
+        settlement.status !== "archive_pending"
+      ) {
         throw new Error("当前结算单尚不能确认归档，请先上传已签署的结算归档文件");
       }
 
