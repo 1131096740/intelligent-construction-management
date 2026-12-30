@@ -30,6 +30,9 @@ import {
   type NormalizedLedgerExportQuery
 } from "../core-flow/ledger-export-query";
 import {
+  effectiveLinkedClaimNetPaidAmountCents,
+  effectiveLinkedClaimOccupiedAmountCents,
+  loadClaimRefundedCentsMap,
   loadGeneralProcurementLinkedClaims,
   loadProcurementInvoiceAttachmentsForClaims
 } from "../expense-claim/expense-claim-procurement-links";
@@ -347,6 +350,8 @@ export class GeneralProcurementService {
               payeeNameSnapshot: true,
               applicantNameSnapshot: true,
               requestedAmountCents: true,
+              companyPayableAmountCents: true,
+              voidedRemainingAmountCents: true,
               fundedAmountCents: true,
               createdAt: true
             }
@@ -372,6 +377,8 @@ export class GeneralProcurementService {
                   payeeNameSnapshot: true,
                   applicantNameSnapshot: true,
                   requestedAmountCents: true,
+                  companyPayableAmountCents: true,
+                  voidedRemainingAmountCents: true,
                   fundedAmountCents: true,
                   createdAt: true
                 }
@@ -400,14 +407,26 @@ export class GeneralProcurementService {
     const linkedReimbursementClaimIds = [
       ...new Set(linkedProcurementLinks.map((link) => link.expenseClaimId))
     ];
-    const allSiblingLinks =
+    const fundedLinkedClaimIds = [
+      ...new Set(
+        [
+          ...linkedClaims,
+          ...linkedProcurementLinks.map((link) => link.expenseClaim)
+        ]
+          .filter((claim) => (claim.fundedAmountCents ?? 0n) > 0n)
+          .map((claim) => claim.id)
+      )
+    ];
+    const [allSiblingLinks, refundedByClaimId] = await Promise.all([
       linkedReimbursementClaimIds.length > 0 &&
       typeof this.prisma.expenseClaimProcurementLink?.findMany === "function"
-        ? await this.prisma.expenseClaimProcurementLink.findMany({
+        ? this.prisma.expenseClaimProcurementLink.findMany({
             where: { expenseClaimId: { in: linkedReimbursementClaimIds }, isActive: true },
             select: { expenseClaimId: true }
           })
-        : [];
+        : Promise.resolve([]),
+      loadClaimRefundedCentsMap(this.prisma, fundedLinkedClaimIds)
+    ]);
     const linkedCountByClaimId = new Map<string, number>();
     for (const s of allSiblingLinks) {
       linkedCountByClaimId.set(s.expenseClaimId, (linkedCountByClaimId.get(s.expenseClaimId) ?? 0) + 1);
@@ -428,7 +447,9 @@ export class GeneralProcurementService {
       payeeNameSnapshot: string | null;
       applicantNameSnapshot: string;
       requestedAmountCents: bigint;
+      effectiveAmountCents: bigint;
       fundedAmountCents: bigint;
+      netPaidAmountCents: bigint;
       linkedProcurementCount: number;
       viaProcurementLink: boolean;
       createdAtMs: number;
@@ -436,9 +457,15 @@ export class GeneralProcurementService {
     for (const claim of linkedClaims) {
       if (!claim.generalProcurementId) continue;
       const bucket = claimsByProcurementId.get(claim.generalProcurementId) ?? [];
+      const funded = claim.fundedAmountCents ?? 0n;
       bucket.push({
         ...claim,
-        fundedAmountCents: claim.fundedAmountCents ?? 0n,
+        effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents(claim),
+        fundedAmountCents: funded,
+        netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+          fundedAmountCents: funded,
+          refundedAmountCents: refundedByClaimId.get(claim.id) ?? 0n
+        }),
         linkedProcurementCount: 1,
         viaProcurementLink: false,
         createdAtMs: claim.createdAt instanceof Date ? claim.createdAt.getTime() : 0
@@ -449,9 +476,15 @@ export class GeneralProcurementService {
       if (!link.generalProcurementId) continue;
       const bucket = claimsByProcurementId.get(link.generalProcurementId) ?? [];
       const existingIdx = bucket.findIndex((c) => c.id === link.expenseClaim.id);
+      const funded = link.expenseClaim.fundedAmountCents ?? 0n;
       const item = {
         ...link.expenseClaim,
-        fundedAmountCents: link.expenseClaim.fundedAmountCents ?? 0n,
+        effectiveAmountCents: effectiveLinkedClaimOccupiedAmountCents(link.expenseClaim),
+        fundedAmountCents: funded,
+        netPaidAmountCents: effectiveLinkedClaimNetPaidAmountCents({
+          fundedAmountCents: funded,
+          refundedAmountCents: refundedByClaimId.get(link.expenseClaim.id) ?? 0n
+        }),
         linkedProcurementCount: linkedCountByClaimId.get(link.expenseClaim.id) ?? 1,
         viaProcurementLink: true,
         createdAtMs:
@@ -480,7 +513,7 @@ export class GeneralProcurementService {
         .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
       const nonMergedClaims = effectiveRowClaims.filter((claim) => claim.linkedProcurementCount <= 1);
       const linkedTotalCents = nonMergedClaims.reduce(
-        (sum, claim) => sum + claim.requestedAmountCents,
+        (sum, claim) => sum + claim.effectiveAmountCents,
         0n
       );
       const newestEffectiveClaims = [...effectiveRowClaims].sort(
@@ -504,8 +537,8 @@ export class GeneralProcurementService {
         claimStatus: claim.status,
         applicantName: claim.applicantNameSnapshot,
         payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
-        totalAmountCents: claim.requestedAmountCents.toString(),
-        fundedAmountCents: claim.fundedAmountCents.toString(),
+        totalAmountCents: claim.effectiveAmountCents.toString(),
+        fundedAmountCents: claim.netPaidAmountCents.toString(),
         linkedProcurementCount: claim.linkedProcurementCount,
         isMergedReimbursement: claim.linkedProcurementCount > 1
       }));
@@ -574,8 +607,8 @@ export class GeneralProcurementService {
               payeeName:
                 primaryReimbursement.payeeNameSnapshot ??
                 primaryReimbursement.applicantNameSnapshot,
-              totalAmountCents: primaryReimbursement.requestedAmountCents.toString(),
-              fundedAmountCents: primaryReimbursement.fundedAmountCents.toString(),
+              totalAmountCents: primaryReimbursement.effectiveAmountCents.toString(),
+              fundedAmountCents: primaryReimbursement.netPaidAmountCents.toString(),
               linkedProcurementCount: primaryReimbursement.linkedProcurementCount,
               isMergedReimbursement: primaryReimbursement.linkedProcurementCount > 1
             }
@@ -884,9 +917,18 @@ export class GeneralProcurementService {
         throw new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除");
       }
       if (claim.status !== "draft") throw new ConflictException("付款已提交或已撤销，不能撤销草稿");
-      await tx.expenseClaim.update({ where: { id: claimId }, data: { status: "rejected" } });
+      const now = new Date();
+      await tx.expenseClaim.update({
+        where: { id: claimId },
+        data: {
+          status: "voided",
+          voidedAt: now,
+          voidedByUserId: actorUserId,
+          voidReason: reason.trim()
+        }
+      });
       await this.audit.record(tx, { actorUserId, action: "general_procurement.payment_draft.cancel", businessType: "expense_claim", businessId: claimId, metadata: { generalProcurementId: id, reason: reason.trim() } });
-      return { id: claimId, status: "rejected" };
+      return { id: claimId, status: "voided" };
     });
   }
 
@@ -983,21 +1025,21 @@ export class GeneralProcurementService {
       );
       const singlePayments = activePayments.filter((payment) => payment.linkedProcurementCount <= 1);
       const totalRequestedAmountCents = singlePayments.reduce(
-        (sum, payment) => sum + payment.requestedAmountCents,
+        (sum, payment) => sum + payment.effectiveAmountCents,
         0n
       );
       const totalPaidAmountCents = singlePayments.reduce(
-        (sum, payment) => sum + payment.fundedAmountCents,
+        (sum, payment) => sum + payment.netPaidAmountCents,
         0n
       );
       const directActivePayments = activePayments.filter((p) => p.claimType === "incidental_expense");
       const reimbursementActivePayments = activePayments.filter((p) => p.claimType === "reimbursement");
       const directPaymentRequestedAmountCents = directActivePayments
         .filter((p) => p.linkedProcurementCount <= 1)
-        .reduce((sum, p) => sum + p.requestedAmountCents, 0n);
+        .reduce((sum, p) => sum + p.effectiveAmountCents, 0n);
       const directPaymentPaidAmountCents = directActivePayments
         .filter((p) => p.linkedProcurementCount <= 1)
-        .reduce((sum, p) => sum + p.fundedAmountCents, 0n);
+        .reduce((sum, p) => sum + p.netPaidAmountCents, 0n);
       const singleReimbursementActivePayments = reimbursementActivePayments.filter(
         (p) => p.linkedProcurementCount <= 1
       );
@@ -1005,19 +1047,19 @@ export class GeneralProcurementService {
         (p) => p.linkedProcurementCount > 1
       );
       const reimbursementAmountCents = singleReimbursementActivePayments.reduce(
-        (sum, p) => sum + p.requestedAmountCents,
+        (sum, p) => sum + p.effectiveAmountCents,
         0n
       );
       const reimbursementPaidAmountCents = singleReimbursementActivePayments.reduce(
-        (sum, p) => sum + p.fundedAmountCents,
+        (sum, p) => sum + p.netPaidAmountCents,
         0n
       );
       const mergedReimbursementTotalAmountCents = mergedReimbursementActivePayments.reduce(
-        (sum, p) => sum + p.requestedAmountCents,
+        (sum, p) => sum + p.effectiveAmountCents,
         0n
       );
       const mergedReimbursementPaidAmountCents = mergedReimbursementActivePayments.reduce(
-        (sum, p) => sum + p.fundedAmountCents,
+        (sum, p) => sum + p.netPaidAmountCents,
         0n
       );
       const totalOccupiedAmountCents = directPaymentRequestedAmountCents + reimbursementAmountCents;

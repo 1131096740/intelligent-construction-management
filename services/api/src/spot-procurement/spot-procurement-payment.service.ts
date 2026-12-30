@@ -1020,17 +1020,15 @@ export class SpotProcurementPaymentService {
             }
           });
         }
-        if (registeredFundingInput.openingTreatment !== "included_in_opening") {
-          await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
-            tx,
-            {
-              projectId: version.projectId,
-              sourceType: SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
-              sourceBusinessId: execution.id
-            },
-            actorUserId
-          );
-        }
+        await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+          tx,
+          {
+            projectId: version.projectId,
+            sourceType: SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
+            sourceBusinessId: execution.id
+          },
+          actorUserId
+        );
 
         const paymentAfter = {
           ...payment,

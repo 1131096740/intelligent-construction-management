@@ -43,6 +43,8 @@ import type {
 import type { CreateSpotProcurementDto } from "./dto/create-spot-procurement.dto";
 import type { CreateSpotProcurementVersionDto } from "./dto/create-spot-procurement-version.dto";
 import type { ConfirmAbnormalTerminationDto } from "./dto/confirm-abnormal-termination.dto";
+import type { RejectAbnormalTerminationDto } from "./dto/reject-abnormal-termination.dto";
+import type { WithdrawAbnormalTerminationDto } from "./dto/withdraw-abnormal-termination.dto";
 import type { AbandonSpotProcurementDraftDto } from "./dto/abandon-spot-procurement-draft.dto";
 import type { ReviewSpotProcurementDto } from "./dto/review-spot-procurement.dto";
 import type { RequestAbnormalTerminationDto } from "./dto/request-abnormal-termination.dto";
@@ -255,6 +257,9 @@ type AbnormalTerminationLockRow = {
   requestedAt: Date;
   confirmedByUserId: string | null;
   confirmedAt: Date | null;
+  rejectedByUserId?: string | null;
+  rejectedAt?: Date | null;
+  rejectionReason?: string | null;
 };
 
 type PurchaserSnapshot = {
@@ -1024,13 +1029,26 @@ export class SpotProcurementApplicationService {
         if (execution) {
           throw new ConflictException("采购已发生真实付款，不能通过普通版本变更覆盖既有事实");
         }
+        const blockingPayment = payments.find(
+          (payment) =>
+            !["draft", "rejected", "withdrawn", "returned", "voided", "invalidated"].includes(
+              payment.status
+            )
+        );
+        if (blockingPayment) {
+          throw new ConflictException(
+            "当前采购存在审批中或已审批待付的付款单，请先撤回、驳回或作废后再创建新版本"
+          );
+        }
         await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "创建新版本");
         this.requirePreparedProtocol(previous, prepared);
         const now = new Date();
-        const draftPayments = payments.filter((payment) => payment.status === "draft").map((payment) => payment.id);
+        const draftPayments = payments
+          .filter((payment) => payment.status === "draft" || payment.status === "returned")
+          .map((payment) => payment.id);
         if (draftPayments.length) {
           await tx.spotProcurementPayment.updateMany({
-            where: { id: { in: draftPayments }, status: "draft" },
+            where: { id: { in: draftPayments }, status: { in: ["draft", "returned"] } },
             data: {
               status: "invalidated",
               invalidatedAt: now,
@@ -1280,6 +1298,40 @@ export class SpotProcurementApplicationService {
         if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0 || pendingLinkedReimbursements > 0) {
           throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记完成");
         }
+        const [pendingVersions, requestedTermination, unresolvedDiscrepancies] = await Promise.all([
+          typeof tx.spotProcurementVersion?.count === "function"
+            ? tx.spotProcurementVersion.count({
+                where: {
+                  procurementId: procurement.id,
+                  status: { in: ["draft", "approval_pending"] }
+                }
+              })
+            : Promise.resolve(0),
+          typeof tx.spotProcurementAbnormalTermination?.findFirst === "function"
+            ? tx.spotProcurementAbnormalTermination.findFirst({
+                where: { procurementId: procurement.id, status: "requested" },
+                select: { id: true }
+              })
+            : Promise.resolve(null),
+          typeof tx.spotProcurementDiscrepancy?.count === "function"
+            ? tx.spotProcurementDiscrepancy.count({
+                where: {
+                  procurementId: procurement.id,
+                  invalidatedAt: null,
+                  status: { not: "resolved" }
+                }
+              })
+            : Promise.resolve(0)
+        ]);
+        if (pendingVersions > 0) {
+          throw new ConflictException("当前采购存在草稿或审批中的修订版本，请先处理完毕后再标记完成");
+        }
+        if (requestedTermination) {
+          throw new ConflictException("当前采购存在待确认的异常终止申请，请先撤回、驳回或确认后再标记完成");
+        }
+        if (unresolvedDiscrepancies > 0) {
+          throw new ConflictException("当前采购存在未处理完毕的收货差异，请先处理完毕后再标记完成");
+        }
         for (const fileId of closeAttachmentFileIds) {
           const file = this.files
             ? await this.files.assertFileHasNoBusinessBinding(tx, fileId)
@@ -1425,6 +1477,34 @@ export class SpotProcurementApplicationService {
           ) {
             return abnormalTerminationReadModel(existing);
           }
+          if (existing.status === "rejected" || existing.status === "withdrawn") {
+            const now = new Date();
+            const reopened = await tx.spotProcurementAbnormalTermination.update({
+              where: { id: existing.id },
+              data: {
+                status: "requested",
+                reason,
+                requestedByUserId: actorUserId,
+                requestedAt: now,
+                rejectedByUserId: null,
+                rejectedAt: null,
+                rejectionReason: null
+              }
+            });
+            await this.audit.record(tx, {
+              actorUserId,
+              action: "spot_procurement.abnormal_termination.request",
+              businessType: "spot_procurement_abnormal_termination",
+              businessId: reopened.id,
+              metadata: {
+                procurementId: procurement.id,
+                projectId: procurement.projectId,
+                reason,
+                reopenedFromStatus: existing.status
+              }
+            });
+            return abnormalTerminationReadModel(reopened);
+          }
           throw new ConflictException("当前采购已存在异常终止处理事实");
         }
         const termination =
@@ -1546,6 +1626,134 @@ export class SpotProcurementApplicationService {
       }
       return result;
     });
+  }
+
+  rejectAbnormalTermination(
+    procurementId: string,
+    actorUserId: string,
+    input: RejectAbnormalTerminationDto
+  ) {
+    const rejectionReason = requiredText(input.reason, "请填写驳回异常终止的原因");
+    return this.runWrite(() =>
+      this.prisma.$transaction(async (tx) => {
+        const procurement = await this.requireLockedProcurement(tx, procurementId);
+        this.pilot.assertEnabled(procurement.projectId);
+        this.assertAbnormalTerminationAllowed(procurement);
+        const roles = await this.loadActorRoleKeys(
+          tx,
+          actorUserId,
+          procurement.projectId
+        );
+        this.requireAnyRole(
+          roles,
+          ABNORMAL_TERMINATION_CONFIRM_ROLES,
+          "只有本项目财务主管可以驳回异常终止申请"
+        );
+        const termination = await this.lockAbnormalTermination(tx, procurement.id);
+        if (!termination || termination.status !== "requested") {
+          throw new ConflictException("当前采购不存在待确认的异常终止申请");
+        }
+        const now = new Date();
+        const rejected = await tx.spotProcurementAbnormalTermination.updateMany({
+          where: { id: termination.id, status: "requested" },
+          data: {
+            status: "rejected",
+            rejectedByUserId: actorUserId,
+            rejectedAt: now,
+            rejectionReason
+          }
+        });
+        if (rejected.count !== 1) {
+          throw new ConflictException("异常终止状态已变化，请刷新后重试");
+        }
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "spot_procurement.abnormal_termination.reject",
+          businessType: "spot_procurement_abnormal_termination",
+          businessId: termination.id,
+          metadata: {
+            procurementId: procurement.id,
+            projectId: procurement.projectId,
+            requestedByUserId: termination.requestedByUserId,
+            rejectionReason,
+            statusBefore: termination.status,
+            statusAfter: "rejected"
+          }
+        });
+        return abnormalTerminationReadModel({
+          ...termination,
+          status: "rejected",
+          rejectedByUserId: actorUserId,
+          rejectedAt: now,
+          rejectionReason
+        });
+      })
+    );
+  }
+
+  withdrawAbnormalTermination(
+    procurementId: string,
+    actorUserId: string,
+    input?: WithdrawAbnormalTerminationDto
+  ) {
+    const withdrawReason = input?.reason?.trim() || "申请人主动撤回异常终止申请";
+    return this.runWrite(() =>
+      this.prisma.$transaction(async (tx) => {
+        const procurement = await this.requireLockedProcurement(tx, procurementId);
+        this.pilot.assertEnabled(procurement.projectId);
+        this.assertAbnormalTerminationAllowed(procurement);
+        const termination = await this.lockAbnormalTermination(tx, procurement.id);
+        if (!termination || termination.status !== "requested") {
+          throw new ConflictException("当前采购不存在待确认的异常终止申请");
+        }
+        const roles = await this.loadActorRoleKeys(
+          tx,
+          actorUserId,
+          procurement.projectId
+        );
+        const canWithdraw =
+          actorUserId === termination.requestedByUserId ||
+          actorUserId === procurement.handlerUserId ||
+          roles.some((role) => ABNORMAL_TERMINATION_REQUEST_ROLES.has(role));
+        if (!canWithdraw) {
+          throw new ForbiddenException("只有异常终止发起人、采购经办人或物资主管可以撤回异常终止申请");
+        }
+        const now = new Date();
+        const withdrawn = await tx.spotProcurementAbnormalTermination.updateMany({
+          where: { id: termination.id, status: "requested" },
+          data: {
+            status: "withdrawn",
+            rejectedByUserId: actorUserId,
+            rejectedAt: now,
+            rejectionReason: withdrawReason
+          }
+        });
+        if (withdrawn.count !== 1) {
+          throw new ConflictException("异常终止状态已变化，请刷新后重试");
+        }
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "spot_procurement.abnormal_termination.withdraw",
+          businessType: "spot_procurement_abnormal_termination",
+          businessId: termination.id,
+          metadata: {
+            procurementId: procurement.id,
+            projectId: procurement.projectId,
+            requestedByUserId: termination.requestedByUserId,
+            withdrawReason,
+            statusBefore: termination.status,
+            statusAfter: "withdrawn"
+          }
+        });
+        return abnormalTerminationReadModel({
+          ...termination,
+          status: "withdrawn",
+          rejectedByUserId: actorUserId,
+          rejectedAt: now,
+          rejectionReason: withdrawReason
+        });
+      })
+    );
   }
 
   applicationTextSuggestions(actorUserId: string, projectId: string, keyword?: string) {
@@ -2529,7 +2737,8 @@ export class SpotProcurementApplicationService {
     const rows = await tx.$queryRaw<AbnormalTerminationLockRow[]>(Prisma.sql`
       SELECT
         "id", "procurementId", "status", "reason", "requestedByUserId",
-        "requestedAt", "confirmedByUserId", "confirmedAt"
+        "requestedAt", "confirmedByUserId", "confirmedAt",
+        "rejectedByUserId", "rejectedAt", "rejectionReason"
       FROM "SpotProcurementAbnormalTermination"
       WHERE "procurementId" = ${procurementId}
       LIMIT 1
@@ -2725,6 +2934,9 @@ function abnormalTerminationReadModel(termination: {
   requestedAt: Date;
   confirmedByUserId: string | null;
   confirmedAt: Date | null;
+  rejectedByUserId?: string | null;
+  rejectedAt?: Date | null;
+  rejectionReason?: string | null;
 }) {
   return {
     id: termination.id,
@@ -2734,7 +2946,10 @@ function abnormalTerminationReadModel(termination: {
     requestedByUserId: termination.requestedByUserId,
     requestedAt: termination.requestedAt.toISOString(),
     confirmedByUserId: termination.confirmedByUserId,
-    confirmedAt: termination.confirmedAt?.toISOString() ?? null
+    confirmedAt: termination.confirmedAt?.toISOString() ?? null,
+    ...(termination.rejectedByUserId !== undefined ? { rejectedByUserId: termination.rejectedByUserId } : {}),
+    ...(termination.rejectedAt !== undefined ? { rejectedAt: termination.rejectedAt?.toISOString() ?? null } : {}),
+    ...(termination.rejectionReason !== undefined ? { rejectionReason: termination.rejectionReason } : {})
   };
 }
 

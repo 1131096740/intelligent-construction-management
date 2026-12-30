@@ -12,6 +12,7 @@ import {
   normalizeProcurementLinkInput,
   readActiveProcurementLinksForClaim,
   releaseActiveProcurementLinksInTransaction,
+  reopenAutoClosedProcurementsOnClaimFullVoid,
   syncDraftProcurementLinksInTransaction,
   userHasAnyComprehensiveProxyRole,
   validateEligibleProcurementsForReimbursement,
@@ -110,6 +111,7 @@ import {
 } from "../operating-ledger/operating-source-replay.service";
 import { translateProjectOperatingSerializationConflict } from "../project/project-operating-constraint";
 import {
+  analyzeEmployeeLoanAccountOperatingState,
   buildExpenseClaimVoidRemainingOperatingSnapshot,
   EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE,
   EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
@@ -1417,7 +1419,9 @@ export class ExpenseClaimService {
         loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
         applicantNameSnapshot: true, applicantPhoneSnapshot: true, handledByNameSnapshot: true, proxyReason: true,
         factWitnessUserId: true, factWitnessNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
-        companyPayableAmountCents: true, fundedAmountCents: true, paymentMethod: true, payeeNameSnapshot: true,
+        companyPayableAmountCents: true, fundedAmountCents: true, voidedRemainingAmountCents: true,
+        closedShortAt: true, closedShortByUserId: true, closedShortReason: true,
+        paymentMethod: true, payeeNameSnapshot: true,
         payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
         loanExpectedClearanceAt: true, submittedAt: true, approvedAt: true, voidedAt: true, updatedAt: true
       }
@@ -2173,7 +2177,6 @@ export class ExpenseClaimService {
         canRecordPublicCashPayment,
         canVoidRemaining: (() => {
           const alreadyVoided =
-            ((claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n) > 0n ||
             ((claim as { closedShortAt?: Date | null }).closedShortAt ?? null) !== null;
           if (alreadyVoided || isSuperAdmin) return false;
           if (claim.claimType === "loan") {
@@ -2235,10 +2238,22 @@ export class ExpenseClaimService {
           effectiveLoanChannel === "company" &&
           resolveCompanyExecutionCapability(roles).requiresDirectorProxyReason,
         canRecordLoanPublicCashDisbursement: canDisburseLoan && effectiveLoanChannel === "public_cash" && isPublicCashCustodian,
-        canRecordLoanRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && (roles.includes("finance_staff") || roles.includes("finance_director")),
-        canRecordLoanPublicCashRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && isPublicCashCustodian,
+        canRecordLoanRepayment:
+          claim.claimType === "loan" &&
+          ["partially_disbursed", "disbursed"].includes(claim.status) &&
+          loanAvailableToRepayCents > 0n &&
+          (roles.includes("finance_staff") || roles.includes("finance_director")),
+        canRecordLoanPublicCashRepayment:
+          claim.claimType === "loan" &&
+          ["partially_disbursed", "disbursed"].includes(claim.status) &&
+          loanAvailableToRepayCents > 0n &&
+          isPublicCashCustodian,
         canConfirmLoanRepayment: false,
-        canReverseLoanRepayment: claim.claimType === "loan" && roles.includes("finance_director") && loanRepayments.some((repayment) => repayment.status === "confirmed"),
+        canReverseLoanRepayment:
+          claim.claimType === "loan" &&
+          ["partially_disbursed", "disbursed"].includes(claim.status) &&
+          roles.includes("finance_director") &&
+          loanRepayments.some((repayment) => repayment.status === "confirmed"),
         canReversePaymentExecution,
         canRecordRefund: claim.claimType === "incidental_expense" &&
           ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
@@ -4647,10 +4662,12 @@ export class ExpenseClaimService {
         refundedCents: refundedBeforeCents
       });
       const remainingAfterThisCents = capacityAfter.remainingPayableCents;
+      const existingVoidedCents =
+        (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
       const didVoidRemaining =
         voidRemainingAfterPayment &&
         remainingAfterThisCents > 0n &&
-        ((claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n) === 0n;
+        ((claim as { closedShortAt?: Date | null }).closedShortAt ?? null) === null;
       const nextPayableCents = didVoidRemaining
         ? capacityAfter.netPaidCents
         : claim.companyPayableAmountCents;
@@ -4664,7 +4681,7 @@ export class ExpenseClaimService {
           ...(didVoidRemaining
             ? {
                 companyPayableAmountCents: nextPayableCents,
-                voidedRemainingAmountCents: remainingAfterThisCents,
+                voidedRemainingAmountCents: existingVoidedCents + remainingAfterThisCents,
                 closedShortAt: voidedNow,
                 closedShortByUserId: actorUserId,
                 closedShortReason: voidRemainingReason
@@ -4768,10 +4785,7 @@ export class ExpenseClaimService {
     if (!preClaim) {
       throw new NotFoundException("费用或备用金申请不存在");
     }
-    if (
-      (preClaim.voidedRemainingAmountCents ?? 0n) > 0n ||
-      preClaim.closedShortAt != null
-    ) {
+    if (preClaim.closedShortAt != null) {
       throw new ConflictException("该申请单已作废过剩余未付金额，无需重复操作");
     }
     const isPreLoan = preClaim.claimType === "loan";
@@ -4874,7 +4888,7 @@ export class ExpenseClaimService {
         ) {
           throw new ConflictException("费用单所属项目范围已变化，请刷新后重试");
         }
-        if ((claim.voidedRemainingAmountCents ?? 0n) > 0n || claim.closedShortAt != null) {
+        if (claim.closedShortAt != null) {
           throw new ConflictException("该申请单已作废过剩余未付金额，无需重复操作");
         }
         const isLoan = claim.claimType === "loan";
@@ -4904,17 +4918,20 @@ export class ExpenseClaimService {
 
         const now = new Date();
         if (isLoan) {
-          const remainingCents = claim.requestedAmountCents - claim.fundedAmountCents;
+          const priorVoidedLoanCents = claim.voidedRemainingAmountCents ?? 0n;
+          const remainingCents =
+            claim.requestedAmountCents - priorVoidedLoanCents - claim.fundedAmountCents;
           if (remainingCents <= 0n) {
             throw new ConflictException("该备用金暂支单已全部放款，无剩余额度可作废");
           }
+          const nextVoidedLoanCents = priorVoidedLoanCents + remainingCents;
           const isZeroPaid = claim.fundedAmountCents === 0n;
           const nextStatus = isZeroPaid ? "voided" : "disbursed";
           await tx.expenseClaim.update({
             where: { id: claim.id },
             data: {
               status: nextStatus,
-              voidedRemainingAmountCents: remainingCents,
+              voidedRemainingAmountCents: nextVoidedLoanCents,
               closedShortAt: now,
               closedShortByUserId: actorUserId,
               closedShortReason: reason,
@@ -4948,7 +4965,7 @@ export class ExpenseClaimService {
               code: claim.code,
               status: nextStatus,
               paidAmountCents: moneyCentsToApi(claim.fundedAmountCents),
-              voidedRemainingAmountCents: moneyCentsToApi(remainingCents),
+              voidedRemainingAmountCents: moneyCentsToApi(nextVoidedLoanCents),
               closedShortAt: now.toISOString(),
               closedShortReason: reason
             }
@@ -4977,6 +4994,8 @@ export class ExpenseClaimService {
         if (remainingCents <= 0n) {
           throw new ConflictException("该费用单已全部支付，无剩余额度可作废");
         }
+        const priorVoidedCents = claim.voidedRemainingAmountCents ?? 0n;
+        const nextVoidedCents = priorVoidedCents + remainingCents;
         const netPaidCents = capacity.netPaidCents;
         const isZeroCashPaid = netPaidCents === 0n;
         const isFullVoid = isZeroCashPaid && claim.loanOffsetAmountCents === 0n;
@@ -4991,7 +5010,7 @@ export class ExpenseClaimService {
           data: {
             status: nextStatus,
             companyPayableAmountCents: netPaidCents,
-            voidedRemainingAmountCents: remainingCents,
+            voidedRemainingAmountCents: nextVoidedCents,
             closedShortAt: now,
             closedShortByUserId: actorUserId,
             closedShortReason: reason,
@@ -5000,6 +5019,30 @@ export class ExpenseClaimService {
               : {})
           }
         });
+
+        if (isFullVoid) {
+          const activeLinks =
+            typeof tx.expenseClaimProcurementLink?.findMany === "function"
+              ? await readActiveProcurementLinksForClaim(tx, claim.id)
+              : [];
+          await releaseActiveProcurementLinksInTransaction(tx, {
+            claimId: claim.id,
+            actorUserId,
+            reason: "claim_voided"
+          });
+          if (
+            activeLinks.length > 0 &&
+            claim.claimType === "reimbursement" &&
+            (await this.shouldCloseProcurementOnApprove(tx, claim.id))
+          ) {
+            await reopenAutoClosedProcurementsOnClaimFullVoid(tx, this.audit, {
+              claimId: claim.id,
+              claimCode: claim.code,
+              actorUserId,
+              activeLinks
+            });
+          }
+        }
 
         await this.appendVoidRemainingOperatingCorrection(
           tx,
@@ -5036,7 +5079,7 @@ export class ExpenseClaimService {
             code: claim.code,
             status: nextStatus,
             paidAmountCents: moneyCentsToApi(netPaidCents),
-            voidedRemainingAmountCents: moneyCentsToApi(remainingCents),
+            voidedRemainingAmountCents: moneyCentsToApi(nextVoidedCents),
             closedShortAt: now.toISOString(),
             closedShortReason: reason
           }
@@ -5188,7 +5231,7 @@ export class ExpenseClaimService {
       return;
     }
 
-    const correctionBusinessId = `${claim.id}:void_remaining`;
+    let correctionBusinessId = `${claim.id}:void_remaining`;
     const existingCorrection = await tx.operatingFact.findUnique({
       where: {
         sourceType_sourceBusinessId: {
@@ -5198,7 +5241,24 @@ export class ExpenseClaimService {
       },
       select: { id: true }
     });
-    if (existingCorrection) return;
+    if (existingCorrection) {
+      if (typeof tx.operatingFact.findMany !== "function") {
+        return;
+      }
+      const existingList = await tx.operatingFact.findMany({
+        where: {
+          projectId: claim.projectId,
+          sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+          entryKind: "correction",
+          OR: [
+            { sourceBusinessId: correctionBusinessId },
+            { sourceBusinessId: { startsWith: `${claim.id}:void_remaining:` } }
+          ]
+        },
+        select: { id: true }
+      });
+      correctionBusinessId = `${claim.id}:void_remaining:${existingList.length + 1}`;
+    }
 
     const snapshot = buildExpenseClaimVoidRemainingOperatingSnapshot({
       claim: {
@@ -5216,7 +5276,8 @@ export class ExpenseClaimService {
       voidedCents,
       actorUserId,
       reason,
-      confirmedAt
+      confirmedAt,
+      sourceBusinessId: correctionBusinessId
     });
     const mapped = new ExpenseClaimApprovalOperatingSourceAdapter().toOperatingFactInput(
       snapshot
@@ -6664,7 +6725,7 @@ export class ExpenseClaimService {
     if (hasPreCheckPrisma) {
       const claim = await this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
-        select: { id: true, claimType: true, applicantUserId: true, applicantNameSnapshot: true }
+        select: { id: true, claimType: true, status: true, applicantUserId: true, applicantNameSnapshot: true }
       });
       const preCheckBorrower = claim
         ? tryBuildEmployeeLoanBorrowerKey({
@@ -6674,6 +6735,9 @@ export class ExpenseClaimService {
         : null;
       if (claim === null || (claim && (claim.claimType !== "loan" || !preCheckBorrower))) {
         throw new NotFoundException("暂支备用金申请不存在");
+      }
+      if (claim && !["partially_disbursed", "disbursed"].includes(claim.status)) {
+        throw new ConflictException("仅已放款或部分放款的暂支备用金单可以登记余款退回");
       }
       if (claim) {
         const existingRepayment = await this.prisma.employeeLoanRepayment.findFirst({ where: { voucherFileId } });
@@ -6711,6 +6775,7 @@ export class ExpenseClaimService {
             id: true,
             code: true,
             claimType: true,
+            status: true,
             projectId: true,
             companyEntityId: true,
             applicantUserId: true,
@@ -6725,6 +6790,9 @@ export class ExpenseClaimService {
           : null;
         if (!claim || claim.claimType !== "loan" || !borrower) {
           throw new NotFoundException("暂支备用金申请不存在");
+        }
+        if (!["partially_disbursed", "disbursed"].includes(claim.status)) {
+          throw new ConflictException("仅已放款或部分放款的暂支备用金单可以登记余款退回");
         }
         const existingRepayment = await tx.employeeLoanRepayment.findFirst({
           where: { voucherFileId }
@@ -6747,17 +6815,19 @@ export class ExpenseClaimService {
         const primaryScopeKey = claim.projectId ? `project:${claim.projectId}` : "general";
         let accountRows = await tx.$queryRaw<Array<{
           id: string;
+          companyEntityId?: string | null;
           repaidAmountCents: bigint;
           reservedOffsetAmountCents: bigint;
           balanceAmountCents: bigint;
-        }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${primaryScopeKey} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "companyEntityId", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${primaryScopeKey} FOR UPDATE`);
         if (!accountRows.length && !claim.projectId && claim.companyEntityId) {
           accountRows = await tx.$queryRaw<Array<{
             id: string;
+            companyEntityId?: string | null;
             repaidAmountCents: bigint;
             reservedOffsetAmountCents: bigint;
             balanceAmountCents: bigint;
-          }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${`company:${claim.companyEntityId}`} FOR UPDATE`);
+          }>>(Prisma.sql`SELECT "id", "companyEntityId", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${`company:${claim.companyEntityId}`} FOR UPDATE`);
         }
         const account = accountRows[0];
         if (!account) {
@@ -6803,6 +6873,80 @@ export class ExpenseClaimService {
           actorRoles
         });
 
+        let shouldAppendOperatingRepayment = false;
+        if (claim.projectId) {
+          const projectOperating =
+            typeof tx.project?.findUnique === "function"
+              ? await tx.project.findUnique({
+                  where: { id: claim.projectId },
+                  select: { operatingLedgerEffectiveDate: true }
+                })
+              : null;
+          const operatingEnabled = Boolean(projectOperating?.operatingLedgerEffectiveDate);
+          if (typeof tx.employeeProjectLoanEntry?.findMany === "function") {
+            const existingEntries = (await tx.employeeProjectLoanEntry.findMany({
+              where: {
+                loanAccountId: account.id,
+                entryType: { in: ["disbursement", "offset", "repayment", "reversal"] }
+              },
+              orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
+            })) ?? [];
+            const priorState = await analyzeEmployeeLoanAccountOperatingState(
+              tx as never,
+              {
+                id: account.id,
+                projectId: claim.projectId,
+                companyEntityId: account.companyEntityId ?? claim.companyEntityId ?? null
+              },
+              existingEntries
+            );
+            const creditedCompanyId =
+              credited.fundingChannel === "company" ? credited.companyEntityId : null;
+            const companyOpen = creditedCompanyId
+              ? priorState.operatingOpenByCompany.get(creditedCompanyId) ?? 0n
+              : 0n;
+            const isCreditedParticipating = creditedCompanyId
+              ? await this.isActiveProjectParticipatingCompany(
+                  tx,
+                  claim.projectId,
+                  creditedCompanyId,
+                  repaidAt
+                )
+              : false;
+            const hasAnyOperatingOpen = [...priorState.operatingOpenByCompany.values()].some(
+              (val) => val > 0n
+            );
+            if (operatingEnabled && hasAnyOperatingOpen) {
+              if (isCreditedParticipating && companyOpen > 0n) {
+                if (amountCents > companyOpen) {
+                  throw new ConflictException(
+                    "退还至该公司账户的金额超过其当前项目经营账未清借款余额，请按原放款公司分笔退还"
+                  );
+                }
+                shouldAppendOperatingRepayment = true;
+              } else if (amountCents > priorState.nonOperatingOpenCents) {
+                throw new ConflictException(
+                  "当前待退余额包含已计入项目经营账的公司借款，须退回原放款公司账户，不可跨渠道或跨公司退还"
+                );
+              }
+            } else if (isCreditedParticipating && companyOpen >= amountCents) {
+              shouldAppendOperatingRepayment = true;
+            }
+          } else if (
+            credited.fundingChannel === "company" &&
+            credited.companyEntityId &&
+            (await this.hasMatchingCompanyOperatingLoanDisbursement(
+              tx,
+              account.id,
+              claim.projectId,
+              credited.companyEntityId,
+              repaidAt
+            ))
+          ) {
+            shouldAppendOperatingRepayment = true;
+          }
+        }
+
         await tx.employeeLoanRepayment.update({
           where: { id: repayment.id },
           data: {
@@ -6841,18 +6985,7 @@ export class ExpenseClaimService {
           }
         });
 
-        if (
-          claim.projectId &&
-          credited.fundingChannel === "company" &&
-          credited.companyEntityId &&
-          (await this.hasMatchingCompanyOperatingLoanDisbursement(
-            tx,
-            account.id,
-            claim.projectId,
-            credited.companyEntityId,
-            repaidAt
-          ))
-        ) {
+        if (claim.projectId && shouldAppendOperatingRepayment) {
           await this.appendOperatingEmployeeLoanEntry(tx, claim.projectId, entry.id, actorUserId);
         }
 
@@ -6907,7 +7040,7 @@ export class ExpenseClaimService {
     if (hasPreCheckPrisma) {
       const claim = await this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
-        select: { id: true, claimType: true, projectId: true, applicantUserId: true, applicantNameSnapshot: true }
+        select: { id: true, claimType: true, status: true, projectId: true, applicantUserId: true, applicantNameSnapshot: true }
       });
       const preCheckBorrower = claim
         ? tryBuildEmployeeLoanBorrowerKey({
@@ -6922,6 +7055,9 @@ export class ExpenseClaimService {
         const roles = await this.loadRoleKeys(this.prisma, actorUserId, claim.projectId ?? undefined);
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException("只有财务主管可以冲销已入账的余款退回记录");
+        }
+        if (!["partially_disbursed", "disbursed"].includes(claim.status)) {
+          throw new ConflictException("仅已放款或部分放款的暂支备用金单可以冲销余款退回记录");
         }
         const repayment = await this.prisma.employeeLoanRepayment.findUnique({
           where: { id: repaymentId },
@@ -6950,7 +7086,7 @@ export class ExpenseClaimService {
         }
         const claim = await tx.expenseClaim.findUnique({
           where: { id: claimId },
-          select: { id: true, code: true, claimType: true, projectId: true, companyEntityId: true, applicantUserId: true, applicantNameSnapshot: true }
+          select: { id: true, code: true, claimType: true, status: true, projectId: true, companyEntityId: true, applicantUserId: true, applicantNameSnapshot: true }
         });
         const borrower = claim && claim.claimType === "loan"
           ? tryBuildEmployeeLoanBorrowerKey({
@@ -6964,6 +7100,9 @@ export class ExpenseClaimService {
         const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException("只有财务主管可以冲销已入账的余款退回记录");
+        }
+        if (!["partially_disbursed", "disbursed"].includes(claim.status)) {
+          throw new ConflictException("仅已放款或部分放款的暂支备用金单可以冲销余款退回记录");
         }
 
         const repaymentRows = await tx.$queryRaw<Array<{
@@ -6986,18 +7125,34 @@ export class ExpenseClaimService {
           userId: string | null;
           borrowerKey?: string;
           projectId: string | null;
+          scopeKey?: string;
+          companyEntityId?: string | null;
           repaidAmountCents: bigint;
           balanceAmountCents: bigint;
-        }>>(Prisma.sql`SELECT "id", "userId", "borrowerKey", "projectId", "repaidAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${repayment.loanAccountId} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "userId", "borrowerKey", "projectId", "scopeKey", "companyEntityId", "repaidAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${repayment.loanAccountId} FOR UPDATE`);
         const account = accountRows[0];
         const accountBorrowerKey =
           account?.borrowerKey ??
           tryBuildEmployeeLoanBorrowerKey({ userId: account?.userId })?.borrowerKey ??
           null;
+        const scopeMatches = Boolean(
+          account &&
+            (claim.projectId
+              ? account.projectId === claim.projectId &&
+                (!account.scopeKey || account.scopeKey === `project:${claim.projectId}`)
+              : account.projectId === null &&
+                (account.scopeKey
+                  ? account.scopeKey === "general" ||
+                    (claim.companyEntityId != null &&
+                      account.scopeKey === `company:${claim.companyEntityId}`)
+                  : !account.companyEntityId ||
+                    !claim.companyEntityId ||
+                    account.companyEntityId === claim.companyEntityId))
+        );
         if (
           !account ||
           accountBorrowerKey !== borrower.borrowerKey ||
-          account.projectId !== claim.projectId ||
+          !scopeMatches ||
           account.repaidAmountCents < repayment.amountCents
         ) {
           throw new ConflictException("余款退回记录与当前暂支账户不一致");
@@ -7140,6 +7295,60 @@ export class ExpenseClaimService {
     occurredAt: Date
   ): Promise<boolean> {
     if (!(await this.isActiveProjectParticipatingCompany(tx, projectId, companyEntityId, occurredAt))) {
+      return false;
+    }
+    if (typeof tx.employeeProjectLoanEntry?.findMany === "function") {
+      const disbursements = await tx.employeeProjectLoanEntry.findMany({
+        where: {
+          loanAccountId,
+          entryType: "disbursement",
+          fundingChannel: "company",
+          sourceOfflineBackfillId: null
+        },
+        select: { fundAccountId: true, occurredAt: true }
+      });
+      const accountIds = [
+        ...new Set(
+          disbursements
+            .map((item) => item.fundAccountId)
+            .filter((id): id is string => Boolean(id))
+        )
+      ];
+      if (!accountIds.length) return false;
+      const accounts =
+        typeof tx.registeredFundAccount?.findMany === "function"
+          ? await tx.registeredFundAccount.findMany({
+              where: { id: { in: accountIds } },
+              select: { id: true, companyEntityId: true }
+            })
+          : (
+              await Promise.all(
+                accountIds.map(async (id) => {
+                  const row = await tx.registeredFundAccount.findUnique({
+                    where: { id },
+                    select: { companyEntityId: true }
+                  });
+                  return row ? { id, companyEntityId: row.companyEntityId } : null;
+                })
+              )
+            ).filter((row): row is { id: string; companyEntityId: string | null } => row !== null);
+      const companyByAccountId = new Map(
+        accounts.map((item) => [item.id, item.companyEntityId])
+      );
+      for (const disb of disbursements) {
+        if (!disb.fundAccountId) continue;
+        if (companyByAccountId.get(disb.fundAccountId) !== companyEntityId) continue;
+        if (
+          await this.isActiveProjectParticipatingCompany(
+            tx,
+            projectId,
+            companyEntityId,
+            disb.occurredAt ?? occurredAt
+          )
+        ) {
+          return true;
+        }
+      }
       return false;
     }
     const existing = await tx.employeeProjectLoanEntry.findFirst({
@@ -7872,11 +8081,29 @@ export class ExpenseClaimService {
       const availableBalance = account.balanceAmountCents - account.reservedOffsetAmountCents;
       if (availableBalance <= 0n) continue;
       let accountRemaining = remaining < availableBalance ? remaining : availableBalance;
-      const entries = (await tx.employeeProjectLoanEntry.findMany({
-        where: { loanAccountId: account.id, entryType: "disbursement" },
+      const rawEntries = (await tx.employeeProjectLoanEntry.findMany({
+        where: { loanAccountId: account.id, entryType: { in: ["disbursement", "repayment", "reversal"] } },
         orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
-        select: { id: true, amountCents: true }
+        select: {
+          id: true,
+          entryType: true,
+          amountCents: true,
+          fundingChannel: true,
+          fundAccountId: true,
+          reversalOfEntryId: true
+        }
       })) ?? [];
+      const entries = rawEntries.filter(
+        (entry) => !entry.entryType || entry.entryType === "disbursement"
+      );
+      const reversedRepaymentIds = new Set(
+        rawEntries
+          .filter((entry) => entry.entryType === "reversal" && entry.reversalOfEntryId)
+          .map((entry) => entry.reversalOfEntryId!)
+      );
+      const activeRepayments = rawEntries.filter(
+        (entry) => entry.entryType === "repayment" && !reversedRepaymentIds.has(entry.id)
+      );
       const existing = await tx.expenseLoanOffsetReservation.findMany({
         where: { loanAccountId: account.id, status: { in: ["reserved", "posted"] } },
         select: { loanEntryId: true, amountCents: true }
@@ -7885,6 +8112,62 @@ export class ExpenseClaimService {
       for (const reservation of existing) {
         if (reservation.loanEntryId) {
           used.set(reservation.loanEntryId, (used.get(reservation.loanEntryId) ?? 0n) + reservation.amountCents);
+        }
+      }
+      if (activeRepayments.length > 0 && entries.length > 0) {
+        const fundAccountIds = [
+          ...new Set(
+            [...entries, ...activeRepayments]
+              .map((entry) => entry.fundAccountId)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+          )
+        ];
+        const companyByFundAccountId = new Map<string, string | null>();
+        if (
+          fundAccountIds.length > 0 &&
+          typeof tx.registeredFundAccount?.findMany === "function"
+        ) {
+          const fundAccounts = await tx.registeredFundAccount.findMany({
+            where: { id: { in: fundAccountIds } },
+            select: { id: true, kind: true, companyEntityId: true }
+          });
+          for (const fa of fundAccounts) {
+            companyByFundAccountId.set(
+              fa.id,
+              fa.kind === "company" ? fa.companyEntityId : null
+            );
+          }
+        }
+        const entryBucket = (entry: { fundingChannel?: string | null; fundAccountId?: string | null }) => {
+          if (entry.fundingChannel === "public_cash") return "public_cash";
+          if (entry.fundAccountId) {
+            const cid = companyByFundAccountId.get(entry.fundAccountId);
+            return cid ? `company:${cid}` : `account:${entry.fundAccountId}`;
+          }
+          return null;
+        };
+        for (const repayment of activeRepayments) {
+          let repayLeft = repayment.amountCents;
+          const repBucket = entryBucket(repayment);
+          if (repBucket) {
+            for (const entry of entries) {
+              if (repayLeft <= 0n) break;
+              if (entryBucket(entry) !== repBucket) continue;
+              const avail = entry.amountCents - (used.get(entry.id) ?? 0n);
+              if (avail <= 0n) continue;
+              const take = avail < repayLeft ? avail : repayLeft;
+              used.set(entry.id, (used.get(entry.id) ?? 0n) + take);
+              repayLeft -= take;
+            }
+          }
+          for (const entry of entries) {
+            if (repayLeft <= 0n) break;
+            const avail = entry.amountCents - (used.get(entry.id) ?? 0n);
+            if (avail <= 0n) continue;
+            const take = avail < repayLeft ? avail : repayLeft;
+            used.set(entry.id, (used.get(entry.id) ?? 0n) + take);
+            repayLeft -= take;
+          }
         }
       }
       let accountReserved = 0n;
@@ -8017,20 +8300,62 @@ export class ExpenseClaimService {
     if (!reservations.length) return 0n;
     const byAccount = groupReservationAmounts(reservations);
     for (const [loanAccountId, amountCents] of byAccount) {
-      const accounts = await tx.$queryRaw<Array<{ id: string; companyEntityId: string | null; offsetAmountCents: bigint; reservedOffsetAmountCents: bigint; balanceAmountCents: bigint }>>(Prisma.sql`SELECT "id", "companyEntityId", "offsetAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${loanAccountId} FOR UPDATE`);
+      const accounts = await tx.$queryRaw<Array<{ id: string; projectId?: string | null; companyEntityId: string | null; offsetAmountCents: bigint; reservedOffsetAmountCents: bigint; balanceAmountCents: bigint }>>(Prisma.sql`SELECT "id", "projectId", "companyEntityId", "offsetAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${loanAccountId} FOR UPDATE`);
       const account = accounts[0];
       if (!account || account.reservedOffsetAmountCents < amountCents || account.balanceAmountCents < amountCents) throw new BadRequestException("借款冲销预留状态异常，暂不能入账");
       const sequences = await tx.$queryRaw<Array<{ nextSequenceNo: bigint }>>(Prisma.sql`SELECT COALESCE(MAX("sequenceNo"), 0) + 1 AS "nextSequenceNo" FROM "EmployeeProjectLoanEntry" WHERE "loanAccountId" = ${account.id}`);
       const accountReservations = reservations.filter((item) => item.loanAccountId === account.id);
+      const isSameProjectAccount =
+        Boolean(claim.projectId) &&
+        (account.projectId === undefined || account.projectId === claim.projectId);
+      const createdOffsetEntries: Array<{ id: string; occurredAt: Date; sourceReservationId: string | null; amountCents: bigint; sequenceNo: bigint }> = [];
       for (const reservation of accountReservations) {
-        const entry = await tx.employeeProjectLoanEntry.create({ data: { loanAccountId: account.id, sequenceNo: sequences[0]!.nextSequenceNo + BigInt(accountReservations.indexOf(reservation)), entryType: "offset", amountCents: reservation.amountCents, balanceDeltaCents: -reservation.amountCents, sourceExpenseClaimId: claim.id, sourceReservationId: reservation.id, occurredAt: new Date(), createdByUserId: actorUserId } });
-        if (claim.projectId) {
-          await this.appendOperatingEmployeeLoanEntry(
-            tx,
-            claim.projectId,
-            entry.id,
-            actorUserId
-          );
+        const occurredAt = new Date();
+        const sequenceNo = sequences[0]!.nextSequenceNo + BigInt(accountReservations.indexOf(reservation));
+        const entry = await tx.employeeProjectLoanEntry.create({ data: { loanAccountId: account.id, sequenceNo, entryType: "offset", amountCents: reservation.amountCents, balanceDeltaCents: -reservation.amountCents, sourceExpenseClaimId: claim.id, sourceReservationId: reservation.id, occurredAt, createdByUserId: actorUserId } });
+        createdOffsetEntries.push({
+          id: entry.id,
+          occurredAt: (entry as { occurredAt?: Date }).occurredAt ?? occurredAt,
+          sourceReservationId: reservation.id,
+          amountCents: reservation.amountCents,
+          sequenceNo
+        });
+      }
+      if (claim.projectId && isSameProjectAccount && createdOffsetEntries.length > 0) {
+        let operatingCompanyByEntryId: Map<string, string | null> | null = null;
+        if (typeof tx.employeeProjectLoanEntry?.findMany === "function") {
+          const allAccountEntries = (await tx.employeeProjectLoanEntry.findMany({
+            where: {
+              loanAccountId: account.id,
+              entryType: { in: ["disbursement", "offset", "repayment", "reversal"] }
+            },
+            orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
+          })) ?? [];
+          if (allAccountEntries.length > 0) {
+            const analysis = await analyzeEmployeeLoanAccountOperatingState(
+              tx as never,
+              {
+                id: account.id,
+                projectId: claim.projectId,
+                companyEntityId: account.companyEntityId
+              },
+              allAccountEntries
+            );
+            operatingCompanyByEntryId = analysis.operatingCompanyByEntryId;
+          }
+        }
+        for (const offsetEntry of createdOffsetEntries) {
+          const shouldAppend = operatingCompanyByEntryId
+            ? Boolean(operatingCompanyByEntryId.get(offsetEntry.id))
+            : true;
+          if (shouldAppend) {
+            await this.appendOperatingEmployeeLoanEntry(
+              tx,
+              claim.projectId,
+              offsetEntry.id,
+              actorUserId
+            );
+          }
         }
       }
       await tx.employeeProjectLoanAccount.update({ where: { id: account.id }, data: { offsetAmountCents: account.offsetAmountCents + amountCents, reservedOffsetAmountCents: account.reservedOffsetAmountCents - amountCents, balanceAmountCents: account.balanceAmountCents - amountCents } });
@@ -8283,7 +8608,7 @@ function dateOnly(value: string, field: string) {
 
 type ExpenseLedgerView = "all" | "drafts" | "in_progress" | "pending_funds" | "completed" | "ended";
 const COMPLETED_EXPENSE_CLAIM_STATUSES = new Set<string>(["paid", "offset_completed", "disbursed"]);
-const ENDED_EXPENSE_CLAIM_STATUSES = new Set<string>(["voided", "withdrawn"]);
+const ENDED_EXPENSE_CLAIM_STATUSES = new Set<string>(["rejected", "voided", "withdrawn"]);
 const PENDING_FUNDS_EXPENSE_CLAIM_STATUSES = new Set<string>([
   "approved_pending_payment",
   "partially_paid",

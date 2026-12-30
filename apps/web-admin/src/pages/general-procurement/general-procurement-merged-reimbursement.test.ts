@@ -131,7 +131,7 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     scope.stop();
   });
 
-  it("gpPageFootData 按 claimId 去重防止合并报销整单金额双算，并在合并行展示「合并整单 ¥X（N张）」", () => {
+  it("gpPageFootData 在合并报销混直付时完整累加各采购单独立直付额、支持4位小数预计合计并在单元格显式展示直付+合并整单", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       GeneralProcurementWorkbenchPage.setup!(
@@ -156,28 +156,40 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     };
     const r1 = makeListItem({
       id: "gp-1",
-      actualAmountCents: "30000",
+      estimatedAmount: "100.1234",
+      actualAmountCents: "12000",
       mergedReimbursement: mergedSummary,
       canAdvanceReimburse: false
     });
     const r2 = makeListItem({
       id: "gp-2",
-      actualAmountCents: "30000",
+      estimatedAmount: "200.0001",
+      actualAmountCents: "8000",
       mergedReimbursement: mergedSummary,
       canAdvanceReimburse: false
     });
     const r3 = makeListItem({
       id: "gp-3",
+      estimatedAmount: "50.00",
       actualAmountCents: "5000",
       mergedReimbursement: null,
       canAdvanceReimburse: false
     });
+    const r4 = makeListItem({
+      id: "gp-4",
+      estimatedAmount: "40.00",
+      actualAmountCents: null,
+      mergedReimbursement: mergedSummary,
+      canAdvanceReimburse: false
+    });
 
-    setupResult.rows.value = [r1, r2, r3];
-    expect(setupResult.actualAmountText(r1)).toBe("合并整单 ¥300.00（2张）");
+    setupResult.rows.value = [r1, r2, r3, r4];
+    expect(setupResult.actualAmountText(r1)).toBe("直付/单独报销 ¥120.00 + 合并整单 ¥300.00（2张）");
     expect(setupResult.actualAmountText(r3)).toBe("50.00 元");
-    // 300.00 只计 1 次 + 50.00 = 350.00（绝不累加为 650.00）
-    expect(setupResult.gpPageFootData.value[0]?.actualAmount).toBe("¥350.00（不含合并整单）");
+    expect(setupResult.actualAmountText(r4)).toBe("合并整单 ¥300.00（2张）");
+    // 独立直付/单独报销全部累加（120 + 80 + 50 = 250），合并整单不重复计入，4位小数预计金额不丢弃
+    expect(setupResult.gpPageFootData.value[0]?.estimatedAmount).toBe("¥390.1235");
+    expect(setupResult.gpPageFootData.value[0]?.actualAmount).toBe("¥250.00（不含合并整单）");
     scope.stop();
   });
 

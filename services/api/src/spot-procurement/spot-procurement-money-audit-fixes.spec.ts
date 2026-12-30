@@ -297,13 +297,13 @@ describe("SpotProcurement money audit fixes (merged reimbursements, refunds, dra
     // 1. Detail payment list remains strictly ACL-filtered (only pay-1 visible, not pay-2-hidden or pay-3-other-draft)
     expect(detail.payments.map((p) => p.id)).toEqual(["pay-1"]);
 
-    // 2. Refund (3000) restores remainingAmountCents (10000 - (10000 - 3000) = 3000) on payment summary
+    // 2. Shortage refund (3000) reduces netPaidAmountCents to 7000 without adding refunded shortage back into remainingAmountCents (0)
     expect(detail.paymentSummary).toMatchObject({
       approvalAmountCents: "10000",
       actualPaidAmountCents: "10000",
       refundAmountCents: "3000",
       netPaidAmountCents: "7000",
-      remainingAmountCents: "3000"
+      remainingAmountCents: "0"
     });
 
     // 3. Exact decimal line estimate: 100 * 35.855 = 3585.50元 = 358550分 (exact Decimal, zero float drift)

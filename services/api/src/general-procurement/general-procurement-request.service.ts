@@ -566,11 +566,11 @@ export class GeneralProcurementRequestService {
         claim => claim.linkedProcurementCount <= 1
       );
       const totalRequestedAmountCents = singleLinkedClaims.reduce(
-        (sum, claim) => sum + claim.requestedAmountCents,
+        (sum, claim) => sum + claim.effectiveAmountCents,
         0n
       );
       const totalPaidAmountCents = singleLinkedClaims.reduce(
-        (sum, claim) => sum + claim.fundedAmountCents,
+        (sum, claim) => sum + claim.netPaidAmountCents,
         0n
       );
       const hasPendingApprovalPayments = activeLinkedClaims.some(
@@ -618,12 +618,12 @@ export class GeneralProcurementRequestService {
       const singleDirectClaims = directClaims.filter(claim => claim.linkedProcurementCount <= 1);
       const singleReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount <= 1);
       const mergedReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount > 1);
-      const directPaymentRequestedAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
-      const directPaymentPaidAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
-      const reimbursementAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
-      const reimbursementPaidAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
-      const mergedReimbursementTotalAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
-      const mergedReimbursementPaidAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
+      const directPaymentRequestedAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.effectiveAmountCents, 0n);
+      const directPaymentPaidAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.netPaidAmountCents, 0n);
+      const reimbursementAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.effectiveAmountCents, 0n);
+      const reimbursementPaidAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.netPaidAmountCents, 0n);
+      const mergedReimbursementTotalAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.effectiveAmountCents, 0n);
+      const mergedReimbursementPaidAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.netPaidAmountCents, 0n);
       const draftAmountCents = draftLinkedClaims
         .filter(claim => claim.linkedProcurementCount <= 1)
         .reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
