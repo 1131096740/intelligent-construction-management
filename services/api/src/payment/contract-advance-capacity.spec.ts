@@ -117,14 +117,47 @@ describe("contract-advance-capacity (#559)", () => {
       });
 
       // Contract occupied: 15M (adv-paid) + 5M (adv-pending) + 10M (settle-withdrawn-rem paid only)
-      // + 5M (proxy) + 10M (hist paid) + 3M (level-A historical unsettled advance outside paid total) = 48M
-      expect(summary.contractOccupiedCents).toBe(48_000_000n);
-      expect(summary.contractRemainingCents).toBe(52_000_000n);
+      // + 5M (proxy) + 10M (hist paid) + 4M (level-A full historical advance paid outside historicalPaidCents) = 49M
+      // Unsettled historical advance warning still uses netAdvanceCents = 4M - 1M = 3M.
+      expect(summary.contractOccupiedCents).toBe(49_000_000n);
+      expect(summary.contractRemainingCents).toBe(51_000_000n);
       expect(summary.advancePaidCents).toBe(15_000_000n);
       expect(summary.advanceInFlightCents).toBe(5_000_000n);
       expect(summary.historicalUnsettledAdvanceCents).toBe(3_000_000n);
       expect(summary.existingAdvanceOccupiedCents).toBe(23_000_000n);
       expect(summary.warningThresholdAmountCents).toBe(30_000_000n);
+    });
+
+    it("P0-5: keeps fully-deducted takeoverLevel='A' historical advance in contract ceiling occupancy without double-counting NONE level", () => {
+      const levelA = calculateContractAdvanceCapacitySummary({
+        contractAmountCents: 1_000_000n,
+        paymentRequests: [],
+        proxyPaidCents: 0n,
+        historicalBalance: {
+          takeoverLevel: "A",
+          paidCents: 0n,
+          advancePaidCents: 400_000n,
+          advanceDeductedCents: 400_000n
+        }
+      });
+      expect(levelA.contractOccupiedCents).toBe(400_000n);
+      expect(levelA.contractRemainingCents).toBe(600_000n);
+      expect(levelA.historicalUnsettledAdvanceCents).toBe(0n);
+
+      const levelNone = calculateContractAdvanceCapacitySummary({
+        contractAmountCents: 1_000_000n,
+        paymentRequests: [],
+        proxyPaidCents: 0n,
+        historicalBalance: {
+          takeoverLevel: "NONE",
+          paidCents: 400_000n,
+          advancePaidCents: 400_000n,
+          advanceDeductedCents: 400_000n
+        }
+      });
+      expect(levelNone.contractOccupiedCents).toBe(400_000n);
+      expect(levelNone.contractRemainingCents).toBe(600_000n);
+      expect(levelNone.historicalUnsettledAdvanceCents).toBe(0n);
     });
   });
 

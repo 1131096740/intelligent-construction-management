@@ -55,8 +55,8 @@ describe("contract balance warning", () => {
     await expect(readContractBalancePosition(client, "contract")).resolves.toEqual({
       totalEffectiveSettlementCents: 20_000_000n,
       settledPaidCents: 13_500_000n,
-      historicalAdvancePaidCents: 3_000_000n,
-      cumulativePaidCents: 16_500_000n
+      historicalAdvancePaidCents: 4_000_000n,
+      cumulativePaidCents: 17_500_000n
     });
     expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
@@ -157,5 +157,42 @@ describe("contract balance warning", () => {
       historicalAdvancePaidCents: 0n,
       cumulativePaidCents: 77_000n
     });
+  });
+
+  it("P0-6: nets same-number SignedContractSettlement red-offset (+100k / -100k = 0) while still deduplicating legacy Settlement mirror", async () => {
+    const tx = {
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "set-1", code: "JS-LEGACY-01", sourceType: "system", sourceTakeoverId: null, amountCents: 50_000n }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scs-mirror", number: "JS-LEGACY-01", amountYuan: "500.0000" },
+          { id: "scs-pos", number: "YSJS-RED-01", amountYuan: "100000.0000" },
+          { id: "scs-neg", number: "YSJS-RED-01", amountYuan: "-100000.0000" }
+        ])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+
+    const position = await readContractBalancePosition(tx as never, "contract-red");
+    // Only legacy 50,000 survives; mirror JS-LEGACY-01 is skipped, and +100k / -100k same-number red-offset nets to 0.
+    expect(position.totalEffectiveSettlementCents).toBe(50_000n);
+
+    // Pure SignedContractSettlement same-number +100k / -100k nets strictly to 0n.
+    tx.settlement.findMany.mockResolvedValue([]);
+    tx.signedContractSettlement.findMany.mockResolvedValue([
+      { id: "scs-pos", number: "YSJS-RED-01", amountYuan: "100000.0000" },
+      { id: "scs-neg", number: "YSJS-RED-01", amountYuan: "-100000.0000" }
+    ]);
+    const netZero = await readContractBalancePosition(tx as never, "contract-red");
+    expect(netZero.totalEffectiveSettlementCents).toBe(0n);
   });
 });

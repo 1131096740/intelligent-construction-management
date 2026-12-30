@@ -4264,11 +4264,12 @@ describe("PaymentReadService", () => {
     };
     const service = new PaymentReadService(withSignedAgreementLookup(prisma), visibility as never);
 
-    // 1. simpleOpeningPaidRows: 50,000 + (40,000 - 30,000) + 5,000 = 65,000 (not 95,000!)
+    // 1. P0-5: simpleOpeningPaidRows keeps full level-A historical advance paid (deduction by legacy Settlement never evaporates paid cash):
+    //    50,000 + 40,000 + 5,000 = 95,000
     const ledger = await service.listLedger({ view: "formal_ledger" }, ["proj-1"], "u-fin");
     const openingRow = ledger.rows.find((row) => row.id === "simple-opening-paid:tk-open-1");
-    expect(openingRow?.requestedAmountCents).toBe("65000");
-    expect(openingRow?.paidAmountCents).toBe("65000");
+    expect(openingRow?.requestedAmountCents).toBe("95000");
+    expect(openingRow?.paidAmountCents).toBe("95000");
     expect(ledger.statistics.partiallyPaid).toBe(1);
 
     // 2. English status alias "paid" filters to "已付款" rows (matches openingRow, excludes partially_paid)

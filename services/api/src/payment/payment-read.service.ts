@@ -1493,11 +1493,13 @@ export class PaymentReadService {
         return [];
       }
       const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
+      // 旧结算抵扣历史预付仅调整 Settlement.payableAmountCents，不会生成新的实付记录也不会并入 historicalPaidCents；
+      // 因此期初已付台账行必须计入 paidAdvanceOutsideHistoricalPaidCents（非 NONE 级全额预付），防止已付历史资金凭空消失。
       const advancePaidCents = historicalAdvancePaymentBasis({
         takeoverLevel: takeover.takeoverLevel,
         historicalAdvancePaidCents: BigInt(takeover.historicalAdvancePaidCents ?? 0n),
         historicalAdvanceDeductedCents: BigInt(takeover.historicalAdvanceDeductedCents ?? 0n)
-      }).advanceOutsidePaidTotalCents;
+      }).paidAdvanceOutsideHistoricalPaidCents;
       const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
       const totalOpeningPaidCents = paidCents + advancePaidCents + proxyPaidCents;
       if (totalOpeningPaidCents <= 0n) return [];
@@ -4209,7 +4211,7 @@ export class PaymentReadService {
       takeoverLevel: historicalBalance.takeoverLevel,
       historicalAdvancePaidCents: historicalBalance.advancePaidCents ?? 0n,
       historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents ?? 0n
-    }).advanceOutsidePaidTotalCents;
+    }).paidAdvanceOutsideHistoricalPaidCents;
     const retentionUnreleasedCents =
       (historicalBalance.retentionWithheldCents ?? 0n) -
       (historicalBalance.retentionReleasedCents ?? 0n);

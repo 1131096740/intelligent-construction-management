@@ -367,12 +367,14 @@ export async function assertDirectPaymentApplicationCapacity(
     loadConvertedTemporaryAdvanceForContract(tx, contractVersion.contractId),
     confirmedHistoricalBalanceForContract(tx, contractVersion.contractId)
   ]);
+  // 合同总额上限校验不依赖旧结算 payableAmountCents，必须计入全额 historicalAdvancePaidCents（非 NONE 级），
+  // 防止旧结算抵扣历史预付后该笔已付真金白银从合同占用中蒸发。
   const historicalAdvanceOutsidePaidCents = historicalBalance
     ? historicalAdvancePaymentBasis({
         takeoverLevel: historicalBalance.takeoverLevel,
         historicalAdvancePaidCents: historicalBalance.advancePaidCents ?? 0n,
         historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents ?? 0n
-      }).advanceOutsidePaidTotalCents
+      }).paidAdvanceOutsideHistoricalPaidCents
     : 0n;
   const historicalRetentionUnreleasedCents = historicalBalance
     ? (historicalBalance.retentionWithheldCents ?? 0n) -

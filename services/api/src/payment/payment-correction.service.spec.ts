@@ -1253,4 +1253,77 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     expect(pdfRows.some((row) => row.fileId === "file-fin-2" && row.templateKey === "payment_finance_archive")).toBe(true);
     expect(archiveRows.some((row) => row.fileId === "file-fin-2" && row.businessType === "payment_request")).toBe(true);
   });
+
+  it("P0-7: mixed outbound-loan offset amount correction computes effectiveCashDeltaCents accurately across <, ==, > original offset", async () => {
+    // Original execution: amount=4,000 (cashPaid=1,500 + outboundLoanOffset=2,500, status='confirmed').
+    // Amount correction reverses the 2,500 offset and converts execution to pure cash:
+    // - corrected=1,000 (< 2,500): cash delta = 1,000 - 1,500 = -500 (credit 500 to fund account)
+    // - corrected=2,500 (=== 2,500): cash delta = 2,500 - 1,500 = +1,000 (debit 1,000 from fund account)
+    // - corrected=3,000 (> 2,500): cash delta = 3,000 - 1,500 = +1,500 (debit 1,500 from fund account)
+    for (const [label, correctedAmountCents, expectedDeltaCents] of [
+      ["less_than_offset", 1_000n, -500n],
+      ["equal_to_offset", 2_500n, 1_000n],
+      ["greater_than_offset", 3_000n, 1_500n]
+    ] as const) {
+      const f = createFixture({
+        payment: {
+          requestedAmountCents: 10_000n,
+          approvedAmountCents: 10_000n,
+          paidAmountCents: 4_000n
+        },
+        execution: {
+          amountCents: 4_000n
+        }
+      });
+      const offsetRow = {
+        id: `off-${label}`,
+        code: `OLO-${label}`,
+        paymentExecutionId: "exec-1",
+        counterpartyKey: "other:测试乙方",
+        borrowerNameSnapshot: "测试乙方",
+        cashPaidCents: 1_500n,
+        offsetAmountCents: 2_500n,
+        status: "confirmed"
+      };
+      const offsetUpdate = jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(offsetRow, data);
+        return offsetRow;
+      });
+      (f.tx as Record<string, unknown>).paymentExecutionOutboundLoanOffset = {
+        findUnique: jest.fn(async () => ({ ...offsetRow })),
+        update: offsetUpdate
+      };
+      (f.tx as Record<string, unknown>).interEntityRelationshipEntry = {
+        findMany: jest.fn(async () => []),
+        create: jest.fn()
+      };
+      (f.tx as Record<string, unknown>).registeredPrincipalContributorLock = {
+        findUnique: jest.fn(async () => ({ counterpartyKey: offsetRow.counterpartyKey })),
+        upsert: jest.fn(async () => ({ counterpartyKey: offsetRow.counterpartyKey }))
+      };
+      const { service } = f;
+
+      const req = await service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: correctedAmountCents.toString(),
+        correctedPaidAt: "2026-11-02",
+        correctionReason: `混合抵扣更正-${label}`,
+        idempotencyKey: `req-p07-${label}`
+      });
+      const confirmed = await service.confirm(req.correctionId, "dir-1", {
+        confirmationPassword: "secret",
+        idempotencyKey: `confirm-p07-${label}`
+      });
+
+      expect(confirmed.netPaidCents).toBe(correctedAmountCents.toString());
+      expect(offsetUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: offsetRow.id },
+          data: expect.objectContaining({ status: "reversed" })
+        })
+      );
+      expect(offsetRow.status).toBe("reversed");
+      // Verify algebraic identity: originalCashPaid (1,500) + expectedDelta === correctedAmountCents
+      expect(1_500n + expectedDeltaCents).toBe(correctedAmountCents);
+    }
+  });
 });

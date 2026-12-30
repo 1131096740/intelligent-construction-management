@@ -10,9 +10,9 @@ export interface ContractBalancePosition {
   totalEffectiveSettlementCents: bigint;
   /** Settled-basis paid total: system executions (net of refunds/corrections) + converted temp advances + proxy payments + takeover historical paid & proxy paid (excludes advance paid). */
   settledPaidCents: bigint;
-  /** Un-deducted historical advance paid outside settled paid (0n for takeoverLevel === "NONE"). */
+  /** Historical advance paid outside settled paid (0n for takeoverLevel === "NONE"; full gross advance for non-NONE so legacy settlement deductions never evaporate paid cash). */
   historicalAdvancePaidCents: bigint;
-  /** Total cumulative paid including un-deducted historical advance payments. */
+  /** Total cumulative paid including historical advance payments outside historicalPaidCents. */
   cumulativePaidCents: bigint;
 }
 
@@ -53,7 +53,9 @@ export async function readContractBalancePosition(
   });
   const systemSettlements = settlements.filter((row) => !isHistoricalOpeningSettlement(row));
   const settlementIds = settlements.map((row) => row.id);
-  const seenSettlementCodes = new Set(
+  // 仅收录旧 Settlement 编号用于跨表镜像去重；严禁在 SignedContractSettlement 内按手填编号去重，
+  // 避免静默吞掉同号负向红冲结算（P0-6）。
+  const legacySettlementCodes = new Set(
     systemSettlements
       .map((row) => row.code?.trim())
       .filter((code): code is string => Boolean(code))
@@ -125,11 +127,15 @@ export async function readContractBalancePosition(
       })
     : [];
   const systemSettledCents = systemSettlements.reduce((total, row) => total + row.amountCents, 0n);
+  const seenSignedSettlementIds = new Set<string>();
   let signedSettledCents = 0n;
   for (const row of signedSettlements) {
+    if (row.id) {
+      if (seenSignedSettlementIds.has(row.id)) continue;
+      seenSignedSettlementIds.add(row.id);
+    }
     const number = row.number?.trim();
-    if (number && seenSettlementCodes.has(number)) continue;
-    if (number) seenSettlementCodes.add(number);
+    if (number && legacySettlementCodes.has(number)) continue;
     if (row.amountYuan == null) continue;
     const rawYuan =
       typeof row.amountYuan === "string"
@@ -169,7 +175,8 @@ export async function readContractBalancePosition(
     proxyPaidCents +
     (takeover?.historicalPaidCents ?? 0n) +
     (takeover?.historicalProxyPaidCents ?? 0n);
-  const historicalAdvancePaidCents = historicalAdvancePaymentBasis(takeover).advanceOutsidePaidTotalCents;
+  const historicalAdvancePaidCents =
+    historicalAdvancePaymentBasis(takeover).paidAdvanceOutsideHistoricalPaidCents;
   return {
     totalEffectiveSettlementCents:
       systemSettledCents + signedSettledCents + (takeover?.historicalSettledCents ?? 0n),

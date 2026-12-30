@@ -150,6 +150,48 @@ describe("PaymentExecutionOperatingSourceAdapter", () => {
     expect(input.operatingLevel).toBe("project");
   });
 
+  it("P0-7: freezes outboundLoanOffset snapshot status as original 'confirmed' so Layer 5 replay has zero drift after correction reverses the offset", async () => {
+    const adapter = new PaymentExecutionOperatingSourceAdapter();
+    const buildTx = (offsetStatus: "confirmed" | "reversed") => {
+      const tx = paymentTx() as Record<string, unknown>;
+      tx.paymentExecutionOutboundLoanOffset = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "offset-1",
+          counterpartyKey: "other:供应商乙",
+          cashPaidCents: 150_00n,
+          offsetAmountCents: 450_00n,
+          status: offsetStatus
+        })
+      };
+      return tx;
+    };
+
+    const beforeReversal = await adapter.readSourceSnapshot(buildTx("confirmed") as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "execution-1"
+    });
+    const afterReversal = await adapter.readSourceSnapshot(buildTx("reversed") as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "execution-1"
+    });
+
+    expect(beforeReversal?.sourceSnapshot).toMatchObject({
+      outboundLoanOffset: {
+        id: "offset-1",
+        counterpartyKey: "other:供应商乙",
+        cashPaidCents: "15000",
+        offsetAmountCents: "45000",
+        status: "confirmed"
+      }
+    });
+    expect(afterReversal).toEqual(beforeReversal);
+    expect(adapter.toOperatingFactInput(afterReversal!)).toEqual(
+      adapter.toOperatingFactInput(beforeReversal!)
+    );
+  });
+
   it("maps a signed settlement payment to one payable decrease keyed by the latest confirmed settlement", async () => {
     const adapter = new PaymentExecutionOperatingSourceAdapter();
     const tx = paymentTx();

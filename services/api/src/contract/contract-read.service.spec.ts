@@ -2528,8 +2528,8 @@ describe("ContractReadService", () => {
         { label: "累计生效结算", value: "¥300,000.00", tone: "success" },
         { label: "系统内累计生效结算", value: "¥100,000.00", tone: "default" },
         { label: "历史累计生效结算", value: "¥200,000.00", tone: "success" },
-        // 保守可申请余额 = (100k 系统应付 + 200k 历史已结算) - (50k 历史实付 + 15k 历史代付 + 10k 历史审批中 + 20k 历史已批待付 + 30k 历史未扣回预付 + 5k 历史其他占用) = 170k
-        { label: "保守可申请余额", value: "¥170,000.00", tone: "warning" },
+        // 保守可申请余额 = (100k 系统应付 + 200k 历史已结算) - (50k 历史实付 + 15k 历史代付 + 40k 全额历史预付 + 10k 历史审批中 + 20k 历史已批待付 + 5k 历史其他占用) = 160k
+        { label: "保守可申请余额", value: "¥160,000.00", tone: "warning" },
         { label: "历史审批中占用", value: "¥10,000.00", tone: "warning" },
         { label: "历史已批待付", value: "¥20,000.00", tone: "warning" },
         { label: "历史已实付", value: "¥50,000.00", tone: "success" },
@@ -5464,11 +5464,11 @@ describe("ContractReadService", () => {
 
       const detail = await new ContractReadService(prisma as never).getDetail("HT-NET-001");
       // exec net = 100k - 20k refund - 10k correction = 70k
-      // historical opening displayed = 50k paid + (40k - 10k) net advance + 15k proxy = 95k
-      // cumulativePaidCents = 70k + 95k = 165k
+      // P0-5: historical opening displayed = 50k paid + 40k full advance + 15k proxy = 105k
+      // cumulativePaidCents = 70k + 105k = 175k
       expect(detail.settlementPayment.paymentRows[0]).toMatchObject({
         id: "historical-opening-paid-tk-net-1",
-        paidAmount: "¥95,000.00"
+        paidAmount: "¥105,000.00"
       });
       expect(detail.settlementPayment.paymentRows[1]).toMatchObject({
         paymentNo: "FK-NET-001",
@@ -5478,7 +5478,7 @@ describe("ContractReadService", () => {
         expect.arrayContaining([
           { label: "系统内已实付", value: "¥70,000.00", tone: "success" },
           { label: "历史已实付", value: "¥50,000.00", tone: "success" },
-          { label: "累计已支付", value: "¥165,000.00", tone: "success" }
+          { label: "累计已支付", value: "¥175,000.00", tone: "success" }
         ])
       );
     });
@@ -6077,6 +6077,184 @@ describe("ContractReadService", () => {
       expect(byId.get("s-open-alloc-exhausted")).toMatchObject({
         canCreatePayment: false,
         unavailableReason: "本期可付金额已全部申请完毕"
+      });
+    });
+
+    it("P0-5 & P0-6: preserves same-number SignedContractSettlement red-offset (+100k/-100k = 0), dedups legacy mirror, and closes legacy advance deduction + retention accurately", async () => {
+      const confirmedAt = new Date("2026-11-01T00:00:00.000Z");
+      const reviewedAt = new Date("2026-12-20T00:00:00.000Z");
+      const prisma = {
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-p056",
+            projectId: "proj-1",
+            code: "HT-P056-001",
+            name: "红冲与预付抵扣回归合同",
+            counterparty: "测试乙方",
+            source: "historical_takeover"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-p056",
+              contractId: "c-p056",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              amountCents: 100_000_000n,
+              updatedAt: confirmedAt
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "terms-p056", versionNo: 1, status: "effective" })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              // 旧结算 S1：毛额 100,000，扣留质保金 10,000，抵扣历史预付 90,000 => stored payable = 0
+              id: "set-leg-1",
+              code: "JS-LEG-001",
+              periodLabel: "2026-11",
+              status: "effective",
+              amountCents: 100_000n,
+              payableAmountCents: 0n,
+              sourceType: "system",
+              sourceTakeoverId: null,
+              updatedAt: reviewedAt
+            },
+            {
+              // 已驳回的旧结算与正常已签结算 YSJS-2026-002 同号 => 非生效旧结算不得遮蔽已确认的已签结算
+              id: "set-leg-rejected",
+              code: "YSJS-2026-002",
+              periodLabel: "2026-11 驳回稿",
+              status: "approval_rejected",
+              amountCents: 200_000n,
+              payableAmountCents: 200_000n,
+              sourceType: "system",
+              sourceTakeoverId: null,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              // 双轨镜像（与旧结算 JS-LEG-001 同号）=> 必须去重防双算
+              id: "scs-mirror",
+              number: "JS-LEG-001",
+              amountYuan: new Prisma.Decimal("1000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("100.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("900.0000"),
+              confirmationNo: 1n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            },
+            {
+              // 同号正向已签结算 +100,000 元
+              id: "scs-pos",
+              number: "YSJS-SAME-001",
+              amountYuan: new Prisma.Decimal("100000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("100000.0000"),
+              confirmationNo: 2n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            },
+            {
+              // 同号负向红冲已签结算 -100,000 元 => 绝不可被去重吞没！净结算 = 0
+              id: "scs-neg",
+              number: "YSJS-SAME-001",
+              amountYuan: new Prisma.Decimal("-100000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("-100000.0000"),
+              confirmationNo: 3n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            },
+            {
+              // 正常新增已签结算 +2,000 元（质保金 200 元，应付 1,800 元）
+              id: "scs-net",
+              number: "YSJS-2026-002",
+              amountYuan: new Prisma.Decimal("2000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("200.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("1800.0000"),
+              confirmationNo: 4n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-p056",
+            contractId: "c-p056",
+            contractVersionId: "ver-p056",
+            paymentTermsVersionId: "terms-p056",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: confirmedAt,
+            historicalSettledCents: 0n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 100_000n,
+            historicalAdvanceDeductedCents: 90_000n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        },
+        contractTakeoverBalanceEntry: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([{ id: "ded-p056", settlementId: "set-leg-1", amountCents: 90_000n }])
+            .mockResolvedValueOnce([])
+        }
+      };
+
+      const detail = await new ContractReadService(prisma as never).getDetail("HT-P056-001");
+      // 展示行：JS-LEG-001、YSJS-2026-002(旧驳回稿)、scs-pos (+10万)、scs-neg (-10万)、scs-net (+2000)，双轨镜像 scs-mirror 已剔除
+      expect(detail.settlementPayment.settlementRows.map((row) => row.id)).toEqual([
+        "JS-LEG-001",
+        "YSJS-2026-002",
+        "scs-pos",
+        "scs-neg",
+        "scs-net"
+      ]);
+      // 累计生效结算 = 1,000 (S1) + 100,000 - 100,000 + 2,000 = ¥3,000.00
+      // 质保金扣留 = 100 (S1) + 200 (scs-net) = ¥300.00（绝不把 900 预付抵扣错算成质保金）
+      // 应付款总额 = 3,000 - 300 = ¥2,700.00
+      // 累计已支付 = ¥1,000.00（历史预付全额，绝不因抵扣 900 而蒸发为 100）
+      // 保守可申请余额 = 2,700 - 1,000 = ¥1,700.00（既不蒸发二次付款，也不双扣成 ¥800）
+      expect(detail.settlementPayment.summary).toEqual(
+        expect.arrayContaining([
+          { label: "累计生效结算", value: "¥3,000.00", tone: "success" },
+          { label: "质保金扣留", value: "¥300.00", tone: "warning" },
+          { label: "应付款总额", value: "¥2,700.00", tone: "default" },
+          { label: "累计已支付", value: "¥1,000.00", tone: "success" },
+          { label: "保守可申请余额", value: "¥1,700.00", tone: "warning" }
+        ])
+      );
+      expect(detail.settlementPayment.paymentRows[0]).toMatchObject({
+        id: "historical-opening-paid-tk-p056",
+        paidAmount: "¥1,000.00"
       });
     });
   });

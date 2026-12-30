@@ -2734,20 +2734,21 @@ describe("退款经营投影按实际账户收付", () => {
         : partialImpacts
     );
 
-    // 1) Project view succeeds without 409: corrected total 10000 (cash 6000 + outboundLoanOffset 4000), refund 2000 -> externalPaid = 8000 (matching payable -8000), cumulativePaid = 10000
+    // 1) P0-7: amount correction (12000 -> 10000) reverses the 4000 outbound-loan offset and converts execution to pure cash (10000).
+    //    With 2000 bank refund: confirmedProjectOutflowsCents = 10000, confirmedProjectInflowsCents = 2000, cumulativePaidCents = 10000, projectExternalPaidCents = 8000.
     const projectView = await data.service.getProjectView("finance", { projectId: project.id });
-    expect(projectView.actualFunds.confirmedProjectOutflowsCents).toBe("6000");
+    expect(projectView.actualFunds.confirmedProjectOutflowsCents).toBe("10000");
     expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("2000");
     expect(projectView.actualFunds.cumulativePaidCents).toBe("10000");
     expect(projectView.actualFunds.projectExternalPaidCents).toBe("8000");
 
-    // 2) Detail page also succeeds without 409, and cash correction rows reflect cash leg (+8000 / -6000)
+    // 2) Detail page also succeeds without 409, and cash correction rows reflect original cash leg (+8000) vs post-reversal full-cash leg (-10000)
     const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
     expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("8000");
     expect(detail.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ sourceTypeLabel: "付款退款", signedImpactCents: "2000" }),
       expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原付款", signedImpactCents: "8000" }),
-      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后付款", signedImpactCents: "-6000" })
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后付款", signedImpactCents: "-10000" })
     ]));
 
     // 3) Company A subledger restores payable when Company A is both debtor and refund receiver
@@ -2757,6 +2758,381 @@ describe("退款经营投影按实际账户收付", () => {
     });
     // payable = -10000 (corrected payable_decrease) + 2000 (refund restoration) = -8000
     expect(companyAView.operating.payableCents).toBe("-8000");
+  });
+
+  it.each([
+    ["corrected < originalOffset (1000 < 2500)", 1000n, "1000", "-1000"],
+    ["corrected === originalOffset (2500 === 2500)", 2500n, "2500", "-2500"],
+    ["corrected > originalOffset (3000 > 2500)", 3000n, "3000", "-3000"]
+  ])(
+    "P0-7: mixed outbound-loan offset reversed by amount correction projects exact pure-cash outflow without 409 for %s",
+    async (_label, correctedAmount, expectedOutflow, expectedDetailCorrectedLeg) => {
+      // Original mixed payment: 4000 = 1500 cash + 2500 outbound loan offset (cross-company proxy by company-a for debtor company-b).
+      const mixedPayment = {
+        ...payment,
+        amountCents: 4000n,
+        sourceSnapshot: {
+          contractId: "con-p07",
+          contractRelationship: "inside",
+          outboundLoanOffset: {
+            id: "olo-p07",
+            counterpartyKey: "party:supplier-1",
+            offsetAmountCents: "2500",
+            cashPaidCents: "1500",
+            status: "confirmed"
+          }
+        },
+        debtorSubjectKind: "participating_company",
+        debtorSubjectId: "company-b",
+        actualPayerSubjectKind: "participating_company",
+        actualPayerSubjectId: "company-a"
+      };
+      const mixedImpacts = [
+        {
+          ...impact,
+          id: "imp-p07-1-cash",
+          impactKind: "company_project_funds_decrease",
+          amountCents: 1500n,
+          direction: "decrease",
+          subjectKind: "participating_company",
+          subjectId: "company-a-version"
+        },
+        {
+          ...impact,
+          id: "imp-p07-2-payable",
+          impactKind: "payable_decrease",
+          amountCents: 4000n,
+          direction: "decrease",
+          subjectKind: "downstream_counterparty",
+          subjectId: "supplier-1"
+        },
+        {
+          ...impact,
+          id: "imp-p07-3-proxy",
+          impactKind: "inter_subject_balance_increase",
+          amountCents: 1500n,
+          direction: "increase",
+          subjectKind: "participating_company",
+          subjectId: "company-a-version"
+        }
+      ];
+      const data = fixture("account-a", {
+        originalAmount: 4000n,
+        correctedAmount,
+        noRefund: true
+      });
+      data.tx.operatingFact.findMany.mockImplementation(
+        async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+          if (query.where.sourceBusinessId) return [mixedPayment];
+          if (query.where.sourceType) return [];
+          return [mixedPayment];
+        }
+      );
+      data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+        async (query: { select?: { fact?: unknown } }) =>
+          query.select?.fact
+            ? mixedImpacts.map((item) => ({ ...item, fact: mixedPayment }))
+            : mixedImpacts
+      );
+
+      const view = await data.service.getProjectView("finance", { projectId: project.id });
+      expect(view.actualFunds.confirmedProjectOutflowsCents).toBe(expectedOutflow);
+      expect(view.actualFunds.projectExternalPaidCents).toBe(expectedOutflow);
+      expect(view.operating.payableCents).toBe(`-${correctedAmount.toString()}`);
+
+      const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
+      expect(detail.projection.actualFunds.confirmedProjectOutflowsCents).toBe(expectedOutflow);
+      expect(detail.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sourceTypeLabel: "付款更正",
+            impactKindLabel: "冲回原付款",
+            signedImpactCents: "1500"
+          }),
+          expect.objectContaining({
+            sourceTypeLabel: "付款更正",
+            impactKindLabel: "更正后付款",
+            signedImpactCents: expectedDetailCorrectedLeg
+          })
+        ])
+      );
+    }
+  );
+
+  it("P0-7: date-only correction on mixed outbound-loan offset keeps offset active while moved-into-cutoff amount correction (< offset) projects pure cash without 409", async () => {
+    const originalPaidAt = new Date("2026-11-23T00:00:00.000Z");
+    const mixedPayment = {
+      ...payment,
+      amountCents: 4000n,
+      occurredAt: originalPaidAt,
+      confirmedAt: readAt,
+      sourceSnapshot: {
+        contractId: "con-p07-move",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-p07-move",
+          counterpartyKey: "party:supplier-1",
+          offsetAmountCents: "2500",
+          cashPaidCents: "1500",
+          status: "confirmed"
+        }
+      }
+    };
+    const mixedImpacts = [
+      {
+        ...impact,
+        id: "imp-p07-move-cash",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 1500n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a-version"
+      },
+      {
+        ...impact,
+        id: "imp-p07-move-payable",
+        impactKind: "payable_decrease",
+        amountCents: 4000n,
+        direction: "decrease",
+        subjectKind: "downstream_counterparty",
+        subjectId: "supplier-1"
+      }
+    ];
+
+    // Case A: date-only correction (4000 -> 4000) moved from 11-23 into 11-20 => offset stays active, cash outflow = 1500
+    const dateOnlyData = fixture("account-a", {
+      originalAmount: 4000n,
+      correctedAmount: 4000n,
+      originalPaidAt,
+      correctedPaidAt: paidAt,
+      noRefund: true
+    });
+    dateOnlyData.tx.operatingFact.findMany.mockImplementation(
+      async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
+        if (query.where.sourceBusinessId) return [mixedPayment];
+        if (query.where.sourceType) return [];
+        const inWindow = query.where.OR
+          ? query.where.OR.some((branch) => originalPaidAt <= branch.occurredAt.lte)
+          : !query.where.occurredAt || originalPaidAt <= query.where.occurredAt.lte;
+        return inWindow ? [mixedPayment] : [];
+      }
+    );
+    dateOnlyData.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+      async (query: { select?: { fact?: unknown } }) =>
+        query.select?.fact ? [] : mixedImpacts
+    );
+    const dateOnlyView = await dateOnlyData.service.getProjectView("finance", {
+      projectId: project.id,
+      asOf: "2026-11-21"
+    });
+    expect(dateOnlyView.actualFunds.confirmedProjectOutflowsCents).toBe("1500");
+
+    // Case B: amount + date correction (4000 -> 1000 < offset 2500) moved from 11-23 into 11-20 => offset reversed, cash outflow = 1000 without 409!
+    const movedAmountData = fixture("account-a", {
+      originalAmount: 4000n,
+      correctedAmount: 1000n,
+      originalPaidAt,
+      correctedPaidAt: paidAt,
+      noRefund: true
+    });
+    movedAmountData.tx.operatingFact.findMany.mockImplementation(
+      async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
+        if (query.where.sourceBusinessId) return [mixedPayment];
+        if (query.where.sourceType) return [];
+        const inWindow = query.where.OR
+          ? query.where.OR.some((branch) => originalPaidAt <= branch.occurredAt.lte)
+          : !query.where.occurredAt || originalPaidAt <= query.where.occurredAt.lte;
+        return inWindow ? [mixedPayment] : [];
+      }
+    );
+    movedAmountData.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+      async (query: { select?: { fact?: unknown } }) =>
+        query.select?.fact ? [] : mixedImpacts
+    );
+    const movedAmountView = await movedAmountData.service.getProjectView("finance", {
+      projectId: project.id,
+      asOf: "2026-11-21"
+    });
+    expect(movedAmountView.actualFunds.confirmedProjectOutflowsCents).toBe("1000");
+    expect(movedAmountView.operating.payableCents).toBe("-1000");
+  });
+
+  it("P0-7: multi-step correction chain (4000 -> 3000 reversing offset, then 3000 -> 2000) telescopes cash legs cleanly on detail page", async () => {
+    const mixedPayment = {
+      ...payment,
+      amountCents: 4000n,
+      sourceSnapshot: {
+        contractId: "con-p07-chain",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-p07-chain",
+          counterpartyKey: "party:supplier-1",
+          offsetAmountCents: "2500",
+          cashPaidCents: "1500",
+          status: "confirmed"
+        }
+      }
+    };
+    const mixedImpacts = [
+      {
+        ...impact,
+        id: "imp-p07-chain-1-cash",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 1500n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a-version"
+      },
+      {
+        ...impact,
+        id: "imp-p07-chain-2-payable",
+        impactKind: "payable_decrease",
+        amountCents: 4000n,
+        direction: "decrease",
+        subjectKind: "downstream_counterparty",
+        subjectId: "supplier-1"
+      }
+    ];
+    const data = fixture("account-a", {
+      originalAmount: 4000n,
+      correctedAmount: 3000n,
+      noRefund: true
+    });
+    const chainRows = [
+      {
+        id: "correction-1",
+        paymentExecutionId: "execution-a",
+        originalAmountCents: 4000n,
+        correctedAmountCents: 3000n,
+        originalPaidAt: paidAt,
+        correctedPaidAt: paidAt,
+        confirmedAt: new Date("2026-11-21T01:00:00.000Z")
+      },
+      {
+        id: "correction-2",
+        paymentExecutionId: "execution-a",
+        originalAmountCents: 3000n,
+        correctedAmountCents: 2000n,
+        originalPaidAt: paidAt,
+        correctedPaidAt: paidAt,
+        confirmedAt: new Date("2026-11-21T02:00:00.000Z")
+      }
+    ];
+    data.tx.paymentExecutionCorrection.findMany.mockResolvedValue(chainRows);
+    const baseQueryRaw = data.tx.$queryRaw.getMockImplementation()!;
+    data.tx.$queryRaw.mockImplementation(async (query: { sql?: string; values?: unknown[] }) => {
+      if (query.sql?.includes(") synthetic")) {
+        return [
+          { source: "correction", id: "correction-1:corrected", occurredAt: paidAt },
+          { source: "correction", id: "correction-1:original", occurredAt: paidAt },
+          { source: "correction", id: "correction-2:corrected", occurredAt: paidAt },
+          { source: "correction", id: "correction-2:original", occurredAt: paidAt }
+        ];
+      }
+      return baseQueryRaw(query);
+    });
+    data.tx.operatingFact.findMany.mockImplementation(
+      async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+        if (query.where.sourceBusinessId) return [mixedPayment];
+        if (query.where.sourceType) return [];
+        return [mixedPayment];
+      }
+    );
+    data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+      async (query: { select?: { fact?: unknown } }) =>
+        query.select?.fact
+          ? mixedImpacts.map((item) => ({ ...item, fact: mixedPayment }))
+          : mixedImpacts
+    );
+
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("2000");
+    expect(view.operating.payableCents).toBe("-2000");
+
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
+    const correctionItems = detail.items.filter((item) => item.sourceTypeLabel === "付款更正");
+    expect(correctionItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKindLabel: "冲回原付款", signedImpactCents: "1500" }),
+        expect.objectContaining({ impactKindLabel: "更正后付款", signedImpactCents: "-3000" }),
+        expect.objectContaining({ impactKindLabel: "冲回原付款", signedImpactCents: "3000" }),
+        expect.objectContaining({ impactKindLabel: "更正后付款", signedImpactCents: "-2000" })
+      ])
+    );
+    // Exact telescoping conservation: original(-1500) + sum(corrections = +1500 - 3000 + 3000 - 2000 = -500) = -2000
+    const correctionSum = correctionItems.reduce(
+      (sum, item) => sum + BigInt(item.signedImpactCents as string),
+      0n
+    );
+    expect(-1500n + correctionSum).toBe(-2000n);
+
+    // Filtered sourceType=payment_execution_correction must also reflect post-reversal cash delta (+500)
+    const correctionOnlyView = await data.service.getProjectView("finance", {
+      projectId: project.id,
+      sourceType: "payment_execution_correction"
+    });
+    expect(correctionOnlyView.actualFunds.projectExternalPaidCents).toBe("500");
+  });
+
+  it("P0-7: refund exceeding original cashPaid succeeds after amount correction reverses outbound loan offset", async () => {
+    const mixedPayment = {
+      ...payment,
+      amountCents: 4000n,
+      sourceSnapshot: {
+        contractId: "con-p07-refund",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-p07-refund",
+          counterpartyKey: "party:supplier-1",
+          offsetAmountCents: "2500",
+          cashPaidCents: "1500",
+          status: "confirmed"
+        }
+      }
+    };
+    const mixedImpacts = [
+      {
+        ...impact,
+        id: "imp-p07-ref-1-cash",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 1500n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a-version"
+      },
+      {
+        ...impact,
+        id: "imp-p07-ref-2-payable",
+        impactKind: "payable_decrease",
+        amountCents: 4000n,
+        direction: "decrease",
+        subjectKind: "downstream_counterparty",
+        subjectId: "supplier-1"
+      }
+    ];
+    // Original: 4000 (cash 1500 + offset 2500) -> corrected to 3000 (offset reversed, cash = 3000) -> refund 2000 (> original cash 1500, <= corrected cash 3000)
+    const data = fixture("account-a", {
+      originalAmount: 4000n,
+      correctedAmount: 3000n
+    });
+    data.tx.operatingFact.findMany.mockImplementation(
+      async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+        if (query.where.sourceBusinessId) return [mixedPayment];
+        if (query.where.sourceType) return [];
+        return [mixedPayment];
+      }
+    );
+    data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(
+      async (query: { select?: { fact?: unknown } }) =>
+        query.select?.fact
+          ? mixedImpacts.map((item) => ({ ...item, fact: mixedPayment }))
+          : mixedImpacts
+    );
+
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("3000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("1000");
   });
 
   it("Wave 3A: 对外出借全额抵扣（0 元现金）在更正付款日期（含跨截止日移入）时不发生 409 崩溃", async () => {

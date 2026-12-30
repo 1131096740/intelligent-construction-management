@@ -447,12 +447,23 @@ export class PaymentCorrectionService {
         }
       }
 
-      // 前置校验：调减更正时同步核查关联公司垫资与跨公司代付往来是否可安全扣减（防负余额）
-      if (amountDeltaCents < 0n) {
+      // 前置校验：调减更正时同步核查关联公司垫资与跨公司代付往来是否可安全扣减（防负余额）。
+      // 若原实付含已确认对外出借抵扣且本次存在金额更正，confirm() 会冲销该抵扣并按
+      // correctedAmountCents - confirmedOffset.cashPaidCents 调整资金账，因此实际现金减少额为
+      // effectiveCashReductionCents（而非简单取 -amountDeltaCents），与 confirm() 保持完全一致（P0-7）。
+      const effectiveCashReductionCents =
+        amountDeltaCents !== 0n && confirmedOffset
+          ? effectiveCashDeltaCents < 0n
+            ? -effectiveCashDeltaCents
+            : 0n
+          : amountDeltaCents < 0n
+            ? -amountDeltaCents
+            : 0n;
+      if (effectiveCashReductionCents > 0n) {
         const netAfterReduction = correctedAmountCents - refundedTotalCents;
         await planExecutionLinkedLiabilityReduction(tx, {
           executionId: execution.id,
-          reductionCents: -amountDeltaCents,
+          reductionCents: effectiveCashReductionCents,
           newNetEffectiveCashCents: netAfterReduction > 0n ? netAfterReduction : 0n
         });
       }

@@ -918,9 +918,10 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-none")).toMatchObject({
       amountCents: "550000"
     });
-    // A level: 400000 paid + (150000 - 50000) net advance + 30000 proxy = 530000
+    // P0-5: A level keeps full historical advance paid (deduction on legacy Settlement never moves it into historicalPaidCents):
+    // 400000 paid + 150000 full advance + 30000 proxy = 580000
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-a")).toMatchObject({
-      amountCents: "530000"
+      amountCents: "580000"
     });
     // execution net: 100000 - 25000 refund - 10000 correction = 65000
     expect(result.rows.find((r) => r.id === "exec-1")).toMatchObject({

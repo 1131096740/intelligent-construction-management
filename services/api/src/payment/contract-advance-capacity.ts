@@ -265,16 +265,23 @@ export function calculateContractAdvanceCapacitySummary(input: {
         historicalAdvancePaidCents: historical.advancePaidCents ?? 0n,
         historicalAdvanceDeductedCents: historical.advanceDeductedCents ?? 0n
       })
-    : { netAdvanceCents: 0n, advanceOutsidePaidTotalCents: 0n };
+    : {
+        netAdvanceCents: 0n,
+        paidAdvanceOutsideHistoricalPaidCents: 0n,
+        advanceOutsidePaidTotalCents: 0n
+      };
   const historicalRetentionUnreleasedCents = historical
     ? (historical.retentionWithheldCents ?? 0n) - (historical.retentionReleasedCents ?? 0n)
     : 0n;
+  // 合同总额占用按真实累计已付口径计算：旧结算抵扣历史预付不增加 historicalPaidCents，
+  // 因此必须计入 paidAdvanceOutsideHistoricalPaidCents（非 NONE 级 = 全额历史预付），
+  // 防止已抵扣预付蒸发、突破合同总价上限；同时未结算预付预警仍按 netAdvanceCents 计算。
   const historicalOccupiedCents = historical
     ? (historical.paidCents ?? 0n) +
       (historical.approvalPendingPaymentCents ?? 0n) +
       (historical.approvedPendingPaymentCents ?? 0n) +
       (historical.proxyPaidCents ?? 0n) +
-      historicalAdvance.advanceOutsidePaidTotalCents +
+      historicalAdvance.paidAdvanceOutsideHistoricalPaidCents +
       (historicalRetentionUnreleasedCents > 0n ? historicalRetentionUnreleasedCents : 0n) +
       (historical.otherConfirmedOccupancyCents ?? 0n)
     : 0n;
